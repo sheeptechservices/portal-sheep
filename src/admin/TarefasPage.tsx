@@ -14,10 +14,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { iniciais, useAuth, useToast } from './AdminApp';
-import { CartaoDaTarefa, Complexidade, Prazo, Prioridade, RegraDoRetornoNoQuadro, SeloDeRetorno, retornoAceso } from './CartaoDaTarefa';
+import {
+  CartaoDaTarefa, Complexidade, Prazo, Prioridade, RegraDoRetornoNoQuadro, SeloDeChamado, SeloDeRetorno,
+  etiquetasSemChamado, retornoAceso,
+} from './CartaoDaTarefa';
 import { regraDoRetorno } from '../lib/retornos';
 import {
-  IconAgrupar, IconAlert, IconArrowRight, IconCalendario, IconCheck, IconChevronDown, IconInbox,
+  IconAgrupar, IconAlert, IconArrowRight, IconCalendario, IconChamado, IconCheck, IconChevronDown, IconInbox,
   IconPrioridadeAlta, IconRecolher,
   IconAjustes, IconDownload, IconDuplicar, IconNovaTarefa, IconOrdenar, IconPlus, IconRecentes, IconUndo,
   IconSearch, IconTrash, IconUser, IconX,
@@ -310,6 +313,8 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   // "Retornadas": só as que voltaram para trás depois de entregues e ainda não
   // foram entregues de novo - o selo aceso no card.
   const [soRetornadas, setSoRetornadas] = useState(false);
+  /** Só as tarefas que nasceram de um chamado do cliente. */
+  const [soChamados, setSoChamados] = useState(false);
   // Os filtros finos moram recolhidos sob a busca, como no mockup.
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [agrupamento, setAgrupamento] = useState<string>('status');
@@ -520,6 +525,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     const lista = tarefas.filter(t =>
       (!soMinhas || (!!usuario && (t.responsaveis ?? []).includes(usuario.id))) &&
       (!soRetornadas || retornoAceso(t, regraRetorno)) &&
+      (!soChamados || veioDeChamado(t)) &&
       // Filtrar por projeto acha a tarefa que apenas passa por ele, e não só a
       // que nasceu lá.
       (fProjeto.length === 0 || t.projetosDela.some(p => fProjeto.includes(p.nome))) &&
@@ -551,7 +557,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
       return va < vb ? -1 : va > vb ? 1 : porUrgencia(a, b) || a.id - b.id;
     });
   }, [tarefas, tituloDeEntrega, fProjeto, fStatus, fResponsavel, fEtiqueta, fEntrega, fComplexidade, fPrazo, busca, ordem,
-    soMinhas, soRetornadas, regraRetorno, recentes, usuario]);
+    soMinhas, soRetornadas, soChamados, regraRetorno, recentes, usuario]);
 
   const grupos = useMemo(
     () => montarGrupos(filtradas, agrupamento, etapas),
@@ -1312,6 +1318,12 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
               <IconUndo size={15} />
               Retornadas
             </button>
+            <button type="button" className={`botao-fantasma${soChamados ? ' ativo' : ''}`}
+              aria-pressed={soChamados} onClick={() => setSoChamados(v => !v)}
+              title="As tarefas que nasceram de um chamado do cliente">
+              <IconChamado size={15} />
+              Chamados
+            </button>
             <button type="button" className={`botao-fantasma${filtrosAbertos || contagemDeFiltros ? ' ativo' : ''}`}
               aria-expanded={filtrosAbertos} onClick={() => setFiltrosAbertos(v => !v)}>
               <IconAjustes size={15} />
@@ -1356,11 +1368,13 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
       ) : filtradas.length === 0 ? (
         <div className="admin-empty">
           <p style={{ color: 'var(--gray2)', marginBottom: 6 }}><IconInbox size={34} /></p>
-          <p>{temFiltro ? 'Nenhuma tarefa para esse filtro' : 'Nenhuma tarefa ainda'}</p>
-          {temFiltro && (
+          {/* Os atalhos da barra também recortam: com eles ligados e nada à
+              vista, "nenhuma tarefa ainda" seria mentira. */}
+          <p>{temFiltro || soMinhas || soRetornadas || soChamados ? 'Nenhuma tarefa para esse filtro' : 'Nenhuma tarefa ainda'}</p>
+          {(temFiltro || soMinhas || soRetornadas || soChamados) && (
             <button
               style={{ marginTop: 10, fontSize: 12, fontWeight: 600, color: 'var(--gray2)', background: 'none', border: 'none', cursor: 'pointer' }}
-              onClick={limparFiltros}>
+              onClick={() => { limparFiltros(); setSoMinhas(false); setSoRetornadas(false); setSoChamados(false); }}>
               Limpar filtros
             </button>
           )}
@@ -1858,7 +1872,8 @@ function Lista({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sele
                 <span className="backlog-linha-titulo">
                   <span className="backlog-linha-texto">{t.titulo}</span>
                   <SeloDeRetorno t={t} />
-                  {t.etiquetas.map(e => <ChipEtiqueta key={e} etiqueta={e} cor={etq.cor(e)} />)}
+                  <SeloDeChamado t={t} />
+                  {etiquetasSemChamado(t.etiquetas).map(e => <ChipEtiqueta key={e} etiqueta={e} cor={etq.cor(e)} />)}
                   <SinaisDaTarefa t={t} />
                 </span>
                 <span className="backlog-linha-sub">{t.projetosDela.map(p => p.nome).join(' · ')}</span>
@@ -1977,9 +1992,10 @@ function Tabela({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sel
                   <td>
                     <span style={{ fontWeight: 600, color: 'var(--black)' }}>{t.titulo}</span>
                     <SeloDeRetorno t={t} />
-                    {t.etiquetas.length > 0 && (
+                    <SeloDeChamado t={t} />
+                    {etiquetasSemChamado(t.etiquetas).length > 0 && (
                       <span style={{ display: 'inline-flex', gap: 4, marginLeft: 6 }}>
-                        {t.etiquetas.map(e => <ChipEtiqueta key={e} etiqueta={e} cor={etq.cor(e)} />)}
+                        {etiquetasSemChamado(t.etiquetas).map(e => <ChipEtiqueta key={e} etiqueta={e} cor={etq.cor(e)} />)}
                       </span>
                     )}
                   </td>

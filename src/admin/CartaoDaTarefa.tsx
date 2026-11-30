@@ -15,12 +15,12 @@
 import type { CSSProperties, DragEvent, MouseEvent, ReactNode } from 'react';
 import { createContext, useContext } from 'react';
 import { ICONE_COMPLEXIDADE } from '../lib/complexidades';
-import { IconUndo } from '../components/icons';
+import { IconChamado, IconUndo } from '../components/icons';
 import { textoDoRetorno, type RegraDoRetorno, type Retorno } from '../lib/retornos';
 import { DonosDaTarefa, type PessoaConhecida } from '../components/DonosDaTarefa';
 import { SinaisDaTarefa } from '../components/SinaisDaTarefa';
 import { Prazo, Prioridade } from '../components/MarcasDoCartao';
-import { ChipEtiqueta } from './FormularioTarefa';
+import { ChipEtiqueta, veioDeChamado } from './FormularioTarefa';
 import { nomeCurto } from './AdminApp';
 
 // O prazo e a prioridade moram em `components`, onde o quadro do cliente também
@@ -85,6 +85,25 @@ export function SeloDeRetorno({ t }: { t: TarefaDoCartao }) {
   );
 }
 
+/** O selo "Chamado": a tarefa nasceu de um chamado do cliente (a etiqueta
+ *  Chamado, que o painel e o abrir_chamado põem). Fica na linha de cima, ao
+ *  lado do "Retornou", para a origem se ler sem caçar a etiqueta no meio das
+ *  outras. */
+export function SeloDeChamado({ t }: { t: TarefaDoCartao }) {
+  if (!veioDeChamado(t)) return null;
+  return (
+    <span className="selo-chamado" title="Veio de um chamado do cliente" aria-label="Veio de um chamado do cliente">
+      <IconChamado size={12} />
+      Chamado
+    </span>
+  );
+}
+
+/** As etiquetas para mostrar ao lado do título: a Chamado já está no selo, e
+ *  repeti-la como etiqueta seria dizer a mesma coisa duas vezes. */
+export const etiquetasSemChamado = (etiquetas: string[] | null | undefined) =>
+  (etiquetas ?? []).filter(e => e !== 'Chamado');
+
 export function CartaoDaTarefa({
   t, contexto, pessoas, corDaEtiqueta, concluida, prazoSemCobranca, marcada, aberta, acoes,
   podeArrastar, onDragStart, onDragEnd, onMouseDown, onClick, style,
@@ -115,7 +134,7 @@ export function CartaoDaTarefa({
   style?: CSSProperties;
 }) {
   const donos = t.responsaveis ?? [];
-  const etiquetas = t.etiquetas ?? [];
+  const etiquetas = etiquetasSemChamado(t.etiquetas);
   return (
     <div
       className={`kanban-card tarefa-cartao${marcada ? ' selecionado' : ''}${aberta ? ' aberta' : ''}${concluida ? ' concluida' : ''}`}
@@ -131,6 +150,7 @@ export function CartaoDaTarefa({
         <Prioridade valor={t.prioridade} />
         <span className="tarefa-cartao-chave">#{t.id}</span>
         <SeloDeRetorno t={t} />
+        <SeloDeChamado t={t} />
         {contexto && <span className="tarefa-cartao-projeto" title={contexto}>{contexto}</span>}
       </div>
       {/* Aparecem com o ponteiro no card, por cima do canto. Sempre visíveis

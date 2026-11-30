@@ -25216,6 +25216,27 @@ input:is(.form-checkbox, .perm-check):disabled { opacity: .45; cursor: default; 
 }
 .backlog-linha-titulo .selo-retorno,
 td .selo-retorno { margin-left: 6px; }
+
+/* ══ Tarefa que veio de chamado ════════════════════════════════════════════
+   O mesmo formato do selo de retorno, no amarelo da casa: é origem, e não
+   alerta. O texto segue a tinta do tema, que no escuro vira clara. */
+.selo-chamado {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 1px 7px 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--yellow) 24%, transparent);
+  color: var(--black);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.backlog-linha-titulo .selo-chamado,
+td .selo-chamado { margin-left: 6px; }
 /* A taxa de retorno do projeto, no painel: acima de um quarto, em vermelho. */
 .projeto-retorno { font-size: 12px; font-weight: 600; color: var(--gray); font-variant-numeric: tabular-nums; }
 .projeto-retorno.alto { color: var(--red); }
