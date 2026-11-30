@@ -53,7 +53,8 @@ const ATUALIZAR_MS = 60_000;
 interface TarefaDoQuadro extends Tarefa {
   /** O número do chamado, quando ela nasceu de um. */
   chamado: number | null;
-  /** O chamado que quem entrou abriu, ou a tarefa que ele criou: o "Meus". */
+  /** O chamado que quem entrou abriu, a tarefa que ele criou ou a de que ele
+   *  cuida: o "Minhas tarefas". */
   meu: boolean;
   /** Criada por quem entrou: só essa ele pode excluir. */
   minha: boolean;
@@ -643,7 +644,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
         </label>
         <div className="painel-principal-ferramentas">
           <button type="button" className={`botao-fantasma${soMeus ? ' ativo' : ''}`} aria-pressed={soMeus}
-            onClick={() => setSoMeus(v => !v)} title="Os chamados que você abriu e as tarefas que você criou">
+            onClick={() => setSoMeus(v => !v)} title="Os chamados que você abriu, as tarefas que você criou e as que estão com você">
             <IconUser size={15} />
             Minhas tarefas
           </button>

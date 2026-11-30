@@ -473,9 +473,17 @@ async function clienteNoQuadro(req: VercelRequest, res: VercelResponse, db: Clie
 /** A tarefa é deste projeto? Na lista dele, como o quadro de dentro lê. */
 const DO_PROJETO = `(t.projeto_id = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(t.projetos, '[]')) jp WHERE jp.value = ?))`;
 
-/** Quem pode cuidar de tarefa do projeto: a equipe dele e quem já cuida de
- *  alguma tarefa dele. É a lista que o cliente vê e a régua do que ele grava. */
+/** Quem pode cuidar de tarefa do projeto: a equipe dele, quem já cuida de
+ *  alguma tarefa dele e os e-mails do cliente que entram no board. É a lista
+ *  que o cliente vê e a régua do que ele grava.
+ *
+ *  O cliente entra com o id do usuário dele no despacho (`cliente:<email>`), o
+ *  mesmo dos comentários e do histórico, e o nome dele é o e-mail. Vêm depois
+ *  do time. */
 async function pessoasDoQuadro(db: Client, projetoId: string) {
+  const clientes = await db.execute({
+    sql: 'SELECT email FROM cliente_acessos WHERE projeto_id = ? ORDER BY email', args: [projetoId],
+  });
   const r = await db.execute({
     sql: `SELECT u.id, u.nome, u.foto_url FROM usuarios u
           WHERE u.ativo = 1 AND (
@@ -486,7 +494,10 @@ async function pessoasDoQuadro(db: Client, projetoId: string) {
     args: [projetoId, projetoId, projetoId],
   });
   // O e-mail de quem é do time não sai: o cliente fala com ele pela tarefa.
-  return r.rows.map(u => ({ id: String(u.id), nome: String(u.nome), email: '', foto_url: u.foto_url != null ? String(u.foto_url) : null }));
+  return [
+    ...r.rows.map(u => ({ id: String(u.id), nome: String(u.nome), email: '', foto_url: u.foto_url != null ? String(u.foto_url) : null })),
+    ...clientes.rows.map(c => ({ id: `cliente:${String(c.email)}`, nome: String(c.email), email: '', foto_url: null as string | null })),
+  ];
 }
 
 interface EtapaLida {
@@ -633,9 +644,10 @@ async function tarefasDoQuadro(req: VercelRequest, res: VercelResponse, db: Clie
         comentarios: Number(t.comentarios ?? 0),
         anexos: Number(t.anexos ?? 0),
         chamado: t.chamado != null ? Number(t.chamado) : null,
-        // O "Meus" da barra: o chamado que quem entrou abriu, ou a tarefa que
-        // ele criou aqui.
-        meu: (t.chamado != null && String(t.chamado_email) === c.email) || String(t.criado_por_id ?? '') === ator,
+        // O "Minhas tarefas" da barra: o chamado que quem entrou abriu, a
+        // tarefa que ele criou aqui e a de que ele cuida.
+        meu: (t.chamado != null && String(t.chamado_email) === c.email) || String(t.criado_por_id ?? '') === ator
+          || lista.includes(ator),
         // A tarefa que ele criou ele também pode excluir.
         minha: String(t.criado_por_id ?? '') === ator,
         // Também é de outro projeto: o cliente lê e conversa, e só o time edita.

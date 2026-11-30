@@ -22,6 +22,7 @@ import { SinaisDaTarefa } from '../components/SinaisDaTarefa';
 import { Prazo, Prioridade } from '../components/MarcasDoCartao';
 import { ChipEtiqueta, veioDeChamado } from './FormularioTarefa';
 import { nomeCurto } from '../lib/nomes';
+import { nomeDoDono } from '../lib/donosDaTarefa';
 
 // O prazo e a prioridade moram em `components`, onde o quadro do cliente também
 // os alcança; quem já os importava daqui continua importando.
@@ -169,7 +170,7 @@ export function CartaoDaTarefa({
         <DonosDaTarefa ids={donos} pessoas={pessoas} size={20} />
         {donos.length === 1 && (
           <span className="tarefa-cartao-dono">
-            {nomeCurto(pessoas.find(x => x.id === donos[0])?.nome ?? '')}
+            {nomeCurto(nomeDoDono(donos[0], pessoas) ?? '')}
           </span>
         )}
         <Complexidade valor={t.complexidade} />

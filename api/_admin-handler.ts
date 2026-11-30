@@ -8193,7 +8193,12 @@ function faltaEmProjeto(p: any): string | null {
                 : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
             ]);
             const nomeProjeto = String(projeto.rows[0]?.nome ?? '-');
-            const nomesDonos = resp.rows.map(x => String(x.nome)).join(', ');
+            // O cliente que cuida da tarefa (`cliente:<email>`) não é usuário:
+            // entra pelo e-mail, que é o nome com que ele aparece.
+            const nomesDonos = [
+              ...resp.rows.map(x => String(x.nome)),
+              ...donos.filter(id => id.startsWith('cliente:')).map(id => id.slice('cliente:'.length)),
+            ].join(', ');
             // O e-mail não sai agora: entra na fila de cada um e chega junto
             // com os outros avisos de etapa, quando o quadro parar de mexer.
             await enfileirarAvisos(db, inscritos.map(d => d.email), {

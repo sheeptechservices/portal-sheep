@@ -11,6 +11,7 @@
 //  cara. É a mesma regra que o card de tarefa já seguia com um dono só.
 // ─────────────────────────────────────────────────────────────────────────────
 import { Avatar } from '../admin/FormularioTarefa';
+import { nomeDoDono } from '../lib/donosDaTarefa';
 
 export interface PessoaConhecida {
   id: string;
@@ -27,20 +28,21 @@ export function DonosDaTarefa({ ids, pessoas, size = 20 }: {
   pessoas: PessoaConhecida[];
   size?: number;
 }) {
-  const lista = (ids ?? []).map(id => ({ id, p: pessoas.find(x => x.id === id) }));
+  // O nome sai da lista de pessoas, ou do e-mail quando quem cuida é o cliente.
+  const lista = (ids ?? []).map(id => ({ id, p: pessoas.find(x => x.id === id), nome: nomeDoDono(id, pessoas) }));
   if (lista.length === 0) return null;
 
   const mostrados = lista.slice(0, TETO);
   const sobra = lista.length - mostrados.length;
   // O balão traz todo mundo, inclusive quem não coube: a pilha resume, e a dica
   // é onde a resposta inteira está.
-  const todos = lista.map(x => x.p?.nome ?? 'Usuário removido').join(', ');
+  const todos = lista.map(x => x.nome ?? 'Usuário removido').join(', ');
 
   return (
     <span className="tarefa-donos" title={todos} style={{ ['--cara' as string]: `${size}px` }}>
-      {mostrados.map(({ id, p }) => (
+      {mostrados.map(({ id, p, nome }) => (
         <span key={id}>
-          <Avatar nome={p?.nome ?? '?'} foto={p?.foto_url} size={size} />
+          <Avatar nome={nome ?? '?'} foto={p?.foto_url} size={size} />
         </span>
       ))}
       {sobra > 0 && (
