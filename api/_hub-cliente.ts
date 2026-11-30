@@ -44,6 +44,7 @@ import { createClient, type Client } from '@libsql/client';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { codigoEmail, notaEmail, notifyEmail, textoEmail } from './_email.js';
 import type { UsuarioAdmin } from './_admin-handler.js';
+import { regraDoRetorno, type Retorno } from '../src/lib/retornos.js';
 
 // ── Tabelas ─────────────────────────────────────────────────────────────────
 //  Nascem aqui e também no esquema do portal: a ficha do projeto lê e grava os
@@ -529,7 +530,7 @@ function listaJson(v: unknown): string[] {
 async function tarefasDoQuadro(req: VercelRequest, res: VercelResponse, db: Client) {
   const c = await clienteNoQuadro(req, res, db);
   if (!c) return;
-  const [etapas, etiquetas, pessoas, entregas, tarefas] = await Promise.all([
+  const [etapas, etiquetas, pessoas, entregas, tarefas, trocas] = await Promise.all([
     etapasDoQuadro(db),
     etiquetasDoQuadro(db),
     pessoasDoQuadro(db, c.projetoId),
@@ -553,6 +554,15 @@ async function tarefasDoQuadro(req: VercelRequest, res: VercelResponse, db: Clie
             LIMIT ?`,
       args: [c.projetoId, c.projetoId, c.projetoId, MAX_CARDS],
     }),
+    // As trocas de etapa, de onde sai o selo "Retornou", como no quadro de
+    // dentro (ver src/lib/retornos.ts).
+    db.execute({
+      sql: `SELECT e.tarefa_id, e.de, e.para, e.usuario_nome, e.criado_em FROM tarefa_eventos e
+            WHERE e.campo = 'status' AND e.tarefa_id IN (
+              SELECT t.id FROM projeto_tarefas t WHERE ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0)
+            ORDER BY e.id`,
+      args: [c.projetoId, c.projetoId],
+    }),
   ]);
 
   const porNome = new Map(etapas.map(e => [e.nome, e]));
@@ -560,6 +570,19 @@ async function tarefasDoQuadro(req: VercelRequest, res: VercelResponse, db: Clie
   const quem = new Map(pessoas.map(p => [p.id, p]));
   const entregasDoProjeto = new Set(entregas.rows.map(e => Number(e.id)));
   const ator = c.ator.id;
+  // Quantas vezes cada tarefa voltou depois de entregue, e a volta mais recente.
+  const regra = regraDoRetorno(etapas);
+  const voltas = new Map<number, { retornos: number; ultimo: Retorno }>();
+  for (const e of trocas.rows) {
+    const de = String(e.de ?? '');
+    const para = String(e.para ?? '');
+    if (!regra.ehRetorno(de, para)) continue;
+    const id = Number(e.tarefa_id);
+    voltas.set(id, {
+      retornos: (voltas.get(id)?.retornos ?? 0) + 1,
+      ultimo: { de, para, quando: String(e.criado_em), quem: e.usuario_nome != null ? String(e.usuario_nome) : null },
+    });
+  }
 
   const linhas = tarefas.rows.filter(t => {
     const etapa = porNome.get(String(t.status));
@@ -614,6 +637,9 @@ async function tarefasDoQuadro(req: VercelRequest, res: VercelResponse, db: Clie
         minha: String(t.criado_por_id ?? '') === ator,
         // Também é de outro projeto: o cliente lê e conversa, e só o time edita.
         compartilhada: projetos.length > 1 || String(t.projeto_id) !== c.projetoId,
+        ...(voltas.has(Number(t.id))
+          ? { retornos: voltas.get(Number(t.id))!.retornos, ultimo_retorno: voltas.get(Number(t.id))!.ultimo }
+          : {}),
       };
     }),
   });

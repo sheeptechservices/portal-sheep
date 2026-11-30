@@ -16,7 +16,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  IconAgrupar, IconAjustes, IconAlert, IconInbox, IconOrdenar, IconPlus, IconRecentes, IconSearch, IconUser, IconX,
+  IconAgrupar, IconAjustes, IconAlert, IconChamado, IconInbox, IconOrdenar, IconPlus, IconRecentes, IconSearch,
+  IconUndo, IconUser, IconX,
 } from '../components/icons';
 import FilterDropdown from '../components/FilterDropdown';
 import { FiltrosDoPainel } from '../components/FiltrosDoPainel';
@@ -30,9 +31,10 @@ import { useToast } from '../lib/toast';
 import { PRIORIDADES, PRIORIDADE_PADRAO, posicaoDaPrioridade } from '../lib/prioridades';
 import { contemTermo } from '../lib/texto';
 import { comecarArraste, terminarArraste, useMovimentoDosCartoes, useVagaDaColuna } from '../lib/arrasteDoQuadro';
-import { CartaoDaTarefa } from '../admin/CartaoDaTarefa';
+import { CartaoDaTarefa, RegraDoRetornoNoQuadro, retornoAceso } from '../admin/CartaoDaTarefa';
+import { regraDoRetorno } from '../lib/retornos';
 import {
-  FormularioTarefa, TITULO_PADRAO, indexar, indexarEtiquetas, tarefaGravada,
+  FormularioTarefa, TITULO_PADRAO, indexar, indexarEtiquetas, tarefaGravada, veioDeChamado,
   type EtapaTarefa, type EtiquetaTarefa, type Pessoa, type Rascunho,
 } from '../admin/FormularioTarefa';
 import type { Projeto, Tarefa } from '../admin/ProjetosPage';
@@ -144,6 +146,8 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
 
   const [busca, setBusca] = useState('');
   const [soMeus, setSoMeus] = useState(false);
+  const [soRetornadas, setSoRetornadas] = useState(false);
+  const [soChamados, setSoChamados] = useState(false);
   const [recentes, setRecentes] = useState(false);
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
   const [fEtapa, setFEtapa] = useState<string[]>([]);
@@ -209,6 +213,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
   const etapas = dados?.etapas ?? [];
   const pessoas = dados?.pessoas ?? [];
   const et = useMemo(() => indexar(etapas), [etapas]);
+  const regraRetorno = useMemo(() => regraDoRetorno(etapas), [etapas]);
   const etq = useMemo(() => indexarEtiquetas(dados?.etiquetas ?? []), [dados?.etiquetas]);
   const entrada = etapas.find(e => Number(e.is_entrada) === 1)?.nome ?? etapas[0]?.nome ?? '';
   const hoje = hojeIso();
@@ -407,16 +412,19 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
     || fEtiqueta.length > 0 || !!fPrazo.de || !!fPrazo.ate;
   const contagemDeFiltros = [fEtapa.length, fQuem.length, fOrigem.length, fPrioridade.length, fEtiqueta.length,
     fPrazo.de || fPrazo.ate ? 1 : 0].filter(n => n > 0).length;
-  const filtrando = temFiltro || !!busca.trim() || soMeus;
+  const filtrando = temFiltro || !!busca.trim() || soMeus || soRetornadas || soChamados;
   const limparFiltros = () => {
     setFEtapa([]); setFQuem([]); setFOrigem([]); setFPrioridade([]); setFEtiqueta([]);
     setFPrazo({ de: '', ate: '' }); setBusca(''); setSoMeus(false);
+    setSoRetornadas(false); setSoChamados(false);
   };
 
   const filtradas = useMemo(() => (dados?.tarefas ?? []).filter(t => {
     if (busca.trim() && !contemTermo(t.titulo, busca) && !contemTermo(`#${t.id}`, busca)
       && !(t.chamado != null && contemTermo(`#${t.chamado}`, busca))) return false;
     if (soMeus && !t.meu) return false;
+    if (soRetornadas && !retornoAceso(t, regraRetorno)) return false;
+    if (soChamados && !veioDeChamado(t)) return false;
     if (fEtapa.length && !fEtapa.includes(t.status)) return false;
     if (fQuem.length && !(t.responsaveis ?? []).some(id => fQuem.includes(id))) return false;
     if (fOrigem.length && !fOrigem.includes(origemDe(t))) return false;
@@ -424,7 +432,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
     if (fEtiqueta.length && !t.etiquetas.some(e => fEtiqueta.includes(e))) return false;
     if ((fPrazo.de || fPrazo.ate) && !dentroDoPeriodo(t.prazo, fPrazo.de, fPrazo.ate)) return false;
     return true;
-  }), [dados?.tarefas, busca, soMeus, fEtapa, fQuem, fOrigem, fPrioridade, fEtiqueta, fPrazo]);
+  }), [dados?.tarefas, busca, soMeus, soRetornadas, soChamados, regraRetorno, fEtapa, fQuem, fOrigem, fPrioridade, fEtiqueta, fPrazo]);
 
   const ordenadas = useMemo(() => {
     const lista = [...filtradas];
@@ -474,13 +482,13 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
   if (erro && !dados) return <p className="ff-vazio ff-erro"><IconAlert size={13} /> {erro}</p>;
 
   return (
-    <>
+    <RegraDoRetornoNoQuadro.Provider value={regraRetorno}>
       {/* A busca à vista e os atalhos na mesma linha; os filtros finos ficam
           atrás de "Todos os filtros", como na tela de Tarefas. */}
       <div className="painel-principal-barra">
         <label className="painel-busca painel-busca-larga">
           <IconSearch size={14} />
-          <input value={busca} aria-label="Buscar no quadro" placeholder="Buscar pelo título ou pelo número"
+          <input value={busca} aria-label="Buscar tarefas" placeholder="Buscar tarefas"
             onChange={e => setBusca(e.target.value)}
             onKeyDown={e => { if (e.key === 'Escape') setBusca(''); }} />
           {busca && (
@@ -493,12 +501,23 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
           <button type="button" className={`botao-fantasma${soMeus ? ' ativo' : ''}`} aria-pressed={soMeus}
             onClick={() => setSoMeus(v => !v)} title="Os chamados que você abriu e as tarefas que você criou">
             <IconUser size={15} />
-            Meus
+            Minhas tarefas
           </button>
           <button type="button" className={`botao-fantasma${recentes ? ' ativo' : ''}`} aria-pressed={recentes}
             onClick={() => setRecentes(v => !v)}>
             <IconRecentes size={15} />
             Recentes
+          </button>
+          <button type="button" className={`botao-fantasma${soRetornadas ? ' ativo' : ''}`} aria-pressed={soRetornadas}
+            onClick={() => setSoRetornadas(v => !v)}
+            title="As tarefas que voltaram da revisão ou de concluída e ainda não foram entregues de novo">
+            <IconUndo size={15} />
+            Retornadas
+          </button>
+          <button type="button" className={`botao-fantasma${soChamados ? ' ativo' : ''}`} aria-pressed={soChamados}
+            onClick={() => setSoChamados(v => !v)} title="As tarefas que nasceram de um chamado">
+            <IconChamado size={15} />
+            Chamados
           </button>
           <button type="button" className={`botao-fantasma${filtrosAbertos || contagemDeFiltros ? ' ativo' : ''}`}
             aria-expanded={filtrosAbertos} onClick={() => setFiltrosAbertos(v => !v)}>
@@ -508,9 +527,9 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
           </button>
           <span className="painel-principal-divisor" aria-hidden="true" />
           <SeletorLista valor={agrupamento} onChange={setAgrupamento} opcoes={AGRUPAMENTOS}
-            icone={IconAgrupar} rotulo="Agrupar" />
+            icone={IconAgrupar} rotulo="Agrupar tarefas" />
           <SeletorLista valor={ordem} onChange={v => { setOrdem(v); setRecentes(false); }} opcoes={ORDENS}
-            icone={IconOrdenar} rotulo="Ordenar" />
+            icone={IconOrdenar} rotulo="Ordenar tarefas" />
         </div>
       </div>
 
@@ -578,7 +597,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
           onCancelar={() => setExcluindo(null)}
           onConfirmar={() => void excluir(excluindo)} />
       )}
-    </>
+    </RegraDoRetornoNoQuadro.Provider>
   );
 }
 

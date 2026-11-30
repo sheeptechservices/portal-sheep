@@ -783,7 +783,11 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
           itens={itensDaFaixa}
         />
 
-        <section className="painel-principal hub-painel-principal">
+        {/* No board, o painel veste as classes da tela de Tarefas de dentro:
+            `quadro-externo` entra nas regras de coluna, card, hover e
+            movimento que lá valem dentro da casca do portal, e
+            `pagina-cristal` traz o mesmo material. Nos chamados, nada muda. */}
+        <section className={`painel-principal hub-painel-principal${dados?.quadro && aba !== 'chamados' ? ' quadro-externo pagina-cristal' : ''}`}>
           <div className="painel-principal-cabeca">
             {/* As abas só existem com o quadro: sem ele, a página é uma face só. */}
             {dados?.quadro && (
