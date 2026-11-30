@@ -58,112 +58,17 @@ import { ProvedorAtividades } from '../components/ProvedorAtividades';
 export { useToast } from '../lib/toast';
 
 // ── Auth context ──────────────────────────────────────────────────────────────
-/** Quem está logado. Nulo só até a ação `me` responder: toda sessão tem dono. */
-export interface UsuarioSessao {
-  id: string;
-  email: string;
-  nome: string;
-  foto_url: string | null;
-  papel: string;
-  /** Só vem, e só como `true`, para quem tem o MCP ligado. */
-  mcp?: true;
-}
-interface AuthCtx {
-  onSessionExpired: () => void;
-  usuario: UsuarioSessao | null;
-  /** Teste de permissão da sessão. Ver `criarPode` - responde `true` enquanto o
-   *  `me` não voltou, para o menu não piscar cheio e esvaziar. */
-  pode: Pode;
-}
-/** Exportado pelo mesmo motivo do `ToastContext`: página montada fora da casca
- *  - numa bancada, num teste - precisa de quem responda pelo `pode`, e sem o
- *  contexto à mão a única saída seria montar o portal inteiro com sessão. */
-export const AuthContext = createContext<AuthCtx>({
-  onSessionExpired: () => {},
-  usuario: null,
-  pode: criarPode(null),
-});
-export function useAuth() { return useContext(AuthContext); }
+// O contrato e o gancho moram em `lib/auth`, e os nomes curtos em `lib/nomes`,
+// para a ficha de tarefa abrir no quadro do cliente sem levar o portal junto.
+// Reexportados para as páginas continuarem pedindo de onde sempre pediram.
+import { AuthContext, useAuth, type UsuarioSessao } from '../lib/auth';
+export { AuthContext, useAuth, type UsuarioSessao } from '../lib/auth';
+import { iniciais, nomeCurto } from '../lib/nomes';
+export { iniciais, nomeCurto } from '../lib/nomes';
 
-/** Primeiro nome + inicial do sobrenome: o que cabe no cabeçalho. */
-export function nomeCurto(nome: string): string {
-  const partes = nome.trim().split(/\s+/).filter(Boolean);
-  if (partes.length <= 1) return partes[0] ?? '';
-  return `${partes[0]} ${partes[partes.length - 1][0]}.`;
-}
-
-/** Iniciais para o avatar quando o Google não deu foto. */
-export function iniciais(nome: string): string {
-  const partes = nome.trim().split(/\s+/).filter(Boolean);
-  if (!partes.length) return '?';
-  if (partes.length === 1) return partes[0].slice(0, 2).toUpperCase();
-  return (partes[0][0] + partes[partes.length - 1][0]).toUpperCase();
-}
-
-/** O selo de cada tipo de aviso. A cor vem da folha (`.toast-success` etc.),
- *  pelos tokens: verde, vermelho e o limão da marca para o informativo. */
-const TOAST_ICONE: Record<ToastItem['type'], typeof IconCheck> = {
-  success: IconCheck,
-  error: IconAlert,
-  info: IconBalao,
-};
-
-/** Quanto o aviso fica na tela. A barra do pé conta o mesmo tempo. */
-const TOAST_DURACAO = 4000;
-
-function Toast({ item, onDismiss }: { item: ToastItem; onDismiss: (id: string) => void }) {
-  const [exiting, setExiting] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const Icone = TOAST_ICONE[item.type];
-
-  function leave() {
-    setExiting(true);
-    setTimeout(() => onDismiss(item.id), 320);
-  }
-
-  // Com o ponteiro em cima o aviso espera; saindo, o tempo recomeça inteiro -
-  // e a barra do pé volta cheia junto, para contar a mesma coisa.
-  useEffect(() => {
-    if (hovered) { if (timerRef.current) clearTimeout(timerRef.current); return; }
-    timerRef.current = setTimeout(leave, TOAST_DURACAO);
-    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
-  }, [hovered]);
-
-  return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      className={`toast-balao toast-${item.type}${exiting ? ' saindo' : ''}${hovered ? ' parado' : ''}`}
-      role={item.type === 'error' ? 'alert' : 'status'}
-      style={{ ['--toast-duracao' as string]: `${TOAST_DURACAO}ms` }}
-    >
-      <span className="toast-ico" aria-hidden="true"><Icone size={14} /></span>
-      <div className="toast-texto">
-        <p className="toast-title">{item.title}</p>
-        {item.message && <p className="toast-message">{item.message}</p>}
-      </div>
-      <button type="button" className="toast-close" onClick={leave} aria-label="Fechar aviso">
-        <IconX size={12} />
-      </button>
-      <span className="toast-tempo" aria-hidden="true" />
-    </div>
-  );
-}
-
-function ToastContainer({ items, onDismiss }: { items: ToastItem[]; onDismiss: (id: string) => void }) {
-  if (!items.length) return null;
-  return createPortal(
-    <div className="toast-cais">
-      {items.map(t => (
-        <div key={t.id} style={{ pointerEvents: 'auto' }}>
-          <Toast item={t} onDismiss={onDismiss} />
-        </div>
-      ))}
-    </div>,
-    document.body
-  );
-}
+// Os balões de aviso moram em `components/Avisos`: a página do cliente também
+// os desenha, e ela não carrega o portal.
+import { ToastContainer } from '../components/Avisos';
 
 // ── Nav config ────────────────────────────────────────────────────────────────
 // O catálogo de páginas e ferramentas vive em ./destinos - é dele que saem o

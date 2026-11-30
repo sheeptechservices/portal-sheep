@@ -21,7 +21,7 @@ import { DonosDaTarefa, type PessoaConhecida } from '../components/DonosDaTarefa
 import { SinaisDaTarefa } from '../components/SinaisDaTarefa';
 import { Prazo, Prioridade } from '../components/MarcasDoCartao';
 import { ChipEtiqueta, veioDeChamado } from './FormularioTarefa';
-import { nomeCurto } from './AdminApp';
+import { nomeCurto } from '../lib/nomes';
 
 // O prazo e a prioridade moram em `components`, onde o quadro do cliente também
 // os alcança; quem já os importava daqui continua importando.

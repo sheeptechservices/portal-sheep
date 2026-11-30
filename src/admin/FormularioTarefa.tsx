@@ -12,7 +12,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChamadoDaTarefa } from './ChamadoDaTarefa';
 import { AtividadeDaTarefa } from './AtividadeDaTarefa';
 import { createPortal } from 'react-dom';
-import { iniciais, useToast } from './AdminApp';
+import { useToast } from '../lib/toast';
+import { iniciais } from '../lib/nomes';
 import {
   IconAlert, IconAlfinete, IconArrastar, IconCheck, IconChevronDown, IconClipboard, IconDrive, IconDuplicar, IconLink,
   IconPlus, IconSpinner, IconTrash, IconUser, IconX,
