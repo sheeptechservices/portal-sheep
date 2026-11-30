@@ -86,14 +86,60 @@ export const MARCAS: Marca[] = [
 //  A outra fonte: a logo que o cliente ganhou pelo portal (o bot do WhatsApp
 //  anexa quando cadastra o projeto). Ela vem da rota pública das marcas, uma
 //  vez por página, e entra depois das marcas da casa; o nome que a casa já tem
-//  em arquivo fica com o arquivo. Sem desenho conhecido, ela entra como
-//  `detalhe`: cinza em repouso, sem virar silhueta, que num JPEG de fundo
-//  branco seria um retângulo chapado.
+//  em arquivo fica com o arquivo.
+//
+//  Ninguém escolheu o tratamento dela, então ele sai da própria imagem
+//  (`umaCorSobreTransparente`): uma cor só sobre fundo transparente vira
+//  silhueta, como as marcas da casa, e ganha o mesmo peso da assinatura da
+//  Sheep. O resto entra como `detalhe`, cinza em repouso: num JPEG de fundo
+//  branco a silhueta seria um retângulo chapado, e numa logo de várias cores
+//  apagaria o desenho de dentro.
 
 const mesmoNome = (a: string, b: string) => a.trim().toLocaleLowerCase('pt-BR') === b.trim().toLocaleLowerCase('pt-BR');
 let gravadas: Marca[] = [];
 let carregando: Promise<void> | null = null;
 const ouvintes = new Set<() => void>();
+
+/**
+ * A logo é de uma cor só, sobre fundo transparente? É o caso em que a
+ * silhueta não perde nada: o recorte de dentro (o "M" vazado da M Perícias)
+ * continua sendo recorte. Lida numa miniatura de 64px: um quinto da imagem
+ * transparente, e nove em cada dez pontos opacos perto da cor do meio.
+ *
+ * Na dúvida (a imagem não carregou, demorou, o navegador não deixa ler) a
+ * resposta é não, e a logo fica no cinza, que nunca apaga o desenho.
+ */
+function umaCorSobreTransparente(src: string): Promise<boolean> {
+  return new Promise(resolve => {
+    const img = new Image();
+    const desiste = window.setTimeout(() => resolve(false), 2500);
+    const responde = (v: boolean) => { window.clearTimeout(desiste); resolve(v); };
+    img.onerror = () => responde(false);
+    img.onload = () => {
+      try {
+        const escala = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight, 1));
+        const tela = document.createElement('canvas');
+        tela.width = Math.max(1, Math.round(img.naturalWidth * escala));
+        tela.height = Math.max(1, Math.round(img.naturalHeight * escala));
+        const ctx = tela.getContext('2d', { willReadFrequently: true });
+        if (!ctx) { responde(false); return; }
+        ctx.drawImage(img, 0, 0, tela.width, tela.height);
+        const px = ctx.getImageData(0, 0, tela.width, tela.height).data;
+        const opacos: [number, number, number][] = [];
+        let transparentes = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          if (px[i + 3] < 32) transparentes++;
+          else if (px[i + 3] > 200) opacos.push([px[i], px[i + 1], px[i + 2]]);
+        }
+        if (transparentes < (px.length / 4) * 0.05 || opacos.length === 0) { responde(false); return; }
+        const meio = [0, 1, 2].map(k => opacos.map(p => p[k]).sort((a, b) => a - b)[opacos.length >> 1]);
+        const perto = opacos.filter(p => Math.abs(p[0] - meio[0]) + Math.abs(p[1] - meio[1]) + Math.abs(p[2] - meio[2]) < 60);
+        responde(perto.length / opacos.length > 0.9);
+      } catch { responde(false); }
+    };
+    img.src = src;
+  });
+}
 
 /** Busca as logos gravadas uma vez por página. Fora do navegador (o servidor
  *  também importa este arquivo) não faz nada. */
@@ -101,10 +147,12 @@ export function carregarMarcasGravadas(): Promise<void> {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return Promise.resolve();
   carregando ??= fetch('/api/projeto-publico?modo=marcas')
     .then(r => (r.ok ? r.json() : { marcas: [] }))
-    .then((d: { marcas?: { nome: string; src: string }[] }) => {
-      gravadas = (d.marcas ?? [])
-        .filter(m => m?.nome && m?.src && !MARCAS.some(s => mesmoNome(s.nome, m.nome)))
-        .map(m => ({ nome: m.nome, src: m.src, altura: 30, detalhe: true }));
+    .then(async (d: { marcas?: { nome: string; src: string }[] }) => {
+      const lidas = (d.marcas ?? []).filter(m => m?.nome && m?.src && !MARCAS.some(s => mesmoNome(s.nome, m.nome)));
+      // Lidas antes de aparecer, e não depois: trocar o tratamento com a logo
+      // já na tela seria ela piscando de cinza para branco.
+      const silhuetas = await Promise.all(lidas.map(m => umaCorSobreTransparente(m.src)));
+      gravadas = lidas.map((m, i) => ({ nome: m.nome, src: m.src, altura: 30, detalhe: !silhuetas[i] }));
       ouvintes.forEach(f => f());
     })
     .catch(() => { /* sem as gravadas, ficam as da casa */ });
