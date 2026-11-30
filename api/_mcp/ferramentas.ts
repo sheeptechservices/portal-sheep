@@ -1018,8 +1018,8 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
       + 'o grupo do WhatsApp do cliente vinculado ao projeto (whatsapp), quando houver, e a logo do cliente '
       + '(logo: url e detalhe, quando a logo tem desenho interno que não pode virar silhueta) '
       + 'e os links do projeto (links): portal, a ficha do projeto, para o time; chamados, o painel '
-      + 'em que o cliente abre e acompanha os chamados, sem login; acompanhamento, a página de '
-      + 'andamento do cliente, só quando publicada; sistema, o endereço do que foi entregue, quando há. '
+      + 'em que o cliente abre e acompanha os chamados sem login, e acompanha o board do projeto '
+      + 'quando ele está ligado; sistema, o endereço do que foi entregue, quando há. '
       + 'O projeto "geral" guarda as demandas que não são de projeto nenhum.',
     inputSchema: {
       type: 'object',
@@ -1050,7 +1050,6 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
             links: {
               portal: deCliente ? `${base}/projetos/${encodeURIComponent(String(p.id))}` : null,
               chamados: deCliente && chamados_token ? `${base}/chamados/${String(chamados_token)}` : null,
-              acompanhamento: deCliente && publico_token ? `${base}/p/${String(publico_token)}` : null,
               sistema: String(link_portal ?? '').trim() || null,
             },
             logo: m ? { url: `${base}${m.src}`, detalhe: !!m.detalhe } : null,
@@ -1077,7 +1076,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     title: 'Ver projeto',
     description: 'A ficha de um projeto, como a tela mostra. O resumo (padrão) traz descrição, cliente, tipo, '
       + 'status, prioridade, datas, progresso, observações, links (ficha, painel de chamados, '
-      + 'acompanhamento, sistema entregue), repositórios do GitHub, pastas do Drive, acessos da equipe '
+      + 'sistema entregue), repositórios do GitHub, pastas do Drive, acessos da equipe '
       + '(rótulo, usuário e endereço; a senha não vem, fica no portal), equipe com papel, a lista curta das '
       + 'entregas, a contagem das tarefas por etapa com as próximas abertas, as últimas reuniões e os '
       + 'arquivos. O detalhe de uma parte vem com secao (entregas, tarefas, reunioes ou arquivos), em '
@@ -1188,7 +1187,6 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         links: {
           portal: deCliente ? `${base}/projetos/${encodeURIComponent(String(p.id))}` : null,
           chamados: deCliente && p.chamados_token ? `${base}/chamados/${String(p.chamados_token)}` : null,
-          acompanhamento: deCliente && p.publico_token ? `${base}/p/${String(p.publico_token)}` : null,
           sistema: String(p.link_portal ?? '').trim() || null,
         },
         repositorios: p.repositorios ?? [],

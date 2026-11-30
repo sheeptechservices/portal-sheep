@@ -210,7 +210,8 @@ export default defineConfig(({ mode }) => {
             })
           })
 
-          // /api/projeto-publico - a pagina de acompanhamento do cliente. Roda
+          // /api/projeto-publico - a porta publica do cliente (chamados, board,
+          // logos e o link velho de acompanhamento). Roda
           // o mesmo handler que a Vercel executa em producao, com um `res` de
           // mentira: assim o que se testa aqui e o codigo que vai para o ar.
           server.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {

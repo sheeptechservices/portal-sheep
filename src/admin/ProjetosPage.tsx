@@ -9,7 +9,7 @@ import {
   IconFunil,
   IconImage, IconInbox,
   IconChevronDown, IconChevronRight, IconChevronUp, IconChevronUpDown,
-  IconChamado, IconDrive, IconEdit, IconEye, IconEyeOff, IconGitHub, IconGlobo, IconLink, IconMarcoAndamento,
+  IconChamado, IconDrive, IconEdit, IconEye, IconEyeOff, IconGitHub, IconLink, IconMarcoAndamento,
   IconMarcoBloqueado, IconSpinner,
   IconAgrupar, IconArrastar, IconCalendario, IconCheck, IconExternal, IconOrdenar, IconSearch,
   IconMarcoCancelado, IconMarcoConcluido, IconMarcoPlanejado, IconMarcoValidado,
@@ -69,8 +69,8 @@ import {
 } from '../lib/prioridades';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
-// O quadro e o calendário são os mesmos da página do cliente: uma
-// implementação só, para os dois lados não divergirem no primeiro ajuste.
+// O quadro e o calendário das entregas moram em `components`, numa
+// implementação só, para as telas que os mostram não divergirem.
 import {
   CalendarioEntregas, QuadroEntregas, SwitcherVisao, type ItemVisao, type Visao,
 } from '../components/VisoesEntregas';
@@ -335,7 +335,7 @@ export interface EntregaPendente {
  *
  *  A senha não vem junto: a listagem diz apenas se existe uma, e o conteúdo
  *  desce por ação própria quando alguém pede para ver ou copiar. Ela também
- *  não sai na página do cliente - é acesso da equipe, não do cliente. */
+ *  não sai para o cliente - é acesso da equipe, não do cliente. */
 export interface AcessoDoProjeto {
   id: number;
   rotulo: string;
@@ -376,11 +376,8 @@ export interface Projeto {
   /** Os logins que a equipe usa neste projeto. Sem as senhas. */
   acessos: AcessoDoProjeto[];
   criado_em: string;
-  /** Chave da página de acompanhamento do cliente. Nulo é não publicado. */
-  publico_token: string | null;
   /** Link do painel de chamados do cliente. Nulo com o painel desligado. */
   chamados_token?: string | null;
-  publicado_em: string | null;
   /** Posição do projeto na reunião de planning, arrumada arrastando as
    *  divisórias. Nula é "ainda não ordenado". */
   planning_ordem?: number | null;
@@ -1979,7 +1976,7 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, salvando, 
       <div className="form-group">
         <label className="form-label">Descritivo</label>
         {/* O campo da casa, e não uma textarea crua: o descritivo é lido depois
-            na ficha da entrega e na página do cliente, e texto que será lido
+            na ficha da entrega, e texto que será lido
             merece negrito, itálico e lista - Ctrl+B, Ctrl+I, Ctrl+U e "- ". */}
         <CampoTexto valor={descricao} onMudar={setDescricao} linhas={3}
           ariaLabel="Descritivo da entrega"
@@ -2223,8 +2220,8 @@ function SecaoEntregas({
   const [busca, setBusca] = useState('');
   const [ordem, setOrdem] = useState<string>('prioridade');
   // Dois níveis, escolhidos na tela: o grupo maior e o que se reparte dentro
-  // dele. A ficha do projeto abre por etapa, como a página do cliente: a primeira
-  // pergunta de quem abre um projeto é em que pé cada entrega está. A Planning
+  // dele. A ficha do projeto abre por etapa: a primeira pergunta de quem
+  // abre um projeto é em que pé cada entrega está. A Planning
   // segue sem grupo.
   const [maior, setMaior] = useState<Dimensao>(naPlanning ? 'nenhum' : 'status');
   const [menor, setMenor] = useState<Dimensao>('nenhum');
@@ -3712,7 +3709,7 @@ const ACESSO_EM_BRANCO = { rotulo: '', usuario: '', url: '', senha: '' };
  *  1. A senha nunca está na tela por padrão. Ela desce do servidor quando
  *     alguém pede para ver ou para copiar, vive na linha que a pediu e some em
  *     meio minuto - ou junto com a gaveta, o que vier primeiro.
- *  2. Nada disto aparece na página do cliente. É acesso da equipe.
+ *  2. Nada disto chega ao cliente. É acesso da equipe.
  */
 /** Quem chama a API da casa: caminho, método e corpo. */
 type ApiDaPagina = (path: string, method?: string, body?: unknown) => Promise<any>;
@@ -4081,8 +4078,8 @@ function SecaoAcessos({ acessos, somenteLeitura, acoes }: {
     <section>
       <p className="admin-section-title">Acessos</p>
       <p className="acessos-dica">
-        Login e senha do que a equipe usa neste projeto. A senha fica cifrada e
-        não aparece na página do cliente.
+        Login e senha do que a equipe usa neste projeto. A senha fica cifrada, e
+        nada daqui chega ao cliente.
       </p>
 
       {acessos.length === 0 && editando === null && (
@@ -4911,7 +4908,7 @@ function FormularioProjeto({
   onBuscarReunioesFireflies, onBuscarGravacaoFireflies, onBuscarTranscricaoFireflies,
   onAnexarReuniaoFireflies,
   onExcluirReuniao,
-  onPublicar, onChamados, onSalvarEntrega, onExcluirEntrega, onSubirEvidencia, onBaixarEvidencia, onVerEvidencia,
+  onChamados, onSalvarEntrega, onExcluirEntrega, onSubirEvidencia, onBaixarEvidencia, onVerEvidencia,
   onAnexarNaEntrega, onRemoverAnexoDaEntrega, onVerAnexoDaEntrega, onBaixarAnexoDaEntrega,
   acessos, api,
 }: {
@@ -4965,11 +4962,8 @@ function FormularioProjeto({
    *  agrupa, busca, baixa e pré-visualiza. Só não grava. */
   somenteLeitura: boolean;
   onExcluir: (p: Projeto) => void;
-  /** Publica ou tira do ar. Devolve o token novo, `null` ao despublicar, ou
-   *  `undefined` quando a gravação falhou. */
-  onPublicar: (p: Projeto, publicar: boolean) => Promise<string | null | undefined>;
-  /** Liga ou desliga o painel de chamados do cliente. Mesmo retorno de
-   *  `onPublicar`: o token novo, `null` ao desligar, `undefined` na falha. */
+  /** Liga ou desliga o painel de chamados do cliente. Devolve o token novo,
+   *  `null` ao desligar, ou `undefined` quando a gravação falhou. */
   onChamados: (p: Projeto, ligar: boolean) => Promise<string | null | undefined>;
   /** Guardar, tirar e abrir os acessos deste projeto. Ausente enquanto ele
    *  ainda não existe: não há a que prender um login. */
@@ -5041,16 +5035,8 @@ function FormularioProjeto({
   // `editando` é um retrato de quando o modal abriu: sem guardar a troca aqui,
   // o arquivo reetiquetado só mudaria de grupo depois de fechar e reabrir.
   const [copiado, setCopiado] = useState(false);
-  const [copiadoPublico, setCopiadoPublico] = useState(false);
-  const [publicando, setPublicando] = useState(false);
-  /** Token da página do cliente. Vem do projeto e é atualizado aqui para o
-   *  botão reagir na hora, sem esperar a listagem recarregar. */
-  const [tokenPublico, setTokenPublico] = useState<string | null>(
-    editando?.publico_token ?? null);
-  useEffect(() => { setTokenPublico(editando?.publico_token ?? null); }, [editando?.publico_token]);
-  const linkPublico = tokenPublico ? `${window.location.origin}/p/${tokenPublico}` : null;
-  // O painel de chamados: o mesmo arranjo da página de acompanhamento, com link
-  // e estado próprios - ligar um não liga o outro.
+  // O painel de chamados: o token vem do projeto e é atualizado aqui para o
+  // botão reagir na hora, sem esperar a listagem recarregar.
   const [tokenChamados, setTokenChamados] = useState<string | null>(editando?.chamados_token ?? null);
   useEffect(() => { setTokenChamados(editando?.chamados_token ?? null); }, [editando?.chamados_token]);
   const [ligandoChamados, setLigandoChamados] = useState(false);
@@ -5074,22 +5060,6 @@ function FormularioProjeto({
       window.setTimeout(() => marcar(false), 2000);
     } catch {
       window.prompt(rotulo, url);
-    }
-  }
-
-  async function alternarPublicacao() {
-    if (!editando) return;
-    setPublicando(true);
-    try {
-      const r = await onPublicar(editando, !tokenPublico);
-      if (r === undefined) return;
-      setTokenPublico(r);
-      // Publicou agora: o link já vai para a área de transferência, que é o
-      // passo seguinte em todo caso.
-      if (r) void copiar(`${window.location.origin}/p/${r}`, setCopiadoPublico,
-        'Copie o link de acompanhamento:');
-    } finally {
-      setPublicando(false);
     }
   }
 
@@ -5297,77 +5267,6 @@ function FormularioProjeto({
             <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               {editando && (
                 <>
-                  {/* No ar, o botão vira um selo pulsando: publicar muda o que
-                      existe fora do portal, e isso não pode ficar escondido num
-                      ícone que se parece com os vizinhos. No hover ele anuncia o
-                      que o clique faz, em vermelho - o rótulo não muda para quem
-                      lê por leitor de tela, que recebe o `aria-label`. */}
-                  {tokenPublico ? (
-                    // Um chip só: o estado da publicação e os dois gestos que
-                    // vêm com ela - abrir para conferir, copiar para mandar.
-                    // Eram três peças soltas na barra, e as três dizem respeito
-                    // ao mesmo endereço. A caixa é um `span` porque botão dentro
-                    // de botão não existe: quem carrega a borda é ela, e cada
-                    // parte é um alvo próprio.
-                    <span className={`ao-vivo-caixa${publicando ? ' publicando' : ''}`}>
-                      <button type="button" className="ao-vivo"
-                        disabled={publicando || somenteLeitura}
-                        title="A página do cliente está no ar. Clique para tirar."
-                        aria-label="Tirar a página do cliente do ar"
-                        aria-pressed
-                        onClick={() => void alternarPublicacao()}>
-                        {publicando ? (
-                          <span className="dux-spinner sm na-cor" aria-hidden="true" />
-                        ) : (
-                          <span className="ao-vivo-ponto" aria-hidden="true" />
-                        )}
-                        <span className="ao-vivo-texto" aria-hidden="true">
-                          {publicando ? 'Tirando do ar' : 'Ao vivo'}
-                        </span>
-                        {!publicando && (
-                          <span className="ao-vivo-acao" aria-hidden="true">Tirar do ar</span>
-                        )}
-                      </button>
-                      {/* Abrir e copiar continuam valendo para quem só lê: são
-                          leitura do que já está publicado. */}
-                      {linkPublico && !publicando && (
-                        <>
-                          <span className="ao-vivo-fio" aria-hidden="true" />
-                          <a className="ao-vivo-icone" href={linkPublico}
-                            target="_blank" rel="noopener noreferrer"
-                            title="Abrir a página do cliente numa aba nova"
-                            aria-label="Abrir a página do cliente numa aba nova">
-                            <IconExternal size={13} />
-                          </a>
-                          <button type="button" className="ao-vivo-icone"
-                            title={copiadoPublico ? 'Link copiado' : 'Copiar o link do cliente'}
-                            aria-label="Copiar o link de acompanhamento do cliente"
-                            onClick={() => void copiar(linkPublico, setCopiadoPublico,
-                              'Copie o link de acompanhamento:')}>
-                            {copiadoPublico ? <IconCheck size={13} /> : <IconLink size={13} />}
-                          </button>
-                        </>
-                      )}
-                    </span>
-                  ) : (
-                    // Publicando, o botão deixa de ser um ícone e diz o que está
-                    // acontecendo: pôr uma página no ar leva alguns segundos, e
-                    // um ícone apagado nesse tempo parece travamento.
-                    <button type="button"
-                      className={`secao-add${publicando ? ' publicando' : ''}`}
-                      style={publicando ? undefined : { width: 30, height: 30 }}
-                      disabled={publicando || somenteLeitura}
-                      title="Publicar uma página de acompanhamento para o cliente"
-                      aria-label="Publicar a página do cliente"
-                      onClick={() => void alternarPublicacao()}>
-                      {publicando ? (
-                        <>
-                          <span className="dux-spinner sm na-cor" aria-hidden="true" />
-                          <span aria-hidden="true">Publicando</span>
-                        </>
-                      ) : <IconGlobo size={15} />}
-                    </button>
-                  )}
                   {/* O painel de chamados do cliente: todo projeto tem o dele,
                       e ele não se desliga. O chip é fixo - clicar abre o
                       painel numa aba nova, e o ícone ao lado copia o link para
@@ -5560,7 +5459,7 @@ function FormularioProjeto({
               </div>
               <CampoEndereco rotulo="Link de acesso" valor={r.link_portal}
                 placeholder="https://portal.cliente.com.br/"
-                dica="Endereço do que foi entregue. Aparece na página do cliente."
+                dica="Endereço do que foi entregue."
                 somenteLeitura={somenteLeitura} onChange={v => set('link_portal', v)} />
               <ChipsDeEndereco
                 rotulo="Repositórios no GitHub"
@@ -6782,25 +6681,6 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
   }
 
 
-  /** Publica ou tira do ar a página de acompanhamento do cliente. Devolve o
-   *  token para o painel montar o link, ou `undefined` se o servidor recusou. */
-  async function publicarProjeto(p: Projeto, publicar: boolean) {
-    const r = await api('', 'POST', {
-      action: publicar ? 'publicar_projeto' : 'despublicar_projeto', id: p.id,
-    });
-    if (r?.error) {
-      toast('error', publicar ? 'Não foi possível publicar' : 'Não foi possível despublicar', r.error);
-      return undefined;
-    }
-    const token: string | null = r?.token ?? null;
-    mudancasRef.current++;
-    setProjetos(ps => ps.map(x => (x.id === p.id
-      ? { ...x, publico_token: token, publicado_em: token ? new Date().toISOString() : null } : x)));
-    toast('success', publicar ? 'Página publicada' : 'Página fora do ar',
-      publicar ? 'O link foi copiado para a área de transferência.' : undefined);
-    return token;
-  }
-
   async function alternarChamadosDoProjeto(p: Projeto, ligar: boolean) {
     const r = await api('', 'POST', {
       action: ligar ? 'ativar_chamados_projeto' : 'desativar_chamados_projeto', id: p.id,
@@ -7598,7 +7478,6 @@ carregando ? (
             onBuscarTranscricaoFireflies={buscarTranscricaoFireflies}
             onAnexarReuniaoFireflies={anexarReuniaoFireflies}
             onExcluirReuniao={excluirReuniao}
-            onPublicar={publicarProjeto}
             onChamados={alternarChamadosDoProjeto}
             // Quem está na equipe vê os acessos e revela a senha, mesmo sem
             // editar o projeto: o login é do trabalho, e quem executa e quem

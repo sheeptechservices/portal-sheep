@@ -4,22 +4,24 @@ import './styles/main.css';
 import { telaSobDemanda } from './lib/novaVersao';
 import { AvisoNovaVersao } from './components/AvisoNovaVersao';
 
-// Três entradas, escolhidas pelo caminho e não por um roteador: `/p/<token>` é
-// a página de acompanhamento do cliente, `/senha/<token>` é o convite de criar
-// a própria senha, e o resto é o portal.
+// As entradas são escolhidas pelo caminho, e não por um roteador: as páginas
+// públicas abaixo, `/senha/<token>` (o convite de criar a própria senha) e o
+// resto, que é o portal.
 //
 // A escolha acontece aqui, antes de qualquer `import`, para o cliente não
 // baixar o código do portal - o `lazy` só carrega o que a rota pediu. Não é a
 // tranca (essa é o servidor, que exige sessão em tudo), mas é o que garante
 // que a tela de entrada do portal não existe para quem abre o link público.
 const AdminApp = telaSobDemanda(() => import('./admin/AdminApp'));
-const ProjetoPublico = telaSobDemanda(() => import('./publico/ProjetoPublico'));
+const LinkAntigo = telaSobDemanda(() => import('./publico/LinkAntigo'));
 const CriarSenha = telaSobDemanda(() => import('./publico/CriarSenha'));
 const VitrinePublica = telaSobDemanda(() => import('./publico/VitrinePublica'));
 const PropostaPublica = telaSobDemanda(() => import('./publico/PropostaPublica'));
 const ChamadosDoCliente = telaSobDemanda(() => import('./publico/ChamadosDoCliente'));
 const PortalDoCliente = telaSobDemanda(() => import('./publico/HubDoCliente'));
 
+// `/p/<token>` era a página de acompanhamento do projeto, que saiu do ar: o
+// link velho leva ao painel de chamados do mesmo projeto.
 const publico = /^\/p\/([0-9a-f]{32})\/?$/.exec(window.location.pathname);
 // `/v/<token>` é a vitrine de profissionais: a seleção de uma vaga mostrada a
 // um cliente, sem login e sem identificação de quem está ali.
@@ -45,7 +47,7 @@ const Fallback = (
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Suspense fallback={Fallback}>
-      {publico ? <ProjetoPublico token={publico[1]} />
+      {publico ? <LinkAntigo token={publico[1]} />
         : vitrine ? <VitrinePublica token={vitrine[1]} />
           : proposta ? <PropostaPublica token={proposta[1]} />
           : chamados ? <ChamadosDoCliente token={chamados[1]} />

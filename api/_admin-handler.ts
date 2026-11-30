@@ -1070,13 +1070,13 @@ async function migrarSchema(db: Client) {
       expires_at TEXT NOT NULL
     )
   `);
-  // Publicação do projeto para o cliente. O token é a chave da página pública:
-  // nulo quer dizer não publicado, e despublicar apaga em vez de guardar - assim
-  // republicar gera link novo e o antigo, que pode ter sido encaminhado adiante,
-  // morre de vez.
+  // A página pública de acompanhamento saiu do ar: o cliente acompanha pelo
+  // painel de chamados, com o board. O token dela (`publico_token`) fica só
+  // para o link velho (`/p/<token>`) levar ao painel do mesmo projeto; as
+  // colunas ficam onde estão, porque apagar coluna em produção é risco sem
+  // prêmio.
   // Endereço do que foi entregue: o portal, o sistema, o site. Diferente de
-  // `repositorio` e `drive`, que são de dentro - este é o único link do projeto
-  // que sai na página do cliente.
+  // `repositorio` e `drive`, que são de dentro.
   try { await ddl(`ALTER TABLE projetos ADD COLUMN link_portal TEXT`); } catch {}
   try { await ddl(`ALTER TABLE projetos ADD COLUMN publico_token TEXT`); } catch {}
   try { await ddl(`ALTER TABLE projetos ADD COLUMN publicado_em TEXT`); } catch {}
@@ -7780,45 +7780,6 @@ function faltaEmProjeto(p: any): string | null {
       });
       if (p.equipe !== undefined) await gravarEquipe(String(p.id), p.equipe);
       return { status: 200, body: { ok: true } };
-    }
-
-    // ── Página pública do projeto ───────────────────────────────────────────
-
-    if (action === 'publicar_projeto' || action === 'despublicar_projeto') {
-      const id = String(body?.id ?? '');
-      if (!id) return { status: 400, body: { error: 'id ausente.' } };
-      { const barrado = await guardaDaEquipe(db, usuario, id); if (barrado) return barrado; }
-
-      if (action === 'despublicar_projeto') {
-        // Apaga o token em vez de guardar desligado: republicar gera link novo,
-        // e o antigo - que pode ter sido encaminhado adiante - morre de vez.
-        await db.execute({
-          sql: `UPDATE projetos SET publico_token = NULL, publicado_em = NULL,
-                       publicado_por_nome = NULL WHERE id = ?`,
-          args: [id],
-        });
-        return { status: 200, body: { ok: true, token: null } };
-      }
-
-      // Já publicado devolve o mesmo link: apertar o botão duas vezes não pode
-      // invalidar o que já foi mandado ao cliente.
-      const atual = await db.execute({
-        sql: 'SELECT publico_token FROM projetos WHERE id = ? AND ativo = 1',
-        args: [id],
-      });
-      if (!atual.rows[0]) return { status: 404, body: { error: 'Projeto não encontrado.' } };
-      const jaTem = atual.rows[0].publico_token;
-      if (jaTem) return { status: 200, body: { ok: true, token: String(jaTem) } };
-
-      // 32 hexadecimais de aleatoriedade criptográfica: o link é a única
-      // credencial da página, então adivinhá-lo tem de ser inviável.
-      const token = randomUUID().replace(/-/g, '');
-      await db.execute({
-        sql: `UPDATE projetos SET publico_token = ?, publicado_em = ?, publicado_por_nome = ?
-              WHERE id = ?`,
-        args: [token, new Date().toISOString(), autorNome, id],
-      });
-      return { status: 200, body: { ok: true, token } };
     }
 
     // O painel de chamados do cliente. Todo projeto tem o dele e ele não se

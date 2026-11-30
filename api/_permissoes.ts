@@ -279,7 +279,6 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   set_etiquetas_por_papel: 'configuracoes:etapas',
   toggle_bloqueio_tarefa_etiqueta: 'configuracoes:etapas',
   // Publicar é decidir o que o cliente vê: mesma permissão de editar o projeto.
-  publicar_projeto: 'projetos:editar',
   // O painel de chamados também muda o que existe fora do portal.
   ativar_chamados_projeto: 'projetos:editar',
   desativar_chamados_projeto: 'projetos:editar',
@@ -290,7 +289,6 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   salvar_projeto_acesso: 'projetos:editar',
   excluir_projeto_acesso: 'projetos:editar',
   projeto_acesso_senha: 'projetos:ver',
-  despublicar_projeto: 'projetos:editar',
   salvar_tarefa: 'tarefas:editar',
   excluir_tarefa: 'tarefas:excluir',
   // O diário e a conversa do card: ler é leitura de tarefa, escrever é a
