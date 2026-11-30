@@ -43,7 +43,7 @@ const FERRAMENTAS = [
     name: 'listar_grupos',
     title: 'Listar grupos do WhatsApp',
     description: 'Os grupos do WhatsApp em que o número da casa está, do mais recente para o mais antigo, '
-      + 'com o cliente de cada um e os projetos dele, com os links (painel de chamados, acompanhamento, ficha, '
+      + 'com o cliente de cada um e os projetos dele, com os links (painel de chamados, ficha, '
       + 'sistema). cliente.como diz de onde veio: vinculo (cadastrado no projeto do portal) ou nome (deduzido do '
       + 'nome do grupo). projeto é o principal.',
     inputSchema: { type: 'object', properties: {} },

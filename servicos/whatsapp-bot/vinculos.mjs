@@ -5,7 +5,7 @@
 //  que alguém fez no projeto (o grupo do aviso de chamado); sem vínculo, o nome
 //  do grupo, que quase sempre diz o cliente ("Sheep <> Orteconte"). Com o
 //  cliente achado vêm todos os projetos dele, e com cada projeto os links
-//  (ficha, painel de chamados, acompanhamento, sistema).
+//  (ficha, painel de chamados, sistema).
 //
 //  É o mesmo raciocínio no grupo (a nota que o bot recebe ao responder lá) e no
 //  privado (listar_grupos), para o bot não perguntar o que o portal já sabe.
@@ -103,10 +103,10 @@ export function notaDoCliente(c) {
     : 'deduzido pelo nome do grupo (não há vínculo cadastrado: se a conversa indicar outro cliente, confira em listar_projetos)';
   const projetos = c.projetos.slice(0, 8).map(p => {
     const l = p.links ?? {};
-    const links = [l.chamados && `painel de chamados ${l.chamados}`, l.acompanhamento && `acompanhamento ${l.acompanhamento}`,
+    const links = [l.chamados && `painel de chamados ${l.chamados}`,
       l.sistema && `sistema ${l.sistema}`, l.portal && `ficha no portal ${l.portal}`].filter(Boolean).join('; ');
     return `"${p.nome}"${p.codigo ? ` (código ${p.codigo})` : ''}, id ${p.id}${p.status ? `, ${p.status}` : ''}${links ? `. Links: ${links}` : ''}`;
   }).join(' | ');
   const quem = c.ambiguo ? `de um destes clientes: ${c.clientes.join(', ')}` : `do cliente ${c.clientes[0] ?? c.projetos[0]?.nome}`;
-  return ` Este grupo é ${quem}, ${origem}. Projetos: ${projetos}. Pedidos daqui (tarefas, chamados, entregas, reuniões, links) são deste cliente: use estes projetos sem perguntar qual é${c.ambiguo ? ', a menos que a conversa não deixe claro entre os clientes acima' : ''}. Para o resto da ficha (descrição, repositórios, Drive, acessos, entregas, reuniões), use ver_projeto com o id. Os links de chamados e de acompanhamento são do próprio cliente e podem ir neste grupo; os acessos da equipe (logins) não.`;
+  return ` Este grupo é ${quem}, ${origem}. Projetos: ${projetos}. Pedidos daqui (tarefas, chamados, entregas, reuniões, links) são deste cliente: use estes projetos sem perguntar qual é${c.ambiguo ? ', a menos que a conversa não deixe claro entre os clientes acima' : ''}. Para o resto da ficha (descrição, repositórios, Drive, acessos, entregas, reuniões), use ver_projeto com o id. O link do painel de chamados é do próprio cliente e pode ir neste grupo; os acessos da equipe (logins) não.`;
 }
