@@ -14,10 +14,10 @@
 //  Carrega sob demanda, separada do painel de chamados: a maioria dos clientes
 //  só tem chamados, e não deveria baixar a ficha de tarefa para abri-los.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import {
-  IconAgrupar, IconAjustes, IconAlert, IconChamado, IconInbox, IconOrdenar, IconPlus, IconRecentes, IconSearch,
-  IconUndo, IconUser, IconX,
+  IconAgrupar, IconAjustes, IconAlert, IconArrowRight, IconCalendario, IconChamado, IconCheck, IconDuplicar, IconInbox,
+  IconOrdenar, IconPlus, IconPrioridadeAlta, IconRecentes, IconSearch, IconTrash, IconUndo, IconUser, IconX,
 } from '../components/icons';
 import FilterDropdown from '../components/FilterDropdown';
 import { FiltrosDoPainel } from '../components/FiltrosDoPainel';
@@ -25,16 +25,20 @@ import FiltroPeriodo, { dentroDoPeriodo } from '../components/FiltroPeriodo';
 import { SeletorLista } from '../components/SeletorLista';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { SkeletonCards } from '../components/Skeleton';
-import { ConfirmarExclusao } from '../components/Dialogo';
+import { ConfirmarExclusao, Dialogo } from '../components/Dialogo';
+import { DatePicker } from '../components/DatePicker';
+import { AcaoDaBarra, BarraDeSelecao, CaixaDeMarcar, CaixaDoGrupo } from '../components/BarraDeSelecao';
+import { semTextoNoShift, useSelecao } from '../lib/useSelecao';
+import { dia, prazoEmComum } from '../lib/datas';
 import { ProvedorDeAvisos } from '../components/Avisos';
 import { useToast } from '../lib/toast';
-import { PRIORIDADES, PRIORIDADE_PADRAO, posicaoDaPrioridade } from '../lib/prioridades';
+import { COR_PRIORIDADE, ICONE_PRIORIDADE, PRIORIDADES, PRIORIDADE_PADRAO, posicaoDaPrioridade } from '../lib/prioridades';
 import { contemTermo } from '../lib/texto';
 import { comecarArraste, terminarArraste, useMovimentoDosCartoes, useVagaDaColuna } from '../lib/arrasteDoQuadro';
 import { CartaoDaTarefa, RegraDoRetornoNoQuadro, retornoAceso } from '../admin/CartaoDaTarefa';
 import { regraDoRetorno } from '../lib/retornos';
 import {
-  FormularioTarefa, TITULO_PADRAO, indexar, indexarEtiquetas, tarefaGravada, veioDeChamado,
+  Avatar, AvatarVazio, FormularioTarefa, TITULO_PADRAO, indexar, indexarEtiquetas, tarefaGravada, veioDeChamado,
   type EtapaTarefa, type EtiquetaTarefa, type Pessoa, type Rascunho,
 } from '../admin/FormularioTarefa';
 import type { Projeto, Tarefa } from '../admin/ProjetosPage';
@@ -93,6 +97,16 @@ const COR_NEUTRA = 'var(--gray2)';
 const RECOLHER_APOS_MS = 2000;
 const INTENCAO_MS = 200;
 
+/** A seleção, como o quadro a recebe: o gesto mora em `useSelecao`, o mesmo
+ *  da tela de Tarefas de dentro. */
+interface SelecaoDoQuadro {
+  selecao: Set<number>;
+  onMarcar: (t: TarefaDoQuadro, intervalo: boolean) => void;
+  onClicar: (t: TarefaDoQuadro, e: MouseEvent) => void;
+  /** A caixa do cabeçalho da coluna: todas dela, ou nenhuma. */
+  onAlternarGrupo: (ts: TarefaDoQuadro[]) => void;
+}
+
 interface Grupo {
   chave: string;
   rotulo: string;
@@ -143,6 +157,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
   const [form, setForm] = useState<Rascunho | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [excluindo, setExcluindo] = useState<TarefaDoQuadro | null>(null);
+  const [excluindoLote, setExcluindoLote] = useState(false);
 
   const [busca, setBusca] = useState('');
   const [soMeus, setSoMeus] = useState(false);
@@ -397,6 +412,34 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
     reconciliar();
   }
 
+  /** Cria uma cópia da tarefa, igual em tudo e com " (cópia)" no título, como
+   *  na tela de dentro. A cópia é dele: entra no quadro dele, e ele pode
+   *  excluí-la. Etiqueta que saiu da configuração não vai junto - o servidor
+   *  recusaria a cópia inteira por ela. */
+  async function duplicar(t: TarefaDoQuadro) {
+    if (!dados) return;
+    const ativas = new Set(dados.etiquetas.map(e => e.nome));
+    const copia: Rascunho = {
+      projeto_id: dados.projeto.id,
+      entrega_id: t.entrega_id ? String(t.entrega_id) : '',
+      entregas: (t.entregas ?? []).filter(id => id !== t.entrega_id).map(String),
+      titulo: `${t.titulo} (cópia)`, descricao: t.descricao ?? '', status: t.status,
+      prioridade: t.prioridade || PRIORIDADE_PADRAO, complexidade: t.complexidade ?? '',
+      responsaveis: t.responsaveis ?? [], prazo: t.prazo ?? '', etiquetas: t.etiquetas.filter(e => ativas.has(e)),
+    };
+    const r = await api('', 'POST', {
+      action: 'salvar_tarefa', ...copia, entrega_id: copia.entrega_id ? Number(copia.entrega_id) : null,
+    });
+    if (!r || r.error) {
+      if (r) toast('error', 'Não foi possível duplicar', r.error);
+      return;
+    }
+    // A cópia entra na coluna com o id que acabou de voltar, sem reler o quadro.
+    inserir(tarefaNovaDoQuadro(copia, r));
+    toast('success', 'Tarefa duplicada');
+    reconciliar();
+  }
+
   // ── Filtros e grupos ────────────────────────────────────────────────────
   const opcoes = useMemo(() => {
     const usadas = new Set((dados?.tarefas ?? []).flatMap(t => t.etiquetas));
@@ -471,6 +514,100 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
       tarefas: ordenadas.filter(t => t.status === e.nome),
     }));
   }, [agrupamento, ordenadas, etapas, pessoas]);
+
+  // ── Seleção de várias tarefas ─────────────────────────────────────────────
+  //
+  // O gesto da tela de Tarefas de dentro: caixa do card, Ctrl ou Shift com
+  // clique, clique simples quando já há alguma marcada, e Esc para limpar.
+
+  /** As tarefas na ordem da tela, coluna por coluna: é nela que o Shift acha
+   *  o intervalo. */
+  const visiveis = useMemo(() => grupos.flatMap(g => g.tarefas), [grupos]);
+  const sel = useSelecao(visiveis, { ocupado: !!form || !!excluindo || excluindoLote });
+  const { selecao, selecionadas, marcar, limpar: limparSelecao } = sel;
+  const selecaoDoQuadro: SelecaoDoQuadro = {
+    selecao, onMarcar: marcar, onAlternarGrupo: sel.alternarGrupo,
+    onClicar: (t, e) => sel.clicar(t, e, abrir),
+  };
+  /** Das marcadas, as que ele pode excluir: as que ele criou. */
+  const minhasMarcadas = selecionadas.filter(t => t.minha);
+  const nTarefas = (n: number) => (n === 1 ? '1 tarefa' : `${n} tarefas`);
+
+  /** Muda o mesmo campo em todas as marcadas. Pinta antes, grava todas ao
+   *  mesmo tempo e desfaz só as que o servidor recusou. A tarefa que também é
+   *  de outro projeto fica como está: essa, só o time edita. */
+  async function alterarSelecionadas(
+    pintura: Partial<TarefaDoQuadro>, corpo: Record<string, unknown>, feito: (n: number) => string,
+  ) {
+    const chaves = Object.keys(pintura) as (keyof TarefaDoQuadro)[];
+    const editaveis = selecionadas.filter(t => !t.compartilhada);
+    const deFora = selecionadas.length - editaveis.length;
+    const alvo = editaveis.filter(t =>
+      chaves.some(k => JSON.stringify(t[k] ?? null) !== JSON.stringify(pintura[k] ?? null)));
+    if (alvo.length === 0) {
+      if (deFora) toast('info', 'Nada mudou', 'As tarefas marcadas também são de outro projeto, e só o time as edita.');
+      return;
+    }
+    const antes = new Map(alvo.map(t => [t.id, t]));
+    mudancas.current++;
+    setDados(d => (d ? { ...d, tarefas: d.tarefas.map(x => (antes.has(x.id) ? { ...x, ...pintura } : x)) } : d));
+    const respostas = await Promise.all(alvo.map(t => api('', 'POST', {
+      action: 'salvar_tarefa', id: t.id, projeto_id: t.projeto_id, entrega_id: t.entrega_id,
+      titulo: t.titulo, descricao: t.descricao, status: t.status, prioridade: t.prioridade,
+      complexidade: t.complexidade ?? '', responsaveis: t.responsaveis ?? [], prazo: t.prazo,
+      etiquetas: t.etiquetas, ...corpo,
+    }).catch(() => null)));
+    const falhas = alvo.filter((_, i) => !respostas[i] || respostas[i].error);
+    if (falhas.length > 0) {
+      // Volta só o campo mudado, e só nas recusadas.
+      const voltar = new Map(falhas.map(t => [t.id, t]));
+      setDados(d => (d ? {
+        ...d,
+        tarefas: d.tarefas.map(x => {
+          const original = voltar.get(x.id);
+          if (!original) return x;
+          const desfeito = { ...x };
+          for (const k of chaves) (desfeito as Record<string, unknown>)[k] = original[k];
+          return desfeito;
+        }),
+      } : d));
+      toast('error',
+        falhas.length === alvo.length ? 'Nada mudou' : `${falhas.length} de ${alvo.length} não mudaram`,
+        respostas.find(r => r?.error)?.error ?? 'O servidor não respondeu. Tente de novo.');
+    }
+    const certas = alvo.length - falhas.length;
+    if (certas > 0) {
+      toast('success', feito(certas),
+        deFora ? `${nTarefas(deFora)} também de outro projeto ficaram como estavam.` : undefined);
+    }
+    reconciliar();
+  }
+
+  /** Exclui as marcadas que ele criou; as do time ficam. */
+  async function excluirSelecionadas() {
+    const alvo = minhasMarcadas;
+    setExcluindoLote(false);
+    if (alvo.length === 0) return;
+    const ids = new Set(alvo.map(t => t.id));
+    setForm(f => (f?.id != null && ids.has(f.id) ? null : f));
+    const antes = dados;
+    mudancas.current++;
+    setDados(d => (d ? { ...d, tarefas: d.tarefas.filter(x => !ids.has(x.id)) } : d));
+    limparSelecao();
+    const respostas = await Promise.all(alvo.map(t =>
+      api('', 'POST', { action: 'excluir_tarefa', id: t.id }).catch(() => null)));
+    const falhas = new Set(alvo.filter((_, i) => !respostas[i] || respostas[i].error).map(t => t.id));
+    if (falhas.size > 0) {
+      const voltam = (antes?.tarefas ?? []).filter(t => falhas.has(t.id));
+      setDados(d => (d ? { ...d, tarefas: [...d.tarefas.filter(x => !falhas.has(x.id)), ...voltam] } : d));
+      toast('error',
+        falhas.size === alvo.length ? 'Nada foi excluído' : `${falhas.size} de ${alvo.length} não foram excluídas`,
+        respostas.find(r => r?.error)?.error ?? 'O servidor não respondeu. Tente de novo.');
+    }
+    const certas = alvo.length - falhas.size;
+    if (certas > 0) toast('success', certas === 1 ? 'Tarefa excluída' : `${certas} tarefas excluídas`);
+    reconciliar();
+  }
 
   const aberta = form?.id != null ? dados?.tarefas.find(t => t.id === form.id) : undefined;
   /** O projeto como a ficha o lê: só as entregas dele, e nada do que é do time. */
@@ -565,10 +702,89 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
             <Quadro grupos={grupos} pessoas={pessoas} et={et} corDaEtiqueta={etq.cor}
               campo={CAMPO_ARRASTAVEL[agrupamento] ?? null} abertaId={form?.id ?? null}
               onAbrir={abrir} onMover={(t, campo, valor) => void mover(t, campo, valor)}
-              onCriarNaEtapa={agrupamento === 'etapa' ? novaTarefa : undefined} />
+              onCriarNaEtapa={agrupamento === 'etapa' ? novaTarefa : undefined}
+              selecao={selecaoDoQuadro}
+              onMoverSelecao={(campo, valor) => void alterarSelecionadas(
+                { [campo]: valor }, { [campo]: valor }, n => `${nTarefas(n)} em "${valor}"`)}
+              onDuplicar={t => void duplicar(t)}
+              onExcluir={setExcluindo} />
           </>
         )}
       </div>
+
+      {/* A barra da seleção, a mesma da tela de Tarefas de dentro. */}
+      {selecionadas.length > 0 && (
+        <BarraDeSelecao total={selecionadas.length} singular="tarefa selecionada"
+          plural="tarefas selecionadas" onLimpar={limparSelecao}>
+          {selecionadas.length < visiveis.length && (
+            <AcaoDaBarra rotulo={`Selecionar todas (${visiveis.length})`} icone={<IconCheck size={13} />}
+              onClick={sel.marcarTodas} />
+          )}
+          <AcaoDaBarra rotulo="Etapa" icone={<IconArrowRight size={13} />}
+            opcoes={etapas.map(e => ({
+              valor: e.nome, label: e.nome,
+              icone: <span className="kanban-dot" style={{ background: et.cor(e.nome) }} />,
+            }))}
+            onEscolher={v => void alterarSelecionadas({ status: v }, { status: v }, n => `${nTarefas(n)} em "${v}"`)} />
+          <AcaoDaBarra rotulo="Prioridade" icone={<IconPrioridadeAlta size={13} />}
+            opcoes={PRIORIDADES.map(p => ({
+              valor: p, label: p,
+              icone: <span style={{ display: 'inline-flex', color: COR_PRIORIDADE[p] }}>
+                {ICONE_PRIORIDADE[p]?.({ size: 13 })}
+              </span>,
+            }))}
+            onEscolher={v => void alterarSelecionadas(
+              { prioridade: v }, { prioridade: v }, n => `${nTarefas(n)} com prioridade ${v}`)} />
+          <AcaoDaBarra rotulo="Responsável" icone={<IconUser size={13} />}
+            opcoes={[
+              { valor: '', label: 'Sem responsável', icone: <AvatarVazio size={18} /> },
+              ...pessoas.map(p => ({
+                valor: p.id, label: p.nome, icone: <Avatar nome={p.nome} foto={p.foto_url} size={18} />,
+              })),
+            ]}
+            onEscolher={v => {
+              // Troca o dono, e não acrescenta: o mesmo que escolher uma
+              // pessoa só no campo da tarefa.
+              const dono = pessoas.find(p => p.id === v);
+              const lista = dono ? [dono.id] : [];
+              void alterarSelecionadas({
+                responsaveis: lista, responsavel_id: dono?.id ?? null,
+                responsavel_nome: dono?.nome ?? null, responsavel_foto: dono?.foto_url ?? null,
+              }, { responsaveis: lista }, n => (dono
+                ? `${nTarefas(n)} com ${dono.nome}` : `${nTarefas(n)} sem responsável`));
+            }} />
+          <DatePicker allowPast value={prazoEmComum(selecionadas)}
+            acao={{ rotulo: 'Prazo', icone: <IconCalendario size={13} />, semData: 'Sem prazo' }}
+            onChange={v => void alterarSelecionadas(
+              { prazo: v || null }, { prazo: v || null },
+              n => (v ? `${nTarefas(n)} com prazo em ${dia(v)}` : `${nTarefas(n)} sem prazo`))} />
+          {/* Excluir, só as que ele criou: com alguma delas marcada, o botão
+              aparece, e as do time ficam fora da exclusão. */}
+          {minhasMarcadas.length > 0 && (
+            <AcaoDaBarra rotulo="Excluir" icone={<IconTrash size={13} />} perigo
+              onClick={() => setExcluindoLote(true)} />
+          )}
+        </BarraDeSelecao>
+      )}
+
+      {excluindoLote && minhasMarcadas.length > 0 && (
+        <Dialogo
+          titulo={minhasMarcadas.length === 1 ? 'Excluir tarefa' : `Excluir ${minhasMarcadas.length} tarefas`}
+          descricao={<>
+            {minhasMarcadas.length === 1
+              ? <>Tem certeza que deseja excluir "<strong>{minhasMarcadas[0].titulo}</strong>"?</>
+              : <>As <strong>{minhasMarcadas.length} tarefas</strong> que você criou saem do quadro junto com a
+                conversa, os anexos e o histórico de cada uma.</>}
+            {selecionadas.length > minhasMarcadas.length
+              ? <> {selecionadas.length - minhasMarcadas.length === 1
+                ? 'A outra marcada é do time e fica.'
+                : `As outras ${selecionadas.length - minhasMarcadas.length} marcadas são do time e ficam.`}</>
+              : null} Esta ação não pode ser desfeita.
+          </>}
+          rotuloOk={minhasMarcadas.length === 1 ? 'Excluir' : `Excluir ${minhasMarcadas.length}`}
+          onFechar={() => setExcluindoLote(false)}
+          onConfirmar={() => void excluirSelecionadas()} />
+      )}
 
       {form && dados && (
         <FormularioTarefa
@@ -590,6 +806,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
           onConversaMudou={reconciliar}
           onSalvar={() => salvar(form)}
           onExcluir={aberta?.minha ? () => setExcluindo(aberta) : undefined}
+          onDuplicar={aberta ? () => void duplicar(aberta) : undefined}
         />
       )}
       {excluindo && (
@@ -603,7 +820,8 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
 
 // ── Quadro ──────────────────────────────────────────────────────────────────
 
-function Quadro({ grupos, pessoas, et, corDaEtiqueta, campo, abertaId, onAbrir, onMover, onCriarNaEtapa }: {
+function Quadro({ grupos, pessoas, et, corDaEtiqueta, campo, abertaId, onAbrir, onMover, onCriarNaEtapa,
+  selecao, onMoverSelecao, onDuplicar, onExcluir }: {
   grupos: Grupo[];
   pessoas: Pessoa[];
   et: ReturnType<typeof indexar>;
@@ -614,15 +832,22 @@ function Quadro({ grupos, pessoas, et, corDaEtiqueta, campo, abertaId, onAbrir, 
   onAbrir: (t: TarefaDoQuadro) => void;
   onMover: (t: TarefaDoQuadro, campo: 'status' | 'prioridade', valor: string) => void;
   onCriarNaEtapa?: (status: string) => void;
+  selecao: SelecaoDoQuadro;
+  /** Arrastar um card marcado leva todos os marcados para a coluna. */
+  onMoverSelecao: (campo: 'status' | 'prioridade', valor: string) => void;
+  onDuplicar: (t: TarefaDoQuadro) => void;
+  onExcluir: (t: TarefaDoQuadro) => void;
 }) {
   const [arrastando, setArrastando] = useState<number | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
+  const loteArrastado = arrastando != null && selecao.selecao.has(arrastando) && selecao.selecao.size > 1;
   return (
-    <div className="kanban-board">
+    <div className={`kanban-board${selecao.selecao.size ? ' selecionando' : ''}`}>
       {grupos.map(grupo => (
         <Coluna key={grupo.chave} grupo={grupo} pessoas={pessoas} et={et} corDaEtiqueta={corDaEtiqueta}
           arrastavel={campo !== null} arrastando={arrastando} isOver={sobre === grupo.chave} abertaId={abertaId}
-          onAbrir={onAbrir}
+          onAbrir={onAbrir} selecao={selecao} loteArrastado={loteArrastado}
+          onDuplicar={onDuplicar} onExcluir={onExcluir}
           onDragOver={() => setSobre(grupo.chave)}
           onDragLeave={() => setSobre(x => (x === grupo.chave ? null : x))}
           onDrop={() => {
@@ -630,6 +855,7 @@ function Quadro({ grupos, pessoas, et, corDaEtiqueta, campo, abertaId, onAbrir, 
             const t = grupos.flatMap(g => g.tarefas).find(x => x.id === arrastando);
             setArrastando(null);
             if (!t || !campo) return;
+            if (loteArrastado) { onMoverSelecao(campo, grupo.chave); return; }
             if (t[campo] !== grupo.chave) onMover(t, campo, grupo.chave);
           }}
           onArrastar={setArrastando}
@@ -644,7 +870,8 @@ function Quadro({ grupos, pessoas, et, corDaEtiqueta, campo, abertaId, onAbrir, 
  *  vaga, e vazia (ou etapa pontual) recolhe numa faixa que abre com o mouse
  *  parado em cima. */
 function Coluna({ grupo, pessoas, et, corDaEtiqueta, arrastavel, arrastando, isOver, abertaId, onAbrir,
-  onDragOver, onDragLeave, onDrop, onArrastar, onSoltar, onCriarNaEtapa }: {
+  onDragOver, onDragLeave, onDrop, onArrastar, onSoltar, onCriarNaEtapa, selecao, loteArrastado, onDuplicar,
+  onExcluir }: {
   grupo: Grupo;
   pessoas: Pessoa[];
   et: ReturnType<typeof indexar>;
@@ -660,6 +887,11 @@ function Coluna({ grupo, pessoas, et, corDaEtiqueta, arrastavel, arrastando, isO
   onArrastar: (id: number) => void;
   onSoltar: () => void;
   onCriarNaEtapa?: (status: string) => void;
+  selecao: SelecaoDoQuadro;
+  /** O card arrastado está marcado junto com outros: todos eles vão. */
+  loteArrastado: boolean;
+  onDuplicar: (t: TarefaDoQuadro) => void;
+  onExcluir: (t: TarefaDoQuadro) => void;
 }) {
   const [aberta, setAberta] = useState(false);
   const corpo = useRef<HTMLDivElement>(null);
@@ -725,6 +957,12 @@ function Coluna({ grupo, pessoas, et, corDaEtiqueta, arrastavel, arrastando, isO
           {grupo.rotulo}
         </div>
         <span className="kanban-conta-bolha"><ContaAnimada valor={tarefas.length} /></span>
+        {/* Marca a coluna inteira, como na tela de dentro. */}
+        {tarefas.length > 0 && (
+          <CaixaDoGrupo total={tarefas.length} nome={grupo.rotulo}
+            marcadas={tarefas.filter(t => selecao.selecao.has(t.id)).length}
+            onAlternar={() => selecao.onAlternarGrupo(tarefas)} />
+        )}
         {/* Criar já na coluna: a tarefa nasce na etapa de onde foi pedida. */}
         {onCriarNaEtapa && (
           <button type="button" className="kanban-column-fixar" title={`Nova tarefa em "${grupo.rotulo}"`}
@@ -738,21 +976,47 @@ function Coluna({ grupo, pessoas, et, corDaEtiqueta, arrastavel, arrastando, isO
         className={`kanban-column-body${noFim ? ' no-fim' : ''}${vagaCol.corpoComVaga?.classe ?? ''}`}
         style={vagaCol.corpoComVaga?.estilo}>
         {vagaCol.vaga}
-        {tarefas.map((t, i) => (
-          <CartaoDaTarefa key={t.id}
-            t={t}
-            contexto={t.chamado != null ? `Chamado #${t.chamado}` : null}
-            pessoas={pessoas}
-            corDaEtiqueta={corDaEtiqueta}
-            concluida={et.fecha(t.status)}
-            prazoSemCobranca={grupo.desconsiderada}
-            aberta={abertaId === t.id}
-            podeArrastar={arrastavel && !t.compartilhada}
-            onDragStart={e => { comecarArraste(e, grupo.chave); onArrastar(t.id); }}
-            onDragEnd={() => { terminarArraste(); onSoltar(); }}
-            onClick={() => onAbrir(t)}
-            style={vagaCol.estiloDoCard(i)} />
-        ))}
+        {tarefas.map((t, i) => {
+          const marcada = selecao.selecao.has(t.id);
+          return (
+            <CartaoDaTarefa key={t.id}
+              t={t}
+              contexto={t.chamado != null ? `Chamado #${t.chamado}` : null}
+              pessoas={pessoas}
+              corDaEtiqueta={corDaEtiqueta}
+              concluida={et.fecha(t.status)}
+              prazoSemCobranca={grupo.desconsiderada}
+              marcada={marcada}
+              aberta={abertaId === t.id}
+              podeArrastar={arrastavel && !t.compartilhada}
+              onDragStart={e => { comecarArraste(e, grupo.chave); onArrastar(t.id); }}
+              onDragEnd={() => { terminarArraste(); onSoltar(); }}
+              onMouseDown={semTextoNoShift}
+              onClick={e => selecao.onClicar(t, e)}
+              style={{
+                // O pego se apaga pela classe do arraste; aqui só os outros
+                // marcados que vão junto com ele.
+                opacity: loteArrastado && marcada && arrastando !== t.id ? 0.45 : 1,
+                ...vagaCol.estiloDoCard(i),
+              }}
+              acoes={<>
+                <CaixaDeMarcar marcada={marcada} rotulo={t.titulo}
+                  onMarcar={intervalo => selecao.onMarcar(t, intervalo)} />
+                <button type="button" className="kanban-card-acao" title="Duplicar tarefa"
+                  aria-label={`Duplicar "${t.titulo}"`}
+                  onClick={e => { e.stopPropagation(); onDuplicar(t); }}>
+                  <IconDuplicar size={12} />
+                </button>
+                {t.minha && (
+                  <button type="button" className="kanban-card-acao perigo" title="Excluir tarefa"
+                    aria-label={`Excluir "${t.titulo}"`}
+                    onClick={e => { e.stopPropagation(); onExcluir(t); }}>
+                    <IconTrash size={12} />
+                  </button>
+                )}
+              </>} />
+          );
+        })}
         {tarefas.length === 0 && (
           <div className="kanban-empty-slot">{arrastavel ? 'Arraste tarefas aqui' : 'Nada aqui'}</div>
         )}
