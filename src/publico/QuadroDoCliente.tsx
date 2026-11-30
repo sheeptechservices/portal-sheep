@@ -35,6 +35,7 @@ import { ProvedorDeAvisos } from '../components/Avisos';
 import { useToast } from '../lib/toast';
 import { COR_PRIORIDADE, ICONE_PRIORIDADE, PRIORIDADES, PRIORIDADE_PADRAO, posicaoDaPrioridade } from '../lib/prioridades';
 import { contemTermo } from '../lib/texto';
+import { entregasDa } from '../lib/entregasDaTarefa';
 import { comecarArraste, terminarArraste, useMovimentoDosCartoes, useVagaDaColuna } from '../lib/arrasteDoQuadro';
 import { CartaoDaTarefa, RegraDoRetornoNoQuadro, retornoAceso } from '../admin/CartaoDaTarefa';
 import { regraDoRetorno } from '../lib/retornos';
@@ -79,6 +80,7 @@ const AGRUPAMENTOS = [
   { valor: 'etapa', label: 'Etapa' },
   { valor: 'responsavel', label: 'Responsável' },
   { valor: 'prioridade', label: 'Prioridade' },
+  { valor: 'entrega', label: 'Entrega' },
 ] as const;
 const ORDENS = [
   { valor: 'prioridade', label: 'Prioridade' },
@@ -90,13 +92,16 @@ const ORIGENS = [
   { value: 'time', label: 'Do time' },
   { value: 'voce', label: 'Criadas por você' },
 ];
-/** O campo que o arraste troca em cada agrupamento. Por responsável o card não
- *  se arrasta: soltar noutra coluna seria trocar quem cuida, e isso não é
- *  gesto de arrastar - como na tela de dentro. */
+/** O campo que o arraste troca em cada agrupamento. Por responsável e por
+ *  entrega o card não se arrasta: soltar noutra coluna seria trocar quem cuida
+ *  ou a que marco a tarefa serve, e isso se escolhe na ficha, não arrastando -
+ *  como na tela de dentro. */
 const CAMPO_ARRASTAVEL: Record<string, 'status' | 'prioridade' | null> = {
-  etapa: 'status', prioridade: 'prioridade', responsavel: null,
+  etapa: 'status', prioridade: 'prioridade', responsavel: null, entrega: null,
 };
 const SEM_RESPONSAVEL = '__sem__';
+/** A coluna e a opção do filtro da tarefa que não serve a nenhuma entrega. */
+const SEM_ENTREGA = '__sem_entrega__';
 const COR_NEUTRA = 'var(--gray2)';
 /** Carência antes de uma coluna recolhida voltar a recolher, e tempo parado em
  *  cima antes de ela abrir: os mesmos da tela de Tarefas. */
@@ -176,6 +181,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
   const [fOrigem, setFOrigem] = useState<string[]>([]);
   const [fPrioridade, setFPrioridade] = useState<string[]>([]);
   const [fEtiqueta, setFEtiqueta] = useState<string[]>([]);
+  const [fEntrega, setFEntrega] = useState<string[]>([]);
   const [fPrazo, setFPrazo] = useState<{ de: string; ate: string }>({ de: '', ate: '' });
   const [agrupamento, setAgrupamento] = useState<string>('etapa');
   const [ordem, setOrdem] = useState<string>('prioridade');
@@ -454,16 +460,21 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
       quem: pessoas.map(p => ({ value: p.id, label: p.nome })),
       prioridade: PRIORIDADES.map(p => ({ value: p as string, label: p as string })),
       etiqueta: [...usadas].sort((a, b) => a.localeCompare(b, 'pt-BR')).map(e => ({ value: e, label: e })),
+      // Na ordem da ficha do projeto, e a "sem entrega" por último.
+      entrega: [
+        ...(dados?.projeto.entregas ?? []).map(e => ({ value: String(e.id), label: e.titulo })),
+        { value: SEM_ENTREGA, label: 'Sem entrega' },
+      ],
     };
-  }, [dados?.tarefas, etapas, pessoas]);
+  }, [dados?.tarefas, dados?.projeto.entregas, etapas, pessoas]);
 
   const temFiltro = fEtapa.length > 0 || fQuem.length > 0 || fOrigem.length > 0 || fPrioridade.length > 0
-    || fEtiqueta.length > 0 || !!fPrazo.de || !!fPrazo.ate;
+    || fEtiqueta.length > 0 || fEntrega.length > 0 || !!fPrazo.de || !!fPrazo.ate;
   const contagemDeFiltros = [fEtapa.length, fQuem.length, fOrigem.length, fPrioridade.length, fEtiqueta.length,
-    fPrazo.de || fPrazo.ate ? 1 : 0].filter(n => n > 0).length;
+    fEntrega.length, fPrazo.de || fPrazo.ate ? 1 : 0].filter(n => n > 0).length;
   const filtrando = temFiltro || !!busca.trim() || soMeus || soRetornadas || soChamados;
   const limparFiltros = () => {
-    setFEtapa([]); setFQuem([]); setFOrigem([]); setFPrioridade([]); setFEtiqueta([]);
+    setFEtapa([]); setFQuem([]); setFOrigem([]); setFPrioridade([]); setFEtiqueta([]); setFEntrega([]);
     setFPrazo({ de: '', ate: '' }); setBusca(''); setSoMeus(false);
     setSoRetornadas(false); setSoChamados(false);
   };
@@ -479,9 +490,14 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
     if (fOrigem.length && !fOrigem.includes(origemDe(t))) return false;
     if (fPrioridade.length && !fPrioridade.includes(t.prioridade || PRIORIDADE_PADRAO)) return false;
     if (fEtiqueta.length && !t.etiquetas.some(e => fEtiqueta.includes(e))) return false;
+    if (fEntrega.length) {
+      // A tarefa serve a mais de uma entrega e entra se uma delas foi escolhida.
+      const dela = entregasDa(t);
+      if (!dela.some(id => fEntrega.includes(String(id))) && !(dela.length === 0 && fEntrega.includes(SEM_ENTREGA))) return false;
+    }
     if ((fPrazo.de || fPrazo.ate) && !dentroDoPeriodo(t.prazo, fPrazo.de, fPrazo.ate)) return false;
     return true;
-  }), [dados?.tarefas, busca, soMeus, soRetornadas, soChamados, regraRetorno, fEtapa, fQuem, fOrigem, fPrioridade, fEtiqueta, fPrazo]);
+  }), [dados?.tarefas, busca, soMeus, soRetornadas, soChamados, regraRetorno, fEtapa, fQuem, fOrigem, fPrioridade, fEtiqueta, fEntrega, fPrazo]);
 
   const ordenadas = useMemo(() => {
     const lista = [...filtradas];
@@ -508,6 +524,21 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
       }
       return lista;
     }
+    if (agrupamento === 'entrega') {
+      // Uma coluna por entrega, na ordem da ficha do projeto. A tarefa que serve
+      // a mais de uma aparece em cada uma - é a mesma tarefa vista de dois
+      // marcos, como na ficha. Entrega sem tarefa no recorte não vira coluna.
+      const lista: Grupo[] = (dados?.projeto.entregas ?? []).map(e => ({
+        chave: String(e.id), rotulo: e.titulo, cor: COR_NEUTRA, recolhida: false, desconsiderada: false, etapa: false,
+        tarefas: ordenadas.filter(t => entregasDa(t).includes(e.id)),
+      })).filter(g => g.tarefas.length > 0);
+      const sem = ordenadas.filter(t => entregasDa(t).length === 0);
+      if (sem.length) {
+        lista.push({ chave: SEM_ENTREGA, rotulo: 'Sem entrega', cor: COR_NEUTRA, recolhida: false,
+          desconsiderada: false, etapa: false, tarefas: sem });
+      }
+      return lista;
+    }
     if (agrupamento === 'prioridade') {
       return PRIORIDADES.map(p => ({
         chave: p as string, rotulo: p as string, cor: COR_NEUTRA, recolhida: false, desconsiderada: false, etapa: false,
@@ -519,7 +550,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
       desconsiderada: Number(e.is_excluded) === 1, etapa: true,
       tarefas: ordenadas.filter(t => t.status === e.nome),
     }));
-  }, [agrupamento, ordenadas, etapas, pessoas]);
+  }, [agrupamento, ordenadas, etapas, pessoas, dados?.projeto.entregas]);
 
   // ── Seleção de várias tarefas ─────────────────────────────────────────────
   //
@@ -685,6 +716,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
         <FilterDropdown label="Origem" values={fOrigem} options={ORIGENS} onChange={setFOrigem} />
         <FilterDropdown label="Prioridade" values={fPrioridade} options={opcoes.prioridade} onChange={setFPrioridade} />
         <FilterDropdown label="Etiqueta" values={fEtiqueta} options={opcoes.etiqueta} onChange={setFEtiqueta} />
+        <FilterDropdown label="Entrega" values={fEntrega} options={opcoes.entrega} onChange={setFEntrega} />
         <FiltroPeriodo label="Prazo" de={fPrazo.de} ate={fPrazo.ate} onChange={(de, ate) => setFPrazo({ de, ate })} />
       </FiltrosDoPainel>
 
