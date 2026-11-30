@@ -3207,6 +3207,7 @@ body.arrastando-painel {
 }
 .painel-kanban .kanban-column {
   border-width: 1px;
+  --rail-borda: 1px;
   border-radius: 10px;
 }
 /* A largura miuda so vale para a coluna aberta de verdade: a recolhivel tem a
@@ -4751,12 +4752,17 @@ body.arrastando-painel {
 /* Trilho: acompanha a largura do traço (descontada a borda, que o absolute já
    não enxerga) para a bolinha cair no centro exato, tanto fechado quanto no
    traço mais gordo do arrasto. Não segue a coluna aberta - ali a largura vem de
-   flex-basis cravado, e a bolinha some antes de derivar para o lado. */
+   flex-basis cravado, e a bolinha some antes de derivar para o lado.
+
+   A borda descontada é a da coluna naquele quadro (`--rail-borda`, de cada
+   lado): 1,5px no quadro de sempre, nenhuma nos quadros da casca e do board do
+   cliente. Descontar 1,5px de uma coluna sem borda deixava a bolinha 1,5px à
+   esquerda do meio. */
 .kanban-rail {
   position: absolute;
   top: 0;
   left: 0;
-  width: calc(var(--rail-w, 26px) - 3px);
+  width: calc(var(--rail-w, 26px) - 2 * var(--rail-borda, 1.5px));
   bottom: 0;
   display: flex;
   flex-direction: column;
@@ -19822,6 +19828,7 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   padding: 8px;
   gap: 8px;
   border: none;
+  --rail-borda: 0px;
   border-radius: var(--radius-md);
 }
 :is(.casca-janela, .quadro-externo) .painel-principal .kanban-column:not(.drag-over) { background: var(--sup-coluna); }
@@ -24248,6 +24255,7 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
   padding: 8px;
   gap: 8px;
   border: none;
+  --rail-borda: 0px;
   border-radius: var(--radius-md);
 }
 :is(.casca-janela, .quadro-externo, .admin-modal) .painel-kanban .kanban-column:not(.drag-over) { background: var(--sup-coluna); }
