@@ -3,8 +3,9 @@
 //
 //  É a tela de Tarefas de dentro num projeto só: o mesmo card, as mesmas
 //  colunas com o mesmo arraste e a mesma ficha de tarefa, com a
-//  descrição, o passo a passo, a conversa e o histórico. O cliente cria, edita,
-//  move e comenta, e o que ele faz entra no histórico da tarefa com o e-mail
+//  descrição, o passo a passo, a conversa e o histórico. O cliente cria tarefa
+//  e comenta em qualquer uma; editar, mover e excluir, só a que ele criou - a
+//  do time ele lê e conversa. O que ele faz entra no histórico com o e-mail
 //  dele.
 //
 //  Quem decide o que ele alcança é o servidor (`api/_hub-cliente.ts`): cada
@@ -59,6 +60,10 @@ interface TarefaDoQuadro extends Tarefa {
   /** Também é de outro projeto: ele lê e conversa, e só o time edita. */
   compartilhada: boolean;
 }
+
+/** Ele mexe na tarefa? Só na que criou, e que é só deste projeto. Na do time
+ *  ele lê e comenta. */
+const editavel = (t: TarefaDoQuadro) => t.minha && !t.compartilhada;
 
 interface DadosDoQuadro {
   voce: { id: string; email: string };
@@ -529,23 +534,25 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
     selecao, onMarcar: marcar, onAlternarGrupo: sel.alternarGrupo,
     onClicar: (t, e) => sel.clicar(t, e, abrir),
   };
-  /** Das marcadas, as que ele pode excluir: as que ele criou. */
+  /** Das marcadas, as que ele pode excluir (as que criou) e as que pode
+   *  editar (as que criou, só deste projeto). */
   const minhasMarcadas = selecionadas.filter(t => t.minha);
+  const editaveisMarcadas = selecionadas.filter(editavel);
   const nTarefas = (n: number) => (n === 1 ? '1 tarefa' : `${n} tarefas`);
 
   /** Muda o mesmo campo em todas as marcadas. Pinta antes, grava todas ao
    *  mesmo tempo e desfaz só as que o servidor recusou. A tarefa que também é
-   *  de outro projeto fica como está: essa, só o time edita. */
+   *  do time fica como está: nela ele só comenta. */
   async function alterarSelecionadas(
     pintura: Partial<TarefaDoQuadro>, corpo: Record<string, unknown>, feito: (n: number) => string,
   ) {
     const chaves = Object.keys(pintura) as (keyof TarefaDoQuadro)[];
-    const editaveis = selecionadas.filter(t => !t.compartilhada);
+    const editaveis = selecionadas.filter(editavel);
     const deFora = selecionadas.length - editaveis.length;
     const alvo = editaveis.filter(t =>
       chaves.some(k => JSON.stringify(t[k] ?? null) !== JSON.stringify(pintura[k] ?? null)));
     if (alvo.length === 0) {
-      if (deFora) toast('info', 'Nada mudou', 'As tarefas marcadas também são de outro projeto, e só o time as edita.');
+      if (deFora) toast('info', 'Nada mudou', 'As tarefas marcadas são do time: nelas você comenta, e só edita as que criou.');
       return;
     }
     const antes = new Map(alvo.map(t => [t.id, t]));
@@ -578,7 +585,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
     const certas = alvo.length - falhas.length;
     if (certas > 0) {
       toast('success', feito(certas),
-        deFora ? `${nTarefas(deFora)} também de outro projeto ficaram como estavam.` : undefined);
+        deFora ? `${nTarefas(deFora)} do time ficaram como estavam: nelas você só comenta.` : undefined);
     }
     reconciliar();
   }
@@ -720,6 +727,9 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
             <AcaoDaBarra rotulo={`Selecionar todas (${visiveis.length})`} icone={<IconCheck size={13} />}
               onClick={sel.marcarTodas} />
           )}
+          {/* Editar em lote vale para as tarefas dele: com só as do time
+              marcadas, a barra fica com marcar e limpar. */}
+          {editaveisMarcadas.length > 0 && <>
           <AcaoDaBarra rotulo="Etapa" icone={<IconArrowRight size={13} />}
             opcoes={etapas.map(e => ({
               valor: e.nome, label: e.nome,
@@ -758,6 +768,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
             onChange={v => void alterarSelecionadas(
               { prazo: v || null }, { prazo: v || null },
               n => (v ? `${nTarefas(n)} com prazo em ${dia(v)}` : `${nTarefas(n)} sem prazo`))} />
+          </>}
           {/* Excluir, só as que ele criou: com alguma delas marcada, o botão
               aparece, e as do time ficam fora da exclusão. */}
           {minhasMarcadas.length > 0 && (
@@ -798,7 +809,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
           etq={etq}
           pessoas={pessoas}
           salvando={salvando}
-          somenteLeitura={!!aberta?.compartilhada}
+          somenteLeitura={!!aberta && !editavel(aberta)}
           podeComentar
           api={api}
           onMudar={setForm}
@@ -988,7 +999,7 @@ function Coluna({ grupo, pessoas, et, corDaEtiqueta, arrastavel, arrastando, isO
               prazoSemCobranca={grupo.desconsiderada}
               marcada={marcada}
               aberta={abertaId === t.id}
-              podeArrastar={arrastavel && !t.compartilhada}
+              podeArrastar={arrastavel && editavel(t)}
               onDragStart={e => { comecarArraste(e, grupo.chave); onArrastar(t.id); }}
               onDragEnd={() => { terminarArraste(); onSoltar(); }}
               onMouseDown={semTextoNoShift}

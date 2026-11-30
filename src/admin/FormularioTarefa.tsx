@@ -1807,7 +1807,7 @@ function NoQuadroDoCliente({ tarefaId, api, somenteLeitura }: {
         <p className="form-hint">{estado.oculta ? 'Escondida do quadro do cliente.' : 'Aparece no quadro do cliente.'}</p>
       ) : (
         <Chave ligada={!estado.oculta} onChange={v => void mudar(v)} rotulo="Aparece no quadro do cliente"
-          dica="Quem entra no quadro vê a tarefa inteira, com a conversa e os anexos, e pode editá-la e comentar" />
+          dica="Quem entra no quadro vê a tarefa inteira, com a conversa e os anexos, e pode comentar nela" />
       )}
     </div>
   );

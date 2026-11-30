@@ -346,6 +346,23 @@ async function guardaDoCliente(db: Client, projetoId: string, id: unknown, de: s
  *  o id de outro projeto não confirmar nada. */
 const FORA_DO_QUADRO = { status: 404, body: { error: 'Tarefa não encontrada.' } };
 
+/**
+ * O cliente mexe só na tarefa que ele criou: título, campos, etapa e passo a
+ * passo. Na do time ele lê e conversa - o comentário passa pelo porteiro de
+ * cima, e não por este. Para quem não é cliente, não faz nada.
+ */
+async function guardaDeEdicaoDoCliente(db: Client, usuario: UsuarioAdmin | null | undefined, tarefaId: unknown) {
+  if (!usuario?.cliente) return null;
+  const linha = (await db.execute({
+    sql: 'SELECT criado_por_id FROM projeto_tarefas WHERE id = ?', args: [tarefaId as never],
+  })).rows[0];
+  if (!linha) return FORA_DO_QUADRO;
+  return String(linha.criado_por_id ?? '') === usuario.id ? null : {
+    status: 403,
+    body: { error: 'Esta tarefa é do time: nela você comenta, e só edita as tarefas que você criou.' },
+  };
+}
+
 async function guardaDaEquipe(
   db: Client,
   usuario: UsuarioAdmin | null | undefined,
@@ -7870,7 +7887,8 @@ function faltaEmProjeto(p: any): string | null {
       // O cliente edita pelo id: a tarefa também tem de ser do quadro dele, e
       // não basta o corpo dizer o projeto certo.
       if (usuario.cliente && t.id) {
-        const barrado = await guardaDaEquipe(db, usuario, t.id, 'tarefa');
+        const barrado = await guardaDaEquipe(db, usuario, t.id, 'tarefa')
+          ?? await guardaDeEdicaoDoCliente(db, usuario, t.id);
         if (barrado) return barrado;
       }
       if (!titulo) return { status: 400, body: { error: 'A tarefa precisa de um título.' } };
@@ -8406,6 +8424,7 @@ function faltaEmProjeto(p: any): string | null {
       const titulo = String(body?.titulo ?? '').trim();
       if (!Number.isFinite(tarefaId)) return { status: 400, body: { error: 'tarefa_id ausente.' } };
       { const barrado = await guardaDaEquipe(db, usuario, tarefaId, 'tarefa'); if (barrado) return barrado; }
+      { const barrado = await guardaDeEdicaoDoCliente(db, usuario, tarefaId); if (barrado) return barrado; }
       if (!titulo) return { status: 400, body: { error: 'Escreva o que precisa ser feito.' } };
       // Subitem: o pai tem de ser passo desta mesma tarefa. Se o pai já for
       // subitem, o novo entra ao lado dele, no mesmo item de cima - é o que
@@ -8451,6 +8470,7 @@ function faltaEmProjeto(p: any): string | null {
       });
       if (!alvo.rows[0]) return { status: 404, body: { error: 'Item não encontrado.' } };
       { const barrado = await guardaDaEquipe(db, usuario, alvo.rows[0].tarefa_id, 'tarefa'); if (barrado) return barrado; }
+      { const barrado = await guardaDeEdicaoDoCliente(db, usuario, alvo.rows[0].tarefa_id); if (barrado) return barrado; }
       // Marcar e renomear vêm pelo mesmo caminho: é a mesma linha, e separar em
       // duas ações faria a tela decidir qual chamar a cada tecla.
       const titulo = body?.titulo !== undefined ? String(body.titulo).trim() : null;
@@ -8476,6 +8496,7 @@ function faltaEmProjeto(p: any): string | null {
       const tarefaId = Number(body?.tarefa_id);
       if (!Number.isFinite(tarefaId)) return { status: 400, body: { error: 'tarefa_id ausente.' } };
       { const barrado = await guardaDaEquipe(db, usuario, tarefaId, 'tarefa'); if (barrado) return barrado; }
+      { const barrado = await guardaDeEdicaoDoCliente(db, usuario, tarefaId); if (barrado) return barrado; }
       const pedidos = (Array.isArray(body?.ids) ? body.ids : []).map(Number).filter(Number.isFinite);
       if (!pedidos.length) return { status: 400, body: { error: 'Nenhum passo para ordenar.' } };
       const daTarefa = new Set((await db.execute({
@@ -8497,6 +8518,7 @@ function faltaEmProjeto(p: any): string | null {
       });
       if (!alvo.rows[0]) return { status: 404, body: { error: 'Item não encontrado.' } };
       { const barrado = await guardaDaEquipe(db, usuario, alvo.rows[0].tarefa_id, 'tarefa'); if (barrado) return barrado; }
+      { const barrado = await guardaDeEdicaoDoCliente(db, usuario, alvo.rows[0].tarefa_id); if (barrado) return barrado; }
       // Os subitens vão junto: sem o passo de cima, eles ficam sem assunto.
       await db.execute({ sql: 'DELETE FROM tarefa_subtarefas WHERE id = ? OR pai_id = ?', args: [id, id] });
       return { status: 200, body: { ok: true } };

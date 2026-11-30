@@ -401,8 +401,9 @@ async function sair(req: VercelRequest, res: VercelResponse, db: Client) {
 }
 
 // ── O quadro ────────────────────────────────────────────────────────────────
-//  O cliente com o quadro ligado trabalha nele como alguém do time: abre a
-//  tarefa inteira, cria, edita, move de etapa, marca o passo a passo e conversa.
+//  O cliente com o quadro ligado abre a tarefa inteira, como alguém do time,
+//  e conversa em qualquer uma. Mexer - campos, etapa, passo a passo, excluir -
+//  ele mexe só na tarefa que ele mesmo criou; na do time, só comenta.
 //  Quem faz o trabalho é o mesmo despacho do portal (`handleAdminData`), com um
 //  usuário montado aqui para o cliente (`atorDoCliente`) - assim as regras de
 //  gravar, o diário e os avisos ao time são os mesmos, e o que ele faz fica no
@@ -418,7 +419,9 @@ async function sair(req: VercelRequest, res: VercelResponse, db: Client) {
 //  3. O que o corpo traz é conferido antes de seguir: o projeto é sempre o do
 //     quadro, quem cuida sai da equipe do projeto, a etiqueta e a etapa saem do
 //     que está ativo. A tarefa que também é de outro projeto só o time edita.
-//  4. Excluir, só a tarefa que ele mesmo criou.
+//  4. Editar e excluir, só a tarefa que ele mesmo criou
+//     (`guardaDeEdicaoDoCliente`, no despacho). Comentar vale em todas, e o
+//     comentário de outra pessoa ele não edita nem apaga.
 //  5. O acesso é conferido a cada pedido: tirou o e-mail da ficha ou desligou o
 //     quadro, a porta fecha no pedido seguinte.
 

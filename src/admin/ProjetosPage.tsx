@@ -3930,7 +3930,7 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
           )}
           <p className="form-hint troca" key={quadro ? 'quadro' : 'chamados'} style={{ marginTop: 10 }}>
             {quadro
-              ? 'O painel ganha o quadro do projeto. Quem entra vê as tarefas inteiras, com a conversa e os anexos, e pode criar, editar, mover e comentar; o que fizer fica no histórico com o e-mail dele. A tarefa marcada para não aparecer no quadro do cliente fica de fora. Os chamados seguem abertos a quem tem o link; o quadro pede o e-mail e um código, e só entra quem está na lista abaixo.'
+              ? 'O painel ganha o quadro do projeto. Quem entra vê as tarefas inteiras, com a conversa e os anexos, e comenta em qualquer uma; cria tarefa, e edita, move e exclui só as que criou. O que fizer fica no histórico com o e-mail dele. A tarefa marcada para não aparecer no quadro do cliente fica de fora. Os chamados seguem abertos a quem tem o link; o quadro pede o e-mail e um código, e só entra quem está na lista abaixo.'
               : 'O cliente abre e acompanha os chamados pelo link do painel, sem login.'}
           </p>
           {link && (
