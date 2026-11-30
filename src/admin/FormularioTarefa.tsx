@@ -902,7 +902,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onEntregaCriada, onConversaMudou, embutida, semEntrada,
   externo }: {
   /** A ficha aberta pelo cliente, no quadro do projeto dele: a mesma tarefa,
-   *  sem o que é do time - o link e o alfinete do portal de dentro, a escolha
+   *  sem o que é do time - o link, o alfinete e a cópia em markdown, a escolha
    *  de projeto, a resposta ao chamado, a chave do quadro do cliente e as
    *  reuniões e pastas do projeto. */
   externo?: boolean;
@@ -1329,8 +1329,9 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
             {/* Ao lado do link, e pelo mesmo motivo: os dois tiram a tarefa
                 daqui. Um leva a pessoa de volta, o outro leva a tarefa junto -
                 a ficha inteira em markdown, para colar num chat com uma IA sem
-                ter de recontar o que já está escrito aqui. */}
-            {!!rascunho.id && !!api && (
+                ter de recontar o que já está escrito aqui. É gesto do time: no
+                board do cliente ele não aparece. */}
+            {!!rascunho.id && !!api && !externo && (
               <button type="button" className="secao-add" style={{ width: 30, height: 30 }}
                 disabled={copiandoMd}
                 title={copiadoMd
