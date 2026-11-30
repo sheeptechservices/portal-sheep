@@ -27,6 +27,7 @@ import { DatePicker } from '../components/DatePicker';
 import { dia, prazoEmComum } from '../lib/datas';
 import FilterDropdown from '../components/FilterDropdown';
 import { FiltrosDoPainel } from '../components/FiltrosDoPainel';
+import { SeletorLista } from '../components/SeletorLista';
 import FiltroPeriodo, { dentroDoPeriodo } from '../components/FiltroPeriodo';
 import { SkeletonCards, SkeletonTabela } from '../components/Skeleton';
 import { AbasPilula, FaixaDaPagina } from '../components/FaixaDaPagina';
@@ -1480,53 +1481,6 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
       )}
     </div>
     </RegraDoRetornoNoQuadro.Provider>
-  );
-}
-
-// ── Ordenar e agrupar ───────────────────────────────────────────────────────
-
-/** Botão de ícone com lista curta. Serve aos dois critérios da barra, que têm o
- *  mesmo formato e devem se comportar igual. */
-function SeletorLista({ valor, onChange, opcoes, icone: Icone, rotulo }: {
-  valor: string;
-  onChange: (v: string) => void;
-  opcoes: readonly { valor: string; label: string }[];
-  icone: (p: { size?: number }) => JSX.Element;
-  rotulo: string;
-}) {
-  const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0 });
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const dropRef = useRef<HTMLDivElement>(null);
-  useDropdownDismiss(aberto, [triggerRef, dropRef], () => setAberto(false));
-
-  function abrir() {
-    const r = triggerRef.current!.getBoundingClientRect();
-    // Ancorado pela direita: o botão fica no fim da barra, e abrir para a
-    // direita jogaria a lista para fora da tela.
-    setPos({ top: r.bottom + 4, left: Math.max(8, r.right - 180) });
-    setAberto(a => !a);
-  }
-
-  return (
-    <>
-      <button ref={triggerRef} type="button" className="admin-toolbar-btn" onClick={abrir}
-        title={rotulo} aria-label={rotulo} aria-expanded={aberto}>
-        <Icone size={14} />
-      </button>
-      {aberto && createPortal(
-        <div ref={dropRef} className="status-select-dropdown"
-          style={{ top: pos.top, left: pos.left, width: 180, zIndex: 10000 }}>
-          {opcoes.map(o => (
-            <div key={o.valor} className={`status-select-option${valor === o.valor ? ' active' : ''}`}
-              onClick={() => { onChange(o.valor); setAberto(false); }}>
-              {o.label}
-            </div>
-          ))}
-        </div>,
-        document.body,
-      )}
-    </>
   );
 }
 

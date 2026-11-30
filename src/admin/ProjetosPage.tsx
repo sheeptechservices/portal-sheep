@@ -33,6 +33,7 @@ import { equipeDePartida } from '../lib/equipeDePartida';
 import { SkeletonCards, SkeletonTabela } from '../components/Skeleton';
 import { CartaoKpi, CartoesKpiEsqueleto } from '../components/CartaoKpi';
 import { Abas, AbaPainel } from '../components/Abas';
+import { SegSwitch } from '../components/SegSwitch';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { SeletorVinculo, Chip, ChipReuniao } from '../components/VinculoReuniao';
 import {
@@ -48,7 +49,7 @@ import {
   exportar as exportarPacote, type ComentarioExport,
   type Pacote as PacoteExport, type SubtarefaExport, passosEmOrdem,
 } from '../lib/exportarTarefas';
-import { dia as fmtData, diaCurto as fmtDataCurta, prazoEmComum, tamanho as fmtTamanho } from '../lib/datas';
+import { dia as fmtData, diaCurto as fmtDataCurta, prazoEmComum, tamanho as fmtTamanho, tempoRelativo } from '../lib/datas';
 import { ancorar } from '../lib/ancorar';
 import { contemTermo } from '../lib/texto';
 import { arquivosColados } from '../lib/colarArquivos';
@@ -3813,6 +3814,186 @@ function SecaoAvisoWhatsapp({ projetoId, somenteLeitura, api }: {
   );
 }
 
+interface AcessoDoCliente {
+  id: number; email: string; nome: string | null; criado_em: string;
+  criado_por_nome: string | null; ultimo_acesso_em: string | null;
+  /** Ainda indo para o servidor: a linha já aparece, sem o botão de tirar. */
+  gravando?: boolean;
+}
+
+/**
+ * O que o cliente acessa do projeto. O painel de chamados é de todo projeto e
+ * abre só com o link. O quadro é opcional ("Chamados e quadro"): ligado, o
+ * painel ganha a aba do quadro, só de ler, e essa aba pede o e-mail e um
+ * código; só entra quem está na lista de e-mails daqui. Desligado, a lista
+ * fica guardada e não abre nada.
+ *
+ * Grava no gesto: a escolha e as linhas mudam na hora, e voltam atrás se o
+ * servidor recusar.
+ */
+function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
+  projetoId: string;
+  somenteLeitura: boolean;
+  api: ApiDaPagina;
+}) {
+  const { toast } = useToast();
+  const [acessos, setAcessos] = useState<AcessoDoCliente[] | null>(null);
+  const [quadro, setQuadro] = useState(false);
+  const [link, setLink] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
+  const [nome, setNome] = useState('');
+  const [copiado, setCopiado] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    api(`?action=cliente_acessos&projeto_id=${encodeURIComponent(projetoId)}`).then(d => {
+      if (!vivo || !d || d.error) return;
+      setAcessos(d.acessos ?? []);
+      setQuadro(d.quadro === true);
+      setLink(d.link ?? null);
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [projetoId, api]);
+
+  async function escolher(valor: 'chamados' | 'quadro') {
+    const ligar = valor === 'quadro';
+    if (ligar === quadro) return;
+    setQuadro(ligar);
+    const r = await api('', 'POST', { action: 'definir_quadro_cliente', projeto_id: projetoId, quadro: ligar }).catch(() => null);
+    if (!r?.ok) {
+      setQuadro(!ligar);
+      toast('error', ligar ? 'O quadro não foi ligado' : 'O quadro não foi desligado', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+    }
+  }
+
+  const emailLimpo = email.trim().toLowerCase();
+  const emailOk = /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$/.test(emailLimpo);
+  const repetido = !!acessos?.some(a => a.email === emailLimpo);
+
+  async function incluir() {
+    if (!emailOk || repetido || !acessos) return;
+    const temporario = -Date.now();
+    const linha: AcessoDoCliente = {
+      id: temporario, email: emailLimpo, nome: nome.trim() || null, criado_em: new Date().toISOString(),
+      criado_por_nome: null, ultimo_acesso_em: null, gravando: true,
+    };
+    setAcessos(l => [...(l ?? []), linha].sort((a, b) => a.email.localeCompare(b.email)));
+    setEmail('');
+    setNome('');
+    const r = await api('', 'POST', {
+      action: 'incluir_cliente_acesso', projeto_id: projetoId, email: linha.email, nome: linha.nome,
+    }).catch(() => null);
+    if (!r?.id) {
+      setAcessos(l => (l ?? []).filter(a => a.id !== temporario));
+      setEmail(linha.email);
+      setNome(linha.nome ?? '');
+      toast('error', 'O acesso não foi gravado', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+      return;
+    }
+    setAcessos(l => (l ?? []).map(a => (a.id === temporario ? { ...a, id: Number(r.id), gravando: false } : a)));
+    if (r.link) setLink(String(r.link));
+  }
+
+  async function remover(a: AcessoDoCliente) {
+    const antes = acessos;
+    setAcessos(l => (l ?? []).filter(x => x.id !== a.id));
+    const r = await api('', 'POST', { action: 'remover_cliente_acesso', projeto_id: projetoId, id: a.id }).catch(() => null);
+    if (!r?.ok) {
+      setAcessos(antes);
+      toast('error', 'O acesso não foi tirado', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+    }
+  }
+
+  function copiar() {
+    if (!link) return;
+    void navigator.clipboard?.writeText(link).then(() => {
+      setCopiado(true);
+      window.setTimeout(() => setCopiado(false), 2000);
+    }).catch(() => {});
+  }
+
+  const ativo = (acessos?.length ?? 0) > 0;
+
+  return (
+    <section>
+      <p className="admin-section-title">Acompanhamento do cliente</p>
+      {!acessos ? (
+        <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>
+      ) : (
+        <div className="troca">
+          {somenteLeitura ? (
+            <p className="form-hint" style={{ marginTop: 0 }}>{quadro ? 'Chamados e quadro' : 'Só chamados'}</p>
+          ) : (
+            <SegSwitch<'chamados' | 'quadro'> valor={quadro ? 'quadro' : 'chamados'} onChange={v => void escolher(v)} pequeno
+              opcoes={[{ valor: 'chamados', label: 'Só chamados' }, { valor: 'quadro', label: 'Chamados e quadro' }]} />
+          )}
+          <p className="form-hint troca" key={quadro ? 'quadro' : 'chamados'} style={{ marginTop: 10 }}>
+            {quadro
+              ? 'O painel ganha a aba do quadro, só para ler. Os chamados seguem abertos a quem tem o link; o quadro pede o e-mail e um código, e só entra quem está na lista abaixo. Card novo, só por chamado.'
+              : 'O cliente abre e acompanha os chamados pelo link do painel, sem login.'}
+          </p>
+          {link && (
+            <div className="acesso-cliente-link">
+              <span className="acesso-cliente-link-rotulo">Endereço para mandar ao cliente</span>
+              <span className="acesso-cliente-link-valor">
+                <a href={link} target="_blank" rel="noopener noreferrer">{link.replace(/^https?:\/\//, '')}</a>
+                <button type="button" className="rodape-icone" onClick={copiar}
+                  aria-label="Copiar o endereço" title={copiado ? 'Copiado' : 'Copiar'}>
+                  <span className="troca" key={copiado ? 'ok' : 'copiar'}>
+                    {copiado ? <IconCheck size={13} /> : <IconClipboard size={13} />}
+                  </span>
+                </button>
+              </span>
+            </div>
+          )}
+          {/* A lista de quem entra no quadro: montada sempre, e aberta só com o
+              quadro ligado. */}
+          <div className={`revelar${quadro ? ' aberto' : ''}`}>
+            <div>
+          <p className="acesso-cliente-subtitulo">Quem entra no quadro</p>
+          {!ativo && <p className="form-hint" style={{ marginTop: 0 }}>Ninguém ainda: cadastre os e-mails de quem do cliente vai acompanhar.</p>}
+          {ativo && (
+            <ul className="acesso-cliente-lista">
+              {acessos.map(a => (
+                <li key={a.id > 0 ? a.id : a.email} className="acesso-cliente-linha surge">
+                  <span className="acesso-cliente-textos">
+                    <strong>{a.nome ?? a.email}</strong>
+                    {a.nome && <span>{a.email}</span>}
+                  </span>
+                  <span className="acesso-cliente-visto">
+                    {a.gravando ? <IconSpinner size={12} />
+                      : a.ultimo_acesso_em ? `Entrou ${tempoRelativo(a.ultimo_acesso_em)}` : 'Ainda não entrou'}
+                  </span>
+                  {!somenteLeitura && !a.gravando && (
+                    <button type="button" className="acesso-cliente-tirar" onClick={() => void remover(a)}
+                      aria-label={`Tirar o acesso de ${a.email}`} title="Tirar o acesso">
+                      <IconX size={12} />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {!somenteLeitura && (
+            <form className="acesso-cliente-form" onSubmit={e => { e.preventDefault(); void incluir(); }}>
+              <input className="form-input" type="email" value={email} placeholder="email@cliente.com.br"
+                aria-label="E-mail de quem do cliente vai acompanhar" onChange={e => setEmail(e.target.value)} />
+              <input className="form-input" value={nome} placeholder="Nome (opcional)" maxLength={80}
+                aria-label="Nome da pessoa" onChange={e => setNome(e.target.value)} />
+              <button type="submit" className="btn btn-secondary" disabled={!emailOk || repetido}>
+                <IconPlus size={13} /> Dar acesso
+              </button>
+            </form>
+          )}
+          {repetido && <p className="form-hint surge">Esse e-mail já tem acesso.</p>}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function SecaoAcessos({ acessos, somenteLeitura, acoes }: {
   acessos: AcessoDoProjeto[];
   somenteLeitura: boolean;
@@ -5415,6 +5596,12 @@ function FormularioProjeto({
               Grava sozinho, como os acessos, e só com projeto gravado. */}
           {editando && api && (
             <SecaoAvisoWhatsapp projetoId={editando.id} somenteLeitura={somenteLeitura} api={api} />
+          )}
+
+          {/* Quem do cliente entra no hub: o quadro só de ler e o painel de
+              chamados com e-mail. Grava sozinho, como o aviso do WhatsApp. */}
+          {editando && api && (
+            <SecaoAcessoDoCliente projetoId={editando.id} somenteLeitura={somenteLeitura} api={api} />
           )}
 
           <fieldset className="painel-leitura campos-travaveis" disabled={somenteLeitura}>

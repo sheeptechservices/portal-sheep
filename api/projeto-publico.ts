@@ -36,6 +36,9 @@ import { atenderChamados } from './_chamados-publico.js';
 // As logos que os clientes ganharam pelo portal, para o carrossel da tela de
 // entrada, que aparece antes do login: `modo=marcas` e `modo=logo`.
 import { atenderLogos } from './_logos-de-clientes.js';
+// O hub do cliente (o acesso por e-mail e o quadro só de ler) entra pela mesma
+// porta, pelo mesmo motivo: `modo=hub`.
+import { atenderHub } from './_hub-cliente.js';
 import { prazoDoChamado } from './_dias-uteis.js';
 
 /** As entregas de uma tarefa: a principal (`entrega_id`) e as da lista
@@ -152,6 +155,7 @@ const ORDEM_STATUS = [
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.query.modo === 'chamados') return atenderChamados(req, res);
   if (req.query.modo === 'marcas' || req.query.modo === 'logo') return atenderLogos(req, res);
+  if (req.query.modo === 'hub') return atenderHub(req, res);
   if (req.method !== 'GET' && req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }

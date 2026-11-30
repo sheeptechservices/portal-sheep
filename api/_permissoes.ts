@@ -558,6 +558,14 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   // O grupo do WhatsApp de cada projeto: ver com o projeto, trocar com a
   // edição dele. A lista de grupos só serve a quem troca.
   projeto_whatsapp: 'projetos:ver',
+  // O hub do cliente: ver quem entra com o projeto, mudar com a edição dele.
+  // Esconder uma tarefa do quadro do cliente é editar a tarefa.
+  cliente_acessos: 'projetos:ver',
+  incluir_cliente_acesso: 'projetos:editar',
+  remover_cliente_acesso: 'projetos:editar',
+  definir_quadro_cliente: 'projetos:editar',
+  tarefa_visivel_cliente: 'tarefas:ver',
+  ocultar_tarefa_do_cliente: 'tarefas:editar',
   evolution_grupos: 'projetos:editar',
   salvar_projeto_whatsapp: 'projetos:editar',
   evolution_config: 'configuracoes:integracoes',

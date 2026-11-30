@@ -26733,6 +26733,174 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
   .chm-pagina:has(> .casca-ondas) .chm-centro { animation: none; }
 }
 
+/* ══ O hub do cliente ═══════════════════════════════════════════════════════
+   O painel de chamados com acesso por e-mail: a entrada por código, as abas de
+   Quadro e Chamados, e o quadro só de ler. O mesmo vocabulário do painel - a
+   chapa do painel, a barra de busca - e o cartão do quadro de dentro, sem o
+   arrastar: aqui nada se move de coluna pela mão do cliente. */
+
+/* ── A entrada ── */
+.hub-centro-entrada { align-items: center; justify-content: center; gap: 22px; }
+/* A entrada dentro da aba do quadro: o mesmo cartão, no meio da aba. */
+.hub-entrada-na-aba { display: flex; justify-content: center; padding: 36px 0 12px; }
+.hub-logo { height: 30px; width: auto; }
+.hub-entrada {
+  width: min(420px, 100%);
+  box-sizing: border-box;
+  padding: 26px 26px 22px;
+  border-radius: var(--radius-lg);
+  background: var(--sup-painel);
+  border: 1px solid var(--sup-painel-borda);
+  box-shadow: var(--shadow-card);
+}
+.hub-entrada-rotulo {
+  margin: 0 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--gray2);
+}
+.hub-entrada-titulo { margin: 0 0 14px; font-size: 20px; font-weight: 700; letter-spacing: -.02em; color: var(--texto-forte, var(--black)); }
+.hub-entrada-texto { margin: 0 0 14px; font-size: 13px; line-height: 1.5; color: var(--gray); }
+.hub-entrada-form { display: flex; flex-direction: column; }
+.hub-entrada-form .form-label { margin-bottom: 6px; }
+.hub-entrada-botao { margin-top: 14px; justify-content: center; gap: 8px; }
+.hub-codigo {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: .4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.hub-entrada-links { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.hub-entrada-erro {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  color: var(--red);
+}
+
+/* Na gaveta da tarefa: a chave de aparecer no quadro do cliente. */
+.no-quadro-do-cliente { margin-top: 12px; }
+.no-quadro-do-cliente .form-hint { margin: 0; }
+
+/* ── Na ficha do projeto: quem do cliente entra ── */
+.acesso-cliente-lista { list-style: none; margin: 10px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.acesso-cliente-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--gray3);
+  background: var(--white);
+}
+.acesso-cliente-textos { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.acesso-cliente-textos strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.acesso-cliente-textos span { font-size: 11.5px; color: var(--gray); overflow: hidden; text-overflow: ellipsis; }
+.acesso-cliente-visto { font-size: 11.5px; color: var(--gray2); white-space: nowrap; }
+.acesso-cliente-tirar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--gray2);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.acesso-cliente-tirar:hover { background: var(--gray4); color: var(--red); }
+.acesso-cliente-tirar:focus-visible { outline: none; background: var(--gray4); }
+.acesso-cliente-form { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 8px; margin-top: 10px; }
+.acesso-cliente-link {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--gray4);
+}
+.acesso-cliente-link-rotulo { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--gray2); }
+.acesso-cliente-link-valor { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.acesso-cliente-link-valor a { font-size: 12.5px; color: var(--black); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* O título da lista de e-mails, dentro do bloco que abre com o quadro. O recuo
+   de cima é do bloco, para a lista não colar no endereço quando abre. */
+.acesso-cliente-subtitulo { margin: 16px 0 4px; font-size: 12px; font-weight: 700; color: var(--black); }
+@media (max-width: 720px) {
+  .acesso-cliente-form { grid-template-columns: 1fr; }
+}
+
+/* ── A lista de projetos de quem entrou ── */
+.hub-projetos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hub-projeto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sup-painel-borda);
+  background: var(--white);
+  color: var(--black);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--transition-spring), box-shadow var(--transition-spring), background var(--transition);
+}
+.hub-projeto:hover { transform: translateY(-2px); box-shadow: var(--shadow-card-hover); background: var(--card-hover-bg, var(--white)); }
+.hub-projeto:focus-visible { outline: none; border-color: var(--gray2); }
+.hub-projeto-textos { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hub-projeto-textos strong { font-size: 14px; }
+.hub-projeto-textos span { font-size: 12px; color: var(--gray); }
+
+/* ── O alto e as abas ──
+   A página do cliente segue a tela de Tarefas: as logos das duas casas, a faixa
+   da casa (`.faixa-pagina`) e o painel principal com as abas em pílula, a barra
+   e o corpo. As peças são as de dentro; aqui só o que é do cliente. */
+.chm-topo-marcas { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 30px; }
+/* A aba é a coluna do que vinha direto no centro: o mesmo vão entre as peças,
+   e o painel continua descendo até o rodapé. */
+.hub-aba { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+
+/* ── O quadro ──
+   As colunas e o card são os da tela de Tarefas (`.kanban-*`, `.tarefa-cartao-*`).
+   O card do cliente não se arrasta: só o de chamado abre, e só ele tem cursor
+   de clique. O do time fica no lugar, sem prometer um clique que não existe. */
+.hub-cartao { cursor: default; }
+.hub-cartao.hub-cartao-abre { cursor: pointer; }
+.hub-cartao.hub-cartao-abre:focus-visible { outline: none; border-color: var(--gray2); box-shadow: 0 0 0 3px var(--gray4); }
+.hub-cartao-chamado { display: inline-flex; align-items: center; gap: 4px; }
+.hub-lista .backlog-linha.hub-linha-fixa { cursor: default; }
+.hub-rosto {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.hub-rosto-vazio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--yellow);
+  color: var(--on-yellow);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-projeto { transition: none; }
+  .hub-projeto:hover { transform: none; }
+}
+
 /* O bloco do chamado é um `section`, e o corpo do modal zera o recuo lateral
    de toda seção dele (`.admin-modal-body section`): o conteúdo encostava nas
    paredes da caixa. Aqui o recuo dele volta, com força para vencer aquela. */

@@ -18,6 +18,7 @@ const CriarSenha = telaSobDemanda(() => import('./publico/CriarSenha'));
 const VitrinePublica = telaSobDemanda(() => import('./publico/VitrinePublica'));
 const PropostaPublica = telaSobDemanda(() => import('./publico/PropostaPublica'));
 const ChamadosDoCliente = telaSobDemanda(() => import('./publico/ChamadosDoCliente'));
+const PortalDoCliente = telaSobDemanda(() => import('./publico/HubDoCliente'));
 
 const publico = /^\/p\/([0-9a-f]{32})\/?$/.exec(window.location.pathname);
 // `/v/<token>` é a vitrine de profissionais: a seleção de uma vaga mostrada a
@@ -29,6 +30,9 @@ const proposta = /^\/proposta\/([0-9a-f]{32})\/?$/.exec(window.location.pathname
 // `/chamados/<token>` é o painel de chamados do cliente: abrir e acompanhar os
 // chamados de um projeto, sem login.
 const chamados = /^\/chamados\/([0-9a-f]{32})\/?$/.exec(window.location.pathname);
+// `/cliente` é a entrada geral do hub do cliente: o e-mail, o código e a lista
+// dos projetos que aquele e-mail acompanha.
+const hubDoCliente = /^\/cliente\/?$/.test(window.location.pathname);
 // O token do convite é base64url de 32 bytes - 43 caracteres do alfabeto dele.
 const convite = /^\/senha\/([A-Za-z0-9_-]{20,})\/?$/.exec(window.location.pathname);
 
@@ -46,6 +50,7 @@ createRoot(document.getElementById('root')!).render(
           : proposta ? <PropostaPublica token={proposta[1]} />
           : chamados ? <ChamadosDoCliente token={chamados[1]} />
             : convite ? <CriarSenha token={convite[1]} />
+            : hubDoCliente ? <PortalDoCliente />
               : <AdminApp />}
     </Suspense>
     {/* Fora do Suspense: o aviso de versão nova vale em qualquer entrada. */}

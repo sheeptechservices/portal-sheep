@@ -1,9 +1,12 @@
 // ─────────────────────────────────────────────────────────────────────────────
 //  O painel de chamados do cliente.
 //
-//  Um endereço por projeto (`/chamados/<token>`), sem login: quem tem o link
-//  abre chamados naquele projeto, acompanha os que já abriu e reabre o que foi
-//  encerrado. Mora como módulo, e não como rota própria, porque o projeto já
+//  Um endereço por projeto (`/chamados/<token>`): quem tem o link abre
+//  chamados naquele projeto, acompanha os que já abriu e reabre o que foi
+//  encerrado. O link basta, em todo projeto. No projeto com o quadro do
+//  cliente ligado, o painel ganha a aba do quadro, que pede a sessão de um
+//  e-mail da ficha (`_hub-cliente.ts`); os chamados seguem abertos só com o
+//  link. Mora como módulo, e não como rota própria, porque o projeto já
 //  está no teto de funções do plano; quem atende é `projeto-publico.ts`, que
 //  repassa para cá quando a pergunta é `modo=chamados`.
 //
@@ -38,6 +41,7 @@ import { createClient, type Client } from '@libsql/client';
 import { citacaoEmail, enderecoDoPortal, fichaEmail, notaEmail, botaoEmail, notifyEmail } from './_email.js';
 import { emailAdmin } from './_papeis.js';
 import { prazoDoChamado } from './_dias-uteis.js';
+import { quemEstaNoPainel } from './_hub-cliente.js';
 
 // ── Limites ─────────────────────────────────────────────────────────────────
 //  Na memória da instância, como na página pública: o que se protege aqui é o
@@ -397,6 +401,11 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
     if (!p) return res.status(404).json({ error: 'Painel não encontrado.' });
     const projetoId = String(p.id);
 
+    // Os chamados não fecham para ninguém que tem o link. Isto só diz se o
+    // projeto tem o quadro, e quem entrou com um e-mail da ficha: com sessão,
+    // o chamado aberto leva o e-mail dela, já provado.
+    const { quadro, sessao } = await quemEstaNoPainel(db, req, projetoId);
+
     if (req.method === 'POST') {
       if (passou(envios, ipDe(req), JANELA_ENVIO_MS, TETO_ENVIO)) {
         res.setHeader('Retry-After', String(Math.ceil(JANELA_ENVIO_MS / 1000)));
@@ -404,7 +413,7 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
       }
       if (req.query.acao === 'reabrir') return await reabrirChamado(req, res, db, projetoId, String(p.nome));
       if (req.query.acao === 'ajustar') return await ajustarChamado(req, res, db, projetoId, String(p.nome));
-      return await abrirChamado(req, res, db, projetoId, String(p.nome));
+      return await abrirChamado(req, res, db, projetoId, String(p.nome), sessao?.email ?? null);
     }
 
     // ── O conteúdo de um anexo, para a prévia ──────────────────────────────
@@ -486,9 +495,22 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
     ]);
     const ajustes = await lendoAjustes;
     const respostas = await lendoRespostas;
+    // A equipe do projeto, para a faixa do alto, só para quem entrou com um
+    // e-mail da ficha: o link sozinho não mostra quem trabalha na casa. Sai o
+    // nome e a foto, e nada mais (nem id, nem e-mail, nem papel).
+    const equipe = sessao ? (await db.execute({
+      sql: `SELECT u.nome, u.foto_url FROM projeto_equipe e JOIN usuarios u ON u.id = e.usuario_id
+            WHERE e.projeto_id = ? AND u.ativo = 1 ORDER BY u.nome`,
+      args: [projetoId],
+    })).rows.map(u => ({ nome: String(u.nome), foto_url: u.foto_url != null ? String(u.foto_url) : null })) : [];
 
     return res.status(200).json({
       projeto: { nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null },
+      // O quadro ligado põe a aba do quadro ao lado dos chamados. `hub` é quem
+      // entrou com um e-mail da ficha: sem ele, a aba do quadro pede a entrada.
+      quadro,
+      hub: sessao ? { email: sessao.email, nome: sessao.nome } : null,
+      equipe,
       // Todas as etapas ativas, na ordem do quadro: a legenda do painel mostra
       // o caminho inteiro, e não só onde os chamados estão hoje. Sai o nome, a
       // cor e o grupo - nada da configuração interna delas.
@@ -599,9 +621,12 @@ export function lerChamado(corpo: Record<string, unknown>): DadosDoChamado | str
 
 /** O painel de chamados recebendo um chamado do cliente. */
 async function abrirChamado(req: VercelRequest, res: VercelResponse, db: Client, projetoId: string,
-  projetoNome: string) {
+  projetoNome: string, emailDaSessao: string | null) {
   const dados = lerChamado((req.body ?? {}) as Record<string, unknown>);
   if (typeof dados === 'string') return res.status(400).json({ error: dados });
+  // Com sessão, o e-mail de quem pede é o de quem entrou, e não o que a tela
+  // mandou: é o que o time usa para responder, e ele já está provado.
+  if (emailDaSessao) dados.email = emailDaSessao;
   try {
     const r = await registrarChamado(db, projetoId, projetoNome, dados);
     // Devolve só o que a tela não sabe: o número no projeto, o carimbo e a

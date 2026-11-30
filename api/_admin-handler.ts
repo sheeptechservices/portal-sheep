@@ -27,6 +27,7 @@ import { obterDdl } from './_schema.js';
 import { DDL_FILA_DE_EMAILS, enfileirarAvisos, enviarResumosVencidos } from './_resumo-email.js';
 import { DDL_AJUSTES_DO_CHAMADO, lerChamado, registrarChamado } from './_chamados-publico.js';
 import { DDL_LOGOS_DE_CLIENTES, conferirLogo, enderecoDaLogo } from './_logos-de-clientes.js';
+import { DDL_HUB_DO_CLIENTE, emailValido, normalizarEmail } from './_hub-cliente.js';
 import {
   ETAPAS_TAREFA_PADRAO, ETIQUETAS_TAREFA_PADRAO, etapasDeTarefa, progressoDaEntrega,
   statusDeduzido, type EtapasDeTarefa,
@@ -1129,6 +1130,12 @@ async function migrarSchema(db: Client) {
   // A logo que o cliente ganha pelo portal. A definição mora com a rota que a
   // serve, que também a garante.
   try { await ddl(DDL_LOGOS_DE_CLIENTES); } catch { /* já existe */ }
+  // O hub do cliente: quem do cliente entra em cada projeto, os códigos, as
+  // sessões dele e a tarefa escondida do quadro dele. A definição mora com o
+  // hub, que também a garante.
+  for (const sql of DDL_HUB_DO_CLIENTE) {
+    try { await ddl(sql); } catch { /* já existe */ }
+  }
 
   // Dono da sessão. A coluna aceita nulo porque nasceu depois da tabela, e as
   // sessões da senha compartilhada (removida em 28/08/2026) não tinham dono;
@@ -6028,6 +6035,62 @@ async function despacharAdminData(
           grupo_nome: linha.rows[0]?.grupo_nome ?? null,
         },
       };
+    }
+
+    // Quem do cliente entra no hub deste projeto, e o endereço para mandar.
+    if (action === 'cliente_acessos') {
+      const projetoId = String(query.get('projeto_id') ?? '');
+      { const barrado = await guardaDaEquipe(db, usuario, projetoId); if (barrado) return barrado; }
+      const [acessos, projeto] = await Promise.all([
+        db.execute({
+          sql: `SELECT id, email, nome, criado_em, criado_por_nome, ultimo_acesso_em
+                FROM cliente_acessos WHERE projeto_id = ? ORDER BY email`,
+          args: [projetoId],
+        }),
+        db.execute({
+          sql: 'SELECT chamados_token, COALESCE(quadro_cliente, 0) AS quadro FROM projetos WHERE id = ?',
+          args: [projetoId],
+        }),
+      ]);
+      const token = projeto.rows[0]?.chamados_token;
+      return {
+        status: 200,
+        body: {
+          // Só chamados (padrão) ou chamados e quadro. Os e-mails só valem com
+          // o quadro ligado: desligado, eles ficam guardados e não entram.
+          quadro: Number(projeto.rows[0]?.quadro ?? 0) === 1,
+          acessos: acessos.rows.map(a => ({
+            id: Number(a.id), email: String(a.email), nome: a.nome != null ? String(a.nome) : null,
+            criado_em: String(a.criado_em), criado_por_nome: a.criado_por_nome != null ? String(a.criado_por_nome) : null,
+            ultimo_acesso_em: a.ultimo_acesso_em != null ? String(a.ultimo_acesso_em) : null,
+          })),
+          // O endereço que vai para o cliente: o painel do projeto, aberto, com
+          // a aba do quadro quando ele está ligado.
+          link: token ? `${enderecoDoPortal()}/chamados/${String(token)}` : null,
+        },
+      };
+    }
+
+    // Se a tarefa aparece no quadro do cliente. Só faz sentido em projeto com o
+    // quadro ligado, e não vale para a tarefa de chamado: essa o cliente já
+    // acompanha pelo próprio chamado.
+    if (action === 'tarefa_visivel_cliente') {
+      const id = Number(query.get('id'));
+      if (!Number.isInteger(id) || id <= 0) return { status: 400, body: { error: 'id inválido.' } };
+      { const barrado = await guardaDaEquipe(db, usuario, id, 'tarefa'); if (barrado) return barrado; }
+      const r = await db.execute({
+        sql: `SELECT COALESCE(t.oculta_cliente, 0) AS oculta,
+                     EXISTS (SELECT 1 FROM chamados_cliente ch WHERE ch.tarefa_id = t.id) AS chamado,
+                     EXISTS (SELECT 1 FROM projetos p
+                             WHERE COALESCE(p.quadro_cliente, 0) = 1
+                               AND (p.id = t.projeto_id
+                                    OR p.id IN (SELECT value FROM json_each(COALESCE(t.projetos, '[]'))))) AS hub
+              FROM projeto_tarefas t WHERE t.id = ?`,
+        args: [id],
+      });
+      const t = r.rows[0];
+      if (!t) return { status: 404, body: { error: 'Tarefa não encontrada.' } };
+      return { status: 200, body: { hub: Number(t.hub) === 1, chamado: Number(t.chamado) === 1, oculta: Number(t.oculta) === 1 } };
     }
 
     // Os grupos em que o número da casa está, para a ficha do projeto escolher.
@@ -11927,6 +11990,94 @@ function faltaEmProjeto(p: any): string | null {
           updated_at: new Date().toISOString(),
         },
       };
+    }
+
+    // Um e-mail do cliente passa a entrar no hub do projeto. O primeiro
+    // acesso liga o hub: o painel de chamados passa a pedir o e-mail, e o
+    // token dele nasce aqui se ainda não existia.
+    if (action === 'incluir_cliente_acesso') {
+      const projetoId = String(body?.projeto_id ?? '');
+      if (!projetoId) return { status: 400, body: { error: 'Projeto ausente.' } };
+      { const barrado = await guardaDaEquipe(db, usuario, projetoId); if (barrado) return barrado; }
+      const email = normalizarEmail(body?.email);
+      if (!emailValido(email)) return { status: 400, body: { error: 'Confira o e-mail.' } };
+      const nome = String(body?.nome ?? '').trim().slice(0, 80) || null;
+      const projeto = await db.execute({
+        sql: 'SELECT chamados_token FROM projetos WHERE id = ? AND ativo = 1', args: [projetoId],
+      });
+      if (!projeto.rows[0]) return { status: 404, body: { error: 'Projeto não encontrado.' } };
+      const agora = new Date().toISOString();
+      let token = projeto.rows[0].chamados_token != null ? String(projeto.rows[0].chamados_token) : '';
+      if (!token) {
+        token = randomUUID().replace(/-/g, '');
+        await db.execute({
+          sql: `UPDATE projetos SET chamados_token = ?, chamados_ativado_em = ?, chamados_ativado_por = ?
+                WHERE id = ? AND chamados_token IS NULL`,
+          args: [token, agora, usuario?.nome ?? null, projetoId],
+        });
+        const gravado = await db.execute({ sql: 'SELECT chamados_token FROM projetos WHERE id = ?', args: [projetoId] });
+        token = String(gravado.rows[0]?.chamados_token ?? token);
+      }
+      const r = await db.execute({
+        sql: `INSERT INTO cliente_acessos (projeto_id, email, nome, criado_em, criado_por_nome)
+              VALUES (?, ?, ?, ?, ?)
+              ON CONFLICT (projeto_id, email) DO NOTHING
+              RETURNING id`,
+        args: [projetoId, email, nome, agora, usuario?.nome ?? null],
+      });
+      if (!r.rows[0]) return { status: 409, body: { error: 'Esse e-mail já tem acesso a este projeto.' } };
+      return {
+        status: 200,
+        body: { id: Number(r.rows[0].id), email, criado_em: agora, link: `${enderecoDoPortal()}/chamados/${token}` },
+      };
+    }
+
+    // Liga ou desliga o quadro do cliente no projeto. Desligar fecha a aba do
+    // quadro no pedido seguinte de quem estiver dentro; os chamados não mudam.
+    if (action === 'definir_quadro_cliente') {
+      const projetoId = String(body?.projeto_id ?? '');
+      if (!projetoId) return { status: 400, body: { error: 'Projeto ausente.' } };
+      { const barrado = await guardaDaEquipe(db, usuario, projetoId); if (barrado) return barrado; }
+      const ligado = body?.quadro === true;
+      const agora = new Date().toISOString();
+      const r = await db.execute({
+        sql: 'UPDATE projetos SET quadro_cliente = ? WHERE id = ? AND ativo = 1',
+        args: [ligado ? 1 : 0, projetoId],
+      });
+      if (!r.rowsAffected) return { status: 404, body: { error: 'Projeto não encontrado.' } };
+      // O quadro mora no painel de chamados: sem painel ainda, ele nasce aqui.
+      if (ligado) {
+        await db.execute({
+          sql: `UPDATE projetos SET chamados_token = ?, chamados_ativado_em = ?, chamados_ativado_por = ?
+                WHERE id = ? AND chamados_token IS NULL`,
+          args: [randomUUID().replace(/-/g, ''), agora, usuario?.nome ?? null, projetoId],
+        });
+      }
+      return { status: 200, body: { ok: true, quadro: ligado } };
+    }
+
+    // Tira um e-mail do hub. A porta fecha no pedido seguinte da pessoa: o
+    // acesso é conferido a cada leitura, e não guardado na sessão.
+    if (action === 'remover_cliente_acesso') {
+      const projetoId = String(body?.projeto_id ?? '');
+      const id = Number(body?.id);
+      if (!projetoId || !Number.isInteger(id)) return { status: 400, body: { error: 'Acesso inválido.' } };
+      { const barrado = await guardaDaEquipe(db, usuario, projetoId); if (barrado) return barrado; }
+      await db.execute({ sql: 'DELETE FROM cliente_acessos WHERE id = ? AND projeto_id = ?', args: [id, projetoId] });
+      return { status: 200, body: { ok: true } };
+    }
+
+    // Esconde ou mostra uma tarefa no quadro do cliente.
+    if (action === 'ocultar_tarefa_do_cliente') {
+      const id = Number(body?.id);
+      if (!Number.isInteger(id) || id <= 0) return { status: 400, body: { error: 'Tarefa inválida.' } };
+      { const barrado = await guardaDaEquipe(db, usuario, id, 'tarefa'); if (barrado) return barrado; }
+      const r = await db.execute({
+        sql: 'UPDATE projeto_tarefas SET oculta_cliente = ? WHERE id = ?',
+        args: [body?.oculta ? 1 : 0, id],
+      });
+      if (!r.rowsAffected) return { status: 404, body: { error: 'Tarefa não encontrada.' } };
+      return { status: 200, body: { ok: true } };
     }
 
     // O grupo do WhatsApp do projeto. Sem grupo, o projeto deixa de avisar.

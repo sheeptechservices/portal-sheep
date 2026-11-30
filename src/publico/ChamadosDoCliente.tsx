@@ -1,8 +1,10 @@
 // ─────────────────────────────────────────────────────────────────────────────
 //  O painel de chamados do cliente (`/chamados/<token>`).
 //
-//  O cliente abre chamados num projeto e acompanha o andamento deles, sem
-//  login: o link é a credencial. Cada chamado cai no quadro do time como uma
+//  O cliente abre chamados num projeto e acompanha o andamento deles. O link é
+//  a credencial dos chamados, em todo projeto. No projeto com o quadro do
+//  cliente ligado, a página ganha a aba do quadro (`HubDoCliente`), e só essa
+//  aba pede o e-mail e o código. Cada chamado cai no quadro do time como uma
 //  tarefa na Triagem, e daqui ele vê só o que escreveu - título, descrição,
 //  anexos, quem pediu e a urgência - e o status, que vem sozinho da etapa da
 //  tarefa. Comentário, etiqueta e conversa do time não descem.
@@ -18,12 +20,13 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  IconAlert, IconChevronRight, IconDoc, IconEdit, IconExternal, IconImage, IconImagemSem, IconLink, IconPlus,
-  IconSpinner, IconTrash, IconUndo, IconUpload, IconX,
+  IconAgrupar, IconAjustes, IconAlert, IconChevronRight, IconDoc, IconEdit, IconExternal, IconImage, IconImagemSem,
+  IconLink, IconPlus, IconSearch, IconSpinner, IconTrash, IconUndo, IconUpload, IconX,
 } from '../components/icons';
-import { CampoBusca } from '../components/CampoBusca';
 import FilterDropdown from '../components/FilterDropdown';
-import { AgruparPor } from '../components/AgruparPor';
+import { FiltrosDoPainel } from '../components/FiltrosDoPainel';
+import { SeletorLista } from '../components/SeletorLista';
+import { AbasPilula, FaixaDaPagina, type ItemDaFaixa } from '../components/FaixaDaPagina';
 import { SelectSistema } from '../components/SelectSistema';
 import { CampoTexto } from '../components/CampoTexto';
 import { TextoRico } from '../components/TextoRico';
@@ -39,8 +42,12 @@ import { iniciarOndas } from '../lib/ondas';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { marcaDoCliente } from '../lib/marcas';
+import { useMarcas } from '../lib/useMarcas';
 import { useDicaRica } from '../components/DicaRica';
 import { prazoDoChamado } from '../../api/_dias-uteis';
+import {
+  buscarComSessao, EntradaDoCliente, FileiraDeRostos, QuadroDoCliente, type ResumoDoQuadro,
+} from './HubDoCliente';
 
 type Grupo = 'triagem' | 'andamento' | 'concluido' | 'cancelado';
 
@@ -125,8 +132,18 @@ function naTela(c: Chamado): ChamadoNaTela {
   };
 }
 
+/** As faces da página: o quadro e a lista (com o quadro ligado), e os chamados. */
+type Aba = 'quadro' | 'lista' | 'chamados';
+
 interface Dados {
   projeto: { nome: string; cliente: string | null };
+  /** A equipe do projeto, só para quem entrou com um e-mail da ficha. */
+  equipe?: { nome: string; foto_url: string | null }[];
+  /** O projeto tem o quadro do cliente ligado: a página ganha a aba dele. */
+  quadro?: boolean;
+  /** Quem entrou com um e-mail da ficha. Nulo sem entrada: aí a aba do quadro
+   *  pede o e-mail, e os chamados seguem abertos. */
+  hub?: { email: string; nome: string | null } | null;
   /** `fila`: etapa aberta em que o trabalho ainda não começou (Backlog, Fazer). */
   etapas: { nome: string; cor: string; grupo: Grupo; fila?: boolean }[];
   chamados: Chamado[];
@@ -252,8 +269,16 @@ function lerAgrupamento(token: string): Agrupamento | '' {
   } catch { return ''; }
 }
 
+/** O dia de hoje por extenso, como na faixa da tela de Tarefas: "28 nov 2026". */
+function hojePorExtenso(): string {
+  return new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
+    .replace(/\./g, '').replace(/ de /g, ' ');
+}
+
 export default function ChamadosDoCliente({ token }: { token: string }) {
   const base = `/api/projeto-publico?modo=chamados&token=${encodeURIComponent(token)}`;
+  // Pinta de novo quando chega a logo que o cliente ganhou pelo portal.
+  useMarcas();
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -285,6 +310,24 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   const [erroAjuste, setErroAjuste] = useState<string | null>(null);
   /** Os nomes que este navegador já usou neste painel. */
   const [lembrados, setLembrados] = useState<NomeLembrado[]>(() => lerNomes(token));
+  /** A aba escolhida, lembrada por projeto: quem volta cai onde estava. Sem
+   *  escolha ainda, quem entrou cai no quadro, e quem não entrou nos chamados. */
+  const [abaEscolhida, setAbaEscolhida] = useState<Aba | null>(() => {
+    try {
+      const v = localStorage.getItem(`chm-aba:${token}`);
+      return v === 'quadro' || v === 'lista' || v === 'chamados' ? v : null;
+    } catch { return null; }
+  });
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false);
+  /** O que está aberto e atrasado no quadro, para a faixa do alto. */
+  const [resumoDoQuadro, setResumoDoQuadro] = useState<ResumoDoQuadro | null>(null);
+  const setAba = useCallback((v: Aba) => {
+    setAbaEscolhida(v);
+    try { localStorage.setItem(`chm-aba:${token}`, v); } catch { /* vale só nesta visita */ }
+  }, [token]);
+  /** O chamado que o quadro mandou abrir: a linha desce até ele depois que a
+   *  aba de chamados aparece. */
+  const [irPara, setIrPara] = useState<number | null>(null);
 
   useEffect(() => {
     try { localStorage.removeItem(CHAVE_ANTIGA); } catch { /* sem armazenamento */ }
@@ -292,7 +335,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
 
   const carregar = useCallback(async () => {
     try {
-      const r = await fetch(base);
+      const r = await buscarComSessao(base);
       const d = await r.json().catch(() => null);
       if (!r.ok) { setErro(d?.error ?? 'Não foi possível abrir o painel.'); return; }
       // Os chamados ainda a caminho do servidor continuam na fila: a leitura
@@ -318,9 +361,33 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', aoVoltar); };
   }, [carregar]);
 
+  // A aba que vale: só existe aba com o quadro ligado.
+  const aba: Aba = !dados?.quadro ? 'chamados' : abaEscolhida ?? (dados.hub ? 'quadro' : 'chamados');
+
   useEffect(() => {
-    if (dados?.projeto.nome) document.title = `Chamados | ${dados.projeto.nome}`;
-  }, [dados?.projeto.nome]);
+    const nome = dados?.projeto.nome;
+    if (nome) document.title = `${aba === 'quadro' ? 'Quadro' : aba === 'lista' ? 'Lista' : 'Chamados'} | ${nome}`;
+  }, [dados?.projeto.nome, aba]);
+
+  /** O card de chamado do quadro: troca para a aba de chamados com a linha
+   *  aberta, e sem filtro que a esconda. */
+  const abrirDoQuadro = useCallback((numero: number) => {
+    setRecorte(null); setFiltroStatus([]); setFiltroUrgencia([]); setFiltroQuem([]); setBusca('');
+    setAba('chamados');
+    setAberta(numero);
+    setIrPara(numero);
+  }, [setAba]);
+  useEffect(() => {
+    if (irPara == null || aba !== 'chamados') return;
+    const t = window.setTimeout(() => {
+      document.getElementById(`chamado-${irPara}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setIrPara(null);
+    }, 120);
+    return () => window.clearTimeout(t);
+  }, [irPara, aba]);
+  /** A sessão caiu, ou o quadro foi desligado, com o quadro aberto: recarrega,
+   *  e o servidor diz se a aba pede a entrada ou se ela nem existe mais. */
+  const semAcesso = useCallback(() => { void carregar(); }, [carregar]);
 
   const chamados = useMemo(() => (dados?.chamados ?? []).map(naTela), [dados?.chamados]);
   /** Em que pé está o chamado, nos três números do alto. A triagem e a fila
@@ -444,6 +511,10 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   function limpar() {
     setRecorte(null); setFiltroStatus([]); setFiltroUrgencia([]); setFiltroQuem([]); setBusca('');
   }
+  /** Os filtros que moram atrás de "Todos os filtros", contados como na tela
+   *  de Tarefas: um por critério em uso. */
+  const contagemDeFiltros = [filtroStatus.length, filtroUrgencia.length, filtroQuem.length].filter(n => n > 0).length;
+  function limparFiltrosFinos() { setFiltroStatus([]); setFiltroUrgencia([]); setFiltroQuem([]); }
 
   const opcoesStatus = useMemo(() => {
     const nomes = new Set(chamados.map(c => c.status));
@@ -494,7 +565,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     setRascunho(rascunhoVazio(token));
     setErroEnvio(null);
     try {
-      const resp = await fetch(base, {
+      const resp = await buscarComSessao(base, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -550,7 +621,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     setReabertura(reaberturaVazia(token));
     setErroReabertura(null);
     try {
-      const resp = await fetch(`${base}&acao=reabrir&chamado=${numero}`, {
+      const resp = await buscarComSessao(`${base}&acao=reabrir&chamado=${numero}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -608,7 +679,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     setRascunhoDeAjuste(null);
     setErroAjuste(null);
     try {
-      const resp = await fetch(`${base}&acao=ajustar&chamado=${numero}`, {
+      const resp = await buscarComSessao(`${base}&acao=ajustar&chamado=${numero}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -640,7 +711,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   async function carregarAnexo(c: Chamado, a: Anexo) {
     if (a.base64) return { tipo: a.tipo, base64: a.base64.split(',').pop() ?? '' };
     if (!c.numero) return null;
-    const r = await fetch(`${base}&chamado=${c.numero}&anexo=${a.ordem}`);
+    const r = await buscarComSessao(`${base}&chamado=${c.numero}&anexo=${a.ordem}`);
     if (!r.ok) return null;
     const d = await r.json().catch(() => null);
     return d ? { tipo: String(d.tipo), base64: String(d.base64) } : null;
@@ -657,16 +728,41 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     );
   }
 
-  // A logo do cliente do projeto, quando a casa tem o arquivo dela. Cliente
-  // cadastrado à mão não tem, e aí fica só a da Sheep, como antes.
+  // A logo do cliente do projeto: a da casa ou a gravada pelo portal. Cliente
+  // sem nenhuma das duas fica só com a da Sheep, como antes.
   const logoDoCliente = marcaDoCliente(dados?.projeto.cliente);
+
+  // O que está na mesa, para a faixa: no quadro e na lista, os cards abertos do
+  // quadro; nos chamados, os chamados abertos, atrasados pela previsão.
+  const hoje = new Date().toISOString().slice(0, 10);
+  const chamadosAbertos = chamados.filter(c => { const f = fase(c); return f === 'nao_iniciado' || f === 'em_andamento'; });
+  const naMesa = aba !== 'chamados' && resumoDoQuadro
+    ? { rotulo: 'Em aberto no quadro', ...resumoDoQuadro }
+    : {
+      rotulo: 'Chamados em aberto',
+      abertos: chamadosAbertos.length,
+      atrasados: chamadosAbertos.filter(c => !!c.previsao && c.previsao.slice(0, 10) < hoje).length,
+    };
+  const itensDaFaixa: ItemDaFaixa[] = !dados ? [] : [
+    { rotulo: 'Hoje', valor: hojePorExtenso() },
+    ...(dados.equipe?.length ? [{
+      rotulo: 'Equipe no projeto',
+      valor: <FileiraDeRostos pessoas={dados.equipe} />,
+      dica: dados.equipe.map(p => p.nome).join(', '),
+    }] : []),
+    {
+      rotulo: naMesa.rotulo,
+      valor: naMesa.abertos,
+      nota: naMesa.atrasados ? `${naMesa.atrasados} atrasado${naMesa.atrasados === 1 ? '' : 's'}` : undefined,
+      tom: naMesa.atrasados ? 'ruim' as const : undefined,
+    },
+  ];
 
   return (
     <div className="chm-pagina">
       <FundoDeOndas />
       <div className="chm-centro">
-        <header className="chm-topo">
-          <div className="chm-titulo">
+        <div className="chm-topo-marcas">
             {/* A assinatura da casa no alto, e ao lado, depois de um fio, a do
                 cliente: o painel é das duas casas. As duas numa cor só, a mesma
                 da Sheep (branca no escuro, preta no claro): a logo do cliente
@@ -685,21 +781,59 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
                 </span>
               )}
             </div>
-            <span className="chm-rotulo">Chamados</span>
-            {dados ? (
-              <h1 className="chm-nome troca" key="nome">{dados.projeto.nome}</h1>
-            ) : (
-              <span className="chm-nome-vazio" />
-            )}
             {/* O nome do cliente só aparece quando a logo dele não está no alto:
-                com ela, repetir o nome embaixo do título é dizer duas vezes. */}
+                com ela, repetir o nome é dizer duas vezes. */}
             {dados?.projeto.cliente && !logoDoCliente && <span className="chm-cliente">{dados.projeto.cliente}</span>}
+        </div>
+
+        {/* A faixa do alto, a mesma da tela de Tarefas: a área e o projeto, o
+            dia, quem do time está no projeto (para quem entrou) e o que está
+            na mesa, com o atraso em vermelho. */}
+        <FaixaDaPagina
+          secao={dados?.quadro ? 'Acompanhamento' : 'Chamados'}
+          titulo={dados?.projeto.nome ?? ''}
+          itens={itensDaFaixa}
+        />
+
+        <section className="painel-principal hub-painel-principal">
+          <div className="painel-principal-cabeca">
+            {/* As abas só existem com o quadro: sem ele, a página é uma face só. */}
+            {dados?.quadro && (
+              <AbasPilula
+                rotulo="Visão do projeto"
+                ativa={aba}
+                onTrocar={setAba}
+                abas={[{ id: 'quadro', rotulo: 'Quadro' }, { id: 'lista', rotulo: 'Lista' }, { id: 'chamados', rotulo: 'Chamados' }]}
+              />
+            )}
+            <button type="button" className="botao-contorno" style={{ marginLeft: 'auto' }} disabled={!dados}
+              onClick={() => {
+                setErroEnvio(null);
+                // Com a entrada feita, o nome de quem entrou já vem no campo: é ele quem pede.
+                const nome = dados?.hub?.nome;
+                if (nome) setRascunho(r => (r.solicitante.trim() ? r : { ...r, solicitante: nome }));
+                setFormAberto(true);
+              }}>
+              <IconPlus size={15} />
+              Novo chamado
+            </button>
           </div>
-          <button type="button" className="btn btn-primary" disabled={!dados}
-            onClick={() => { setErroEnvio(null); setFormAberto(true); }}>
-            <IconPlus size={15} /> Novo chamado
-          </button>
-        </header>
+
+        {dados?.quadro && aba !== 'chamados' ? (
+          <div className="hub-aba" key="quadro">
+            {/* O quadro só com a entrada de um e-mail da ficha; sem ela, a aba
+                pede o e-mail ali mesmo, e os chamados seguem na outra aba. */}
+            {dados.hub ? (
+              <QuadroDoCliente token={token} visao={aba === 'lista' ? 'lista' : 'quadro'}
+                onAbrirChamado={abrirDoQuadro} onSemAcesso={semAcesso} onResumo={setResumoDoQuadro} />
+            ) : (
+              <div className="hub-entrada-na-aba">
+                <EntradaDoCliente projeto={dados.projeto} onEntrou={() => { void carregar(); }} />
+              </div>
+            )}
+          </div>
+        ) : (
+        <div className="hub-aba troca" key="chamados">
 
         {/* Os números da fila. São também o filtro mais rápido: um clique
             recorta a tabela, outro desfaz. */}
@@ -723,19 +857,43 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
 
         {dados && <LegendaDasEtapas etapas={dados.etapas} />}
 
-        <section className="chm-painel">
-          <div className="chm-barra">
-            <CampoBusca valor={busca} onMudar={setBusca} largura={280}
-              placeholder="Buscar por número, título ou descrição" />
-            <span className="chm-filtros">
-              <FilterDropdown label="Status" values={filtroStatus} options={opcoesStatus} onChange={setFiltroStatus} />
-              <FilterDropdown label="Urgência" values={filtroUrgencia}
-                options={PRIORIDADES.map(p => ({ value: p, label: p }))} onChange={setFiltroUrgencia} />
-              <FilterDropdown label="Solicitante" values={filtroQuem} options={opcoesQuem} onChange={setFiltroQuem} />
-              <span className="chm-barra-divisor" aria-hidden="true" />
-              <AgruparPor valor={agrupar} opcoes={AGRUPAMENTOS} onChange={setAgrupar} />
-            </span>
+        {/* A mesma barra do quadro e da tela de Tarefas: a busca à vista e os
+            filtros finos atrás de "Todos os filtros". */}
+        <div className="painel-principal-barra">
+          <label className="painel-busca painel-busca-larga">
+            <IconSearch size={14} />
+            <input value={busca} aria-label="Buscar chamados" placeholder="Buscar por número, título ou descrição"
+              onChange={e => setBusca(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') setBusca(''); }} />
+            {busca && (
+              <button type="button" className="painel-busca-limpar surge" aria-label="Limpar a busca" onClick={() => setBusca('')}>
+                <IconX size={12} />
+              </button>
+            )}
+          </label>
+          <div className="painel-principal-ferramentas">
+            <button type="button" className={`botao-fantasma${filtrosAbertos || contagemDeFiltros ? ' ativo' : ''}`}
+              aria-expanded={filtrosAbertos} onClick={() => setFiltrosAbertos(v => !v)}>
+              <IconAjustes size={15} />
+              Todos os filtros
+              {contagemDeFiltros > 0 && <span className="botao-fantasma-conta surge">{contagemDeFiltros}</span>}
+            </button>
+            <span className="painel-principal-divisor" aria-hidden="true" />
+            <SeletorLista valor={agrupar} onChange={v => setAgrupar(v as Agrupamento | '')}
+              opcoes={[{ valor: '', label: 'Sem agrupar' }, ...AGRUPAMENTOS]} icone={IconAgrupar} rotulo="Agrupar" />
           </div>
+        </div>
+
+        <FiltrosDoPainel aberto={filtrosAbertos} onFechar={() => setFiltrosAbertos(false)}
+          temFiltro={contagemDeFiltros > 0} onLimpar={limparFiltrosFinos}
+          total={visiveis.length} singular="chamado" plural="chamados">
+          <FilterDropdown label="Status" values={filtroStatus} options={opcoesStatus} onChange={setFiltroStatus} />
+          <FilterDropdown label="Urgência" values={filtroUrgencia}
+            options={PRIORIDADES.map(p => ({ value: p, label: p }))} onChange={setFiltroUrgencia} />
+          <FilterDropdown label="Solicitante" values={filtroQuem} options={opcoesQuem} onChange={setFiltroQuem} />
+        </FiltrosDoPainel>
+
+        <section className="chm-painel">
 
           <div className="chm-tabela-caixa">
             {!dados ? (
@@ -792,7 +950,8 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
                     const encerrado = c.grupo === 'concluido' || c.grupo === 'cancelado';
                     return (
                       <Fragment key={c.id}>
-                        <tr className={`reportes-linha${abertaAqui ? ' aberta' : ''}${encerrado ? ' resolvida' : ''}${c.enviando ? ' chm-enviando' : ''}`}
+                        <tr id={c.numero != null ? `chamado-${c.numero}` : undefined}
+                          className={`reportes-linha${abertaAqui ? ' aberta' : ''}${encerrado ? ' resolvida' : ''}${c.enviando ? ' chm-enviando' : ''}`}
                           role="button" tabIndex={0} aria-expanded={abertaAqui}
                           onClick={() => setAberta(a => a === c.id ? null : c.id)}
                           onKeyDown={e => {
@@ -947,10 +1106,14 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
             )}
           </div>
         </section>
+        </div>
+        )}
+        </section>
 
         <p className="chm-rodape">
-          Os chamados abertos aqui chegam direto ao time do projeto. O status muda sozinho conforme o
-          trabalho anda.
+          {dados?.quadro
+            ? 'Para pedir algo ao time, use Novo chamado: ele chega direto ao time do projeto e entra no quadro. O quadro e o status mudam sozinhos conforme o trabalho anda.'
+            : 'Os chamados abertos aqui chegam direto ao time do projeto. O status muda sozinho conforme o trabalho anda.'}
         </p>
         <p className="chm-assinatura">
           <img src="/logo.png" alt="" aria-hidden="true" className="brand-logo" />

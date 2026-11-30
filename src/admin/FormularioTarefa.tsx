@@ -33,6 +33,7 @@ import { PilulaDeStatus } from '../components/PilulaDeStatus';
 import { mesmaOrdem, moverNaLista } from '../lib/reordenar';
 import { EditorRico } from '../components/EditorRico';
 import { Chip, ChipReuniao } from '../components/VinculoReuniao';
+import { Chave } from '../components/Chave';
 import { ReuniaoModal } from '../components/ReuniaoModal';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { linkDe } from '../lib/rotas';
@@ -1590,6 +1591,9 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 Enquanto esta tarefa estiver aberta, a entrega ligada a ela aparece como bloqueada.
               </p>
             )}
+            {rascunho.id != null && api && (
+              <NoQuadroDoCliente tarefaId={rascunho.id} api={api} somenteLeitura={!!somenteLeitura} />
+            )}
           </div>
           </div>
 
@@ -1751,5 +1755,48 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
 {reuniaoModal}
     </div>,
     document.body,
+  );
+}
+
+/**
+ * Se a tarefa aparece no quadro do cliente. Só existe em projeto com o quadro
+ * do cliente ligado na ficha, e não na tarefa de chamado: essa o cliente
+ * acompanha pelo próprio chamado. Grava no gesto e volta atrás se o servidor
+ * recusar.
+ */
+function NoQuadroDoCliente({ tarefaId, api, somenteLeitura }: {
+  tarefaId: number;
+  api: (path: string, method?: string, body?: unknown) => Promise<any>;
+  somenteLeitura: boolean;
+}) {
+  const { toast } = useToast();
+  const [estado, setEstado] = useState<{ oculta: boolean } | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    setEstado(null);
+    api(`?action=tarefa_visivel_cliente&id=${tarefaId}`).then(d => {
+      if (vivo && d && !d.error && d.hub && !d.chamado) setEstado({ oculta: !!d.oculta });
+    }).catch(() => {});
+    return () => { vivo = false; };
+  }, [tarefaId, api]);
+  if (!estado) return null;
+  async function mudar(visivel: boolean) {
+    const antes = estado;
+    setEstado({ oculta: !visivel });
+    const r = await api('', 'POST', { action: 'ocultar_tarefa_do_cliente', id: tarefaId, oculta: !visivel }).catch(() => null);
+    if (!r?.ok) {
+      setEstado(antes);
+      toast('error', 'A mudança não foi gravada', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+    }
+  }
+  return (
+    <div className="no-quadro-do-cliente surge">
+      {somenteLeitura ? (
+        <p className="form-hint">{estado.oculta ? 'Escondida do quadro do cliente.' : 'Aparece no quadro do cliente.'}</p>
+      ) : (
+        <Chave ligada={!estado.oculta} onChange={v => void mudar(v)} rotulo="Aparece no quadro do cliente"
+          dica="O cliente vê só o título, a etapa, os responsáveis e o prazo" />
+      )}
+    </div>
   );
 }

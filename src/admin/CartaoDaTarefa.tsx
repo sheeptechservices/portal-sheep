@@ -15,40 +15,17 @@
 import type { CSSProperties, DragEvent, MouseEvent, ReactNode } from 'react';
 import { createContext, useContext } from 'react';
 import { ICONE_COMPLEXIDADE } from '../lib/complexidades';
-import { ICONE_PRIORIDADE, PRIORIDADE_PADRAO } from '../lib/prioridades';
-import { dia as fmtData } from '../lib/datas';
-import { IconCalendario, IconUndo } from '../components/icons';
+import { IconUndo } from '../components/icons';
 import { textoDoRetorno, type RegraDoRetorno, type Retorno } from '../lib/retornos';
 import { DonosDaTarefa, type PessoaConhecida } from '../components/DonosDaTarefa';
 import { SinaisDaTarefa } from '../components/SinaisDaTarefa';
+import { Prazo, Prioridade } from '../components/MarcasDoCartao';
 import { ChipEtiqueta } from './FormularioTarefa';
 import { nomeCurto } from './AdminApp';
 
-/** Dias até o prazo. Negativo é atraso. */
-function diasPara(iso: string | null): number | null {
-  if (!iso) return null;
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
-  return Math.round((new Date(`${iso}T00:00:00`).getTime() - hoje.getTime()) / 86400000);
-}
-
-/** Prazo em texto, vermelho quando venceu e a tarefa não terminou. */
-export function Prazo({ iso, concluida }: { iso: string | null; concluida: boolean }) {
-  if (!iso) return null;
-  const dias = diasPara(iso);
-  const atrasado = dias !== null && dias < 0 && !concluida;
-  return (
-    <span
-      title={atrasado ? `${Math.abs(dias)} dia(s) de atraso` : undefined}
-      style={{
-        display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, whiteSpace: 'nowrap',
-        color: atrasado ? 'var(--red)' : 'var(--gray2)', fontWeight: atrasado ? 700 : 500,
-      }}>
-      <IconCalendario size={12} />
-      {fmtData(iso)}
-    </span>
-  );
-}
+// O prazo e a prioridade moram em `components`, onde o quadro do cliente também
+// os alcança; quem já os importava daqui continua importando.
+export { Prazo, Prioridade };
 
 /** A complexidade na linha: o caminho em degraus, na cor do nível, e a palavra.
  *  Some quando ninguém dimensionou a tarefa - um "sem complexidade" em cada card
@@ -60,17 +37,6 @@ export function Complexidade({ valor }: { valor?: string | null }) {
     <span className="chip-complexidade" title={`Complexidade: ${valor}`}>
       <Icone size={13} />
       {valor}
-    </span>
-  );
-}
-
-export function Prioridade({ valor }: { valor?: string | null }) {
-  const nivel = valor || PRIORIDADE_PADRAO;
-  const Icone = ICONE_PRIORIDADE[nivel];
-  if (!Icone) return null;
-  return (
-    <span title={`Prioridade: ${nivel}`} style={{ display: 'inline-flex', color: 'var(--gray)' }}>
-      <Icone size={14} />
     </span>
   );
 }
