@@ -318,6 +318,34 @@ async function copiarParaVitrine(
  */
 const PROJETO_GERAL = 'geral';
 
+/**
+ * O porteiro do cliente que entrou no quadro do projeto dele (`_hub-cliente.ts`).
+ *
+ * Ele alcança um projeto só, o do quadro em que entrou, e dentro dele só as
+ * tarefas: entrega, arquivo, reunião e evidência são do time. A tarefa que o
+ * time escondeu do quadro do cliente também fica de fora, pelo id ou não. A
+ * Geral, que todo membro alcança, não é dele.
+ *
+ * É a segunda tranca: a porta do hub já só deixa passar as ações de tarefa e
+ * confere o projeto antes de chamar aqui. Esta existe para um esquecimento lá
+ * não virar acesso a outro cliente.
+ */
+async function guardaDoCliente(db: Client, projetoId: string, id: unknown, de: string) {
+  if (id === undefined || id === null || id === '') return FORA_DO_QUADRO;
+  if (de === 'projeto') return String(id) === projetoId ? null : FORA_DO_QUADRO;
+  if (de !== 'tarefa') return FORA_DO_QUADRO;
+  const linha = (await db.execute({
+    sql: 'SELECT projeto_id, projetos, COALESCE(oculta_cliente, 0) AS oculta FROM projeto_tarefas WHERE id = ?',
+    args: [id as never],
+  })).rows[0];
+  if (!linha || Number(linha.oculta) === 1) return FORA_DO_QUADRO;
+  return projetosDaTarefa(linha).includes(projetoId) ? null : FORA_DO_QUADRO;
+}
+
+/** A recusa do cliente: a mesma para o que não existe e o que não é dele, para
+ *  o id de outro projeto não confirmar nada. */
+const FORA_DO_QUADRO = { status: 404, body: { error: 'Tarefa não encontrada.' } };
+
 async function guardaDaEquipe(
   db: Client,
   usuario: UsuarioAdmin | null | undefined,
@@ -325,6 +353,9 @@ async function guardaDaEquipe(
   de: 'projeto' | 'entrega' | 'evidencia' | 'entrega_arquivo' | 'arquivo'
     | 'reuniao' | 'tarefa' = 'projeto',
 ) {
+  // O cliente no quadro dele vem antes de tudo: ele não é membro de equipe
+  // nenhuma, e a régua dele é outra (ver `guardaDoCliente`).
+  if (usuario?.cliente) return guardaDoCliente(db, usuario.cliente.projetoId, id, de);
   if (papelEfetivo(usuario?.email, usuario?.papel) !== 'membro') return null;
   if (id === undefined || id === null || id === '') return FORA_DA_EQUIPE;
 
@@ -2880,6 +2911,9 @@ export interface UsuarioAdmin {
   foto_url: string | null;
   /** Sempre o papel *efetivo* - ver `_papeis.ts`, nunca o cru da coluna. */
   papel: Papel;
+  /** Só no cliente que entrou no quadro do projeto dele: não é pessoa do
+   *  portal, e alcança só as tarefas daquele projeto (`guardaDoCliente`). */
+  cliente?: { projetoId: string };
 }
 
 export interface SessaoAdmin {
@@ -4079,6 +4113,16 @@ async function despacharAdminData(
   // (`scripts/check-permissoes.mjs` acusa a que faltar).
   const acaoPedida = method === 'GET' ? String(query.get('action') ?? '') : String(body?.action ?? '');
   const permissoes = await permissoesDoUsuario(db, usuario);
+  // O cliente no quadro dele só roda ação que as permissões dele cobrem. A
+  // livre, que vale para todo mundo logado (a lista de pessoas, o "me"), é de
+  // quem é da casa.
+  if (usuario?.cliente) {
+    const exigida = PERMISSAO_DA_ACAO[acaoPedida];
+    if (!acaoPedida || exigida === LIVRE || exigida === SO_ADMIN || exigida === SO_ADMIN_LEITURA
+      || !podeAcao(permissoes, acaoPedida)) {
+      return { status: 403, body: { error: 'Esta ação não está disponível no quadro.' } };
+    }
+  }
   if (acaoPedida) {
     const exigida = PERMISSAO_DA_ACAO[acaoPedida];
     if (exigida === SO_ADMIN) {
@@ -7823,6 +7867,12 @@ function faltaEmProjeto(p: any): string | null {
       const titulo = String(t.titulo ?? '').trim();
       if (!t.projeto_id) return { status: 400, body: { error: 'projeto_id ausente.' } };
       { const barrado = await guardaDaEquipe(db, usuario, t.projeto_id); if (barrado) return barrado; }
+      // O cliente edita pelo id: a tarefa também tem de ser do quadro dele, e
+      // não basta o corpo dizer o projeto certo.
+      if (usuario.cliente && t.id) {
+        const barrado = await guardaDaEquipe(db, usuario, t.id, 'tarefa');
+        if (barrado) return barrado;
+      }
       if (!titulo) return { status: 400, body: { error: 'A tarefa precisa de um título.' } };
 
       /**
@@ -8323,6 +8373,14 @@ function faltaEmProjeto(p: any): string | null {
 
     if (action === 'excluir_tarefa') {
       { const barrado = await guardaDaEquipe(db, usuario, body.id, 'tarefa'); if (barrado) return barrado; }
+      // O cliente apaga só a tarefa que ele mesmo criou: o card que se abre e
+      // se abandona, ou o pedido que ele desistiu. O trabalho do time não.
+      if (usuario.cliente) {
+        const dono = await db.execute({ sql: 'SELECT criado_por_id FROM projeto_tarefas WHERE id = ?', args: [body.id] });
+        if (String(dono.rows[0]?.criado_por_id ?? '') !== usuario.id) {
+          return { status: 403, body: { error: 'Só dá para excluir a tarefa que você mesmo criou.' } };
+        }
+      }
       await db.execute({ sql: 'DELETE FROM projeto_tarefas WHERE id = ?', args: [body.id] });
       // O que pendia da tarefa vai junto: diário, conversa, marcações e anexos.
       // Sem isto o banco acumula conversa órfã, que ninguém mais alcança.

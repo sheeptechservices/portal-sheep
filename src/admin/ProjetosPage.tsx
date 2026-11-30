@@ -3824,8 +3824,9 @@ interface AcessoDoCliente {
 /**
  * O que o cliente acessa do projeto. O painel de chamados é de todo projeto e
  * abre só com o link. O quadro é opcional ("Chamados e quadro"): ligado, o
- * painel ganha a aba do quadro, só de ler, e essa aba pede o e-mail e um
- * código; só entra quem está na lista de e-mails daqui. Desligado, a lista
+ * painel ganha as abas do quadro, em que o cliente trabalha como alguém do
+ * time, e elas pedem o e-mail e um código; só entra quem está na lista de
+ * e-mails daqui. Desligado, a lista
  * fica guardada e não abre nada.
  *
  * Grava no gesto: a escolha e as linhas mudam na hora, e voltam atrás se o
@@ -3929,7 +3930,7 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
           )}
           <p className="form-hint troca" key={quadro ? 'quadro' : 'chamados'} style={{ marginTop: 10 }}>
             {quadro
-              ? 'O painel ganha a aba do quadro, só para ler. Os chamados seguem abertos a quem tem o link; o quadro pede o e-mail e um código, e só entra quem está na lista abaixo. Card novo, só por chamado.'
+              ? 'O painel ganha o quadro do projeto. Quem entra vê as tarefas inteiras, com a conversa e os anexos, e pode criar, editar, mover e comentar; o que fizer fica no histórico com o e-mail dele. A tarefa marcada para não aparecer no quadro do cliente fica de fora. Os chamados seguem abertos a quem tem o link; o quadro pede o e-mail e um código, e só entra quem está na lista abaixo.'
               : 'O cliente abre e acompanha os chamados pelo link do painel, sem login.'}
           </p>
           {link && (

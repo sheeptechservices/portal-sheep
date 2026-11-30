@@ -899,7 +899,13 @@ export const AVISO_DOS_CHAMADOS = 'Os chamados de cliente que geraram alguma del
 
 export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etiquetaPorPapel,
   usuarioId, etq, pessoas, salvando, somenteLeitura, podeComentar, api,
-  onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onEntregaCriada, onConversaMudou, embutida, semEntrada }: {
+  onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onEntregaCriada, onConversaMudou, embutida, semEntrada,
+  externo }: {
+  /** A ficha aberta pelo cliente, no quadro do projeto dele: a mesma tarefa,
+   *  sem o que é do time - o link e o alfinete do portal de dentro, a escolha
+   *  de projeto, a resposta ao chamado, a chave do quadro do cliente e as
+   *  reuniões e pastas do projeto. */
+  externo?: boolean;
   /** A ficha toma o lugar da moldura de espera (`FichaCarregando`), que já
    *  entrou: entrar de novo seria a mesma caixa pulando duas vezes. */
   semEntrada?: boolean;
@@ -1301,7 +1307,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
             {/* Só depois de existir: tarefa que ainda não foi gravada não tem
                 id, e o link apontaria para lugar nenhum. */}
-            {!!rascunho.id && (
+            {!!rascunho.id && !externo && (
               <button type="button" className="secao-add" style={{ width: 30, height: 30 }}
                 title={copiado ? 'Link copiado' : 'Copiar link da tarefa'}
                 aria-label="Copiar link para compartilhar a tarefa"
@@ -1311,7 +1317,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
             )}
             {/* Fixar prende a tarefa na seção Fixadas do menu, só para quem
                 fixou. Também só depois de existir: sem id não há o que prender. */}
-            {!!rascunho.id && !!api && (
+            {!!rascunho.id && !!api && !externo && (
               <button type="button" className={`secao-add tarefa-fixar${fixada ? ' fixada' : ''}`}
                 style={{ width: 30, height: 30 }} aria-pressed={fixada}
                 title={fixada ? 'Desafixar do menu' : 'Fixar no menu, para ter a tarefa à mão'}
@@ -1351,7 +1357,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
 
           {/* De onde a tarefa veio, quando veio de um chamado do cliente: quem
               pediu e cada reabertura, acima do enunciado. */}
-          {rascunho.id != null && api && <ChamadoDaTarefa tarefaId={rascunho.id} api={api} />}
+          {rascunho.id != null && api && !externo && <ChamadoDaTarefa tarefaId={rascunho.id} api={api} />}
 
           <div className="form-group bloco-descricao">
             {embutida && <p className="detalhe-secao">Descrição</p>}
@@ -1427,7 +1433,8 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 entrega, que era do projeto que saiu, se desfaz junto: entrega
                 de um projeto pendurada em tarefa de outro sujaria o progresso
                 de uma entrega que não é dela. */}
-            <div className="form-group" style={{ minWidth: 0 }}>
+            {/* O cliente está no quadro de um projeto só: não há o que escolher. */}
+            {!externo && <div className="form-group" style={{ minWidth: 0 }}>
               <label className="form-label">
                 {escolhidos.length > 1 ? 'Projetos *' : 'Projeto *'}
               </label>
@@ -1455,7 +1462,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                     entregas: ficam.slice(1),
                   });
                 }} />
-            </div>
+            </div>}
             <div className="form-group" style={{ minWidth: 0 }}>
               {/* Escolha múltipla, como a de projetos: a tarefa pode servir a
                   mais de uma entrega, de qualquer um dos projetos dela, e conta
@@ -1592,7 +1599,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 Enquanto esta tarefa estiver aberta, a entrega ligada a ela aparece como bloqueada.
               </p>
             )}
-            {rascunho.id != null && api && (
+            {rascunho.id != null && api && !externo && (
               <NoQuadroDoCliente tarefaId={rascunho.id} api={api} somenteLeitura={!!somenteLeitura} />
             )}
           </div>
@@ -1601,7 +1608,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
           {/* As reuniões vêm da entrega, e não da tarefa: é na entrega que a
               conversa acontece, e a tarefa é um pedaço dela. Aqui só se lê -
               vincular é do lado da entrega ou da própria reunião. */}
-          {reunioesDaEntrega.length > 0 && (
+          {reunioesDaEntrega.length > 0 && !externo && (
             <section className="bloco-reunioes">
               <div className="admin-section-head">
                 <p className="admin-section-title">
@@ -1625,7 +1632,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
 
           {/* As pastas vêm do projeto, como as reuniões vêm da entrega: aqui só
               se abrem, e cadastrar é na ficha do projeto. */}
-          {pastasDoDrive.length > 0 && (
+          {pastasDoDrive.length > 0 && !externo && (
             <section className="bloco-drive">
               <div className="admin-section-head">
                 <p className="admin-section-title">
@@ -1796,7 +1803,7 @@ function NoQuadroDoCliente({ tarefaId, api, somenteLeitura }: {
         <p className="form-hint">{estado.oculta ? 'Escondida do quadro do cliente.' : 'Aparece no quadro do cliente.'}</p>
       ) : (
         <Chave ligada={!estado.oculta} onChange={v => void mudar(v)} rotulo="Aparece no quadro do cliente"
-          dica="O cliente vê só o título, a etapa, os responsáveis e o prazo" />
+          dica="Quem entra no quadro vê a tarefa inteira, com a conversa e os anexos, e pode editá-la e comentar" />
       )}
     </div>
   );

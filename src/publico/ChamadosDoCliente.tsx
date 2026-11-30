@@ -3,25 +3,26 @@
 //
 //  O cliente abre chamados num projeto e acompanha o andamento deles. O link é
 //  a credencial dos chamados, em todo projeto. No projeto com o quadro do
-//  cliente ligado, a página ganha a aba do quadro (`HubDoCliente`), e só essa
-//  aba pede o e-mail e o código. Cada chamado cai no quadro do time como uma
+//  cliente ligado, a página ganha a aba do board (`QuadroDoCliente`), e só
+//  ela pede o e-mail e o código. Cada chamado cai no quadro do time como uma
 //  tarefa na Triagem, e daqui ele vê só o que escreveu - título, descrição,
 //  anexos, quem pediu e a urgência - e o status, que vem sozinho da etapa da
 //  tarefa. Comentário, etiqueta e conversa do time não descem.
 //
 //  Mora fora de `src/admin`, e nada daqui importa de lá: quem abre este link não
-//  baixa o código do portal.
+//  baixa o código do portal. O quadro, que abre a ficha de tarefa de dentro,
+//  carrega sob demanda, e só para quem tem o quadro ligado.
 //
 //  A tela: os números do alto (que também filtram), a busca e os filtros, e a
 //  fila em tabela, no desenho dos chamados de dentro. Abrir um chamado é o
 //  gesto de um clique: o formulário fecha na hora e a linha nasce na fila com
 //  o que a pessoa escreveu; o número chega quando o servidor responde.
 // ─────────────────────────────────────────────────────────────────────────────
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   IconAgrupar, IconAjustes, IconAlert, IconChevronRight, IconDoc, IconEdit, IconExternal, IconImage, IconImagemSem,
-  IconLink, IconPlus, IconSearch, IconSpinner, IconTrash, IconUndo, IconUpload, IconX,
+  IconLink, IconNovaTarefa, IconPlus, IconSearch, IconSpinner, IconTrash, IconUndo, IconUpload, IconX,
 } from '../components/icons';
 import FilterDropdown from '../components/FilterDropdown';
 import { FiltrosDoPainel } from '../components/FiltrosDoPainel';
@@ -45,9 +46,11 @@ import { marcaDoCliente } from '../lib/marcas';
 import { useMarcas } from '../lib/useMarcas';
 import { useDicaRica } from '../components/DicaRica';
 import { prazoDoChamado } from '../../api/_dias-uteis';
-import {
-  buscarComSessao, EntradaDoCliente, FileiraDeRostos, QuadroDoCliente, type ResumoDoQuadro,
-} from './HubDoCliente';
+import { buscarComSessao, EntradaDoCliente, FileiraDeRostos, type ResumoDoQuadro } from './HubDoCliente';
+
+/** O quadro, sob demanda: ele traz a ficha de tarefa de dentro, e quem só tem
+ *  chamados não precisa baixá-la. */
+const QuadroDoCliente = lazy(() => import('./QuadroDoCliente'));
 
 type Grupo = 'triagem' | 'andamento' | 'concluido' | 'cancelado';
 
@@ -133,7 +136,7 @@ function naTela(c: Chamado): ChamadoNaTela {
 }
 
 /** As faces da página: o quadro e a lista (com o quadro ligado), e os chamados. */
-type Aba = 'quadro' | 'lista' | 'chamados';
+type Aba = 'quadro' | 'chamados';
 
 interface Dados {
   projeto: { nome: string; cliente: string | null };
@@ -315,7 +318,8 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   const [abaEscolhida, setAbaEscolhida] = useState<Aba | null>(() => {
     try {
       const v = localStorage.getItem(`chm-aba:${token}`);
-      return v === 'quadro' || v === 'lista' || v === 'chamados' ? v : null;
+      if (v === 'lista') return 'quadro';
+      return v === 'quadro' || v === 'chamados' ? v : null;
     } catch { return null; }
   });
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
@@ -325,9 +329,9 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     setAbaEscolhida(v);
     try { localStorage.setItem(`chm-aba:${token}`, v); } catch { /* vale só nesta visita */ }
   }, [token]);
-  /** O chamado que o quadro mandou abrir: a linha desce até ele depois que a
-   *  aba de chamados aparece. */
-  const [irPara, setIrPara] = useState<number | null>(null);
+  /** Sobe a cada "Criar tarefa": o botão mora aqui no cabeçalho, e quem cria é
+   *  o quadro. */
+  const [pedidoDeTarefa, setPedidoDeTarefa] = useState(0);
 
   useEffect(() => {
     try { localStorage.removeItem(CHAVE_ANTIGA); } catch { /* sem armazenamento */ }
@@ -366,25 +370,9 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
 
   useEffect(() => {
     const nome = dados?.projeto.nome;
-    if (nome) document.title = `${aba === 'quadro' ? 'Quadro' : aba === 'lista' ? 'Lista' : 'Chamados'} | ${nome}`;
+    if (nome) document.title = `${aba === 'quadro' ? 'Board' : 'Chamados'} | ${nome}`;
   }, [dados?.projeto.nome, aba]);
 
-  /** O card de chamado do quadro: troca para a aba de chamados com a linha
-   *  aberta, e sem filtro que a esconda. */
-  const abrirDoQuadro = useCallback((numero: number) => {
-    setRecorte(null); setFiltroStatus([]); setFiltroUrgencia([]); setFiltroQuem([]); setBusca('');
-    setAba('chamados');
-    setAberta(numero);
-    setIrPara(numero);
-  }, [setAba]);
-  useEffect(() => {
-    if (irPara == null || aba !== 'chamados') return;
-    const t = window.setTimeout(() => {
-      document.getElementById(`chamado-${irPara}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      setIrPara(null);
-    }, 120);
-    return () => window.clearTimeout(t);
-  }, [irPara, aba]);
   /** A sessão caiu, ou o quadro foi desligado, com o quadro aberto: recarrega,
    *  e o servidor diz se a aba pede a entrada ou se ela nem existe mais. */
   const semAcesso = useCallback(() => { void carregar(); }, [carregar]);
@@ -803,10 +791,20 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
                 rotulo="Visão do projeto"
                 ativa={aba}
                 onTrocar={setAba}
-                abas={[{ id: 'quadro', rotulo: 'Quadro' }, { id: 'lista', rotulo: 'Lista' }, { id: 'chamados', rotulo: 'Chamados' }]}
+                abas={[{ id: 'quadro', rotulo: 'Board' }, { id: 'chamados', rotulo: 'Chamados' }]}
               />
             )}
-            <button type="button" className="botao-contorno" style={{ marginLeft: 'auto' }} disabled={!dados}
+            {/* No board, o gesto do board: criar tarefa, como na tela de Tarefas
+                de dentro. Nos chamados, abrir chamado. */}
+            {dados?.quadro && dados.hub && aba !== 'chamados' ? (
+              <button type="button" className="botao-contorno troca" key="criar-tarefa" style={{ marginLeft: 'auto' }}
+                onClick={() => setPedidoDeTarefa(n => n + 1)}>
+                <IconNovaTarefa size={15} />
+                Criar tarefa
+              </button>
+            ) : (
+            <button type="button" className="botao-contorno troca" key="novo-chamado" style={{ marginLeft: 'auto' }}
+              disabled={!dados}
               onClick={() => {
                 setErroEnvio(null);
                 // Com a entrada feita, o nome de quem entrou já vem no campo: é ele quem pede.
@@ -817,6 +815,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
               <IconPlus size={15} />
               Novo chamado
             </button>
+            )}
           </div>
 
         {dados?.quadro && aba !== 'chamados' ? (
@@ -824,8 +823,10 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
             {/* O quadro só com a entrada de um e-mail da ficha; sem ela, a aba
                 pede o e-mail ali mesmo, e os chamados seguem na outra aba. */}
             {dados.hub ? (
-              <QuadroDoCliente token={token} visao={aba === 'lista' ? 'lista' : 'quadro'}
-                onAbrirChamado={abrirDoQuadro} onSemAcesso={semAcesso} onResumo={setResumoDoQuadro} />
+              <Suspense fallback={<div className="dux-spinner-row"><span className="dux-spinner sm" /></div>}>
+                <QuadroDoCliente token={token}
+                  pedidoDeTarefa={pedidoDeTarefa} onSemAcesso={semAcesso} onResumo={setResumoDoQuadro} />
+              </Suspense>
             ) : (
               <div className="hub-entrada-na-aba">
                 <EntradaDoCliente projeto={dados.projeto} onEntrou={() => { void carregar(); }} />

@@ -653,12 +653,20 @@ export async function matrizDoPapel(db: Client, papel: string): Promise<MatrizPa
   return valor;
 }
 
+/** O que o cliente faz no quadro do projeto dele (`api/_hub-cliente.ts`). O
+ *  excluir vale só para a tarefa que ele criou: a regra mora na ação. */
+export const PERMISSOES_DO_CLIENTE = ['tarefas:ver', 'tarefas:editar', 'tarefas:comentar', 'tarefas:excluir'];
+
 /**
  * O que este usuário pode. `TUDO` para master, admin e para o papel que nunca
  * foi configurado.
  */
 export async function permissoesDoUsuario(db: Client, usuario: UsuarioAdmin | null | undefined): Promise<Permissoes> {
   if (!usuario) return new Set();
+  // O cliente no quadro dele: ver, mexer e conversar nas tarefas, e nada mais.
+  // Fixo no código, e não na matriz do membro: o que a casa dá ao time não
+  // pode, por tabela, virar acesso de quem é de fora.
+  if (usuario.cliente) return new Set(PERMISSOES_DO_CLIENTE);
   // Pelo papel efetivo, e não pelo que veio no objeto: `rowToUsuario` já
   // normaliza, mas assim um `UsuarioAdmin` montado em qualquer outro ponto não
   // vira "pode tudo" só por trazer o papel escrito de outro jeito.

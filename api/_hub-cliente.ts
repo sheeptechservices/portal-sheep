@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
-//  O quadro do cliente: o acesso por e-mail, a sessão dele e o quadro só de ler.
+//  O quadro do cliente: o acesso por e-mail, a sessão dele e o quadro em que
+//  ele trabalha junto com o time.
 //
 //  O painel de chamados de todo projeto é aberto: o link é a credencial, como
 //  sempre foi. O quadro é opcional, ligado projeto a projeto na ficha
@@ -24,14 +25,14 @@
 //     guardado na sessão: tirou o e-mail da ficha, ou desligou o quadro, a
 //     porta fecha no pedido seguinte, sem esperar a sessão vencer. E e-mail de
 //     projeto com o quadro desligado não recebe código: não há o que abrir.
-//  3. O corte do quadro é feito aqui, e não na tela. Do card interno saem só o
-//     título, a etapa, os responsáveis, o prazo, a prioridade e o dia em que
-//     nasceu; descrição, comentário, etiqueta, complexidade, anexo e histórico
-//     não saem do banco. O que o cliente não pode ver não chega ao navegador
-//     dele.
-//  4. Nenhum id interno sai daqui. O projeto é chamado pelo token do painel de
-//     chamados, o card do chamado pelo número dele no projeto, e o card interno
-//     não tem identificador nenhum - ele não abre.
+//  3. Quem entrou vê o projeto inteiro, como alguém do time: a tarefa com a
+//     descrição, a conversa, os anexos e o histórico. O que fica de fora é o
+//     que não é do projeto dele, a tarefa que o time escondeu do quadro e o
+//     e-mail de quem é da casa. As trancas de mexer estão na seção do quadro,
+//     lá embaixo.
+//  4. O projeto é chamado pelo token do painel de chamados. Os ids de tarefa,
+//     de comentário e de pessoa saem, porque a ficha trabalha com eles, e cada
+//     um é conferido contra o projeto no pedido que o usa.
 //  5. Pedir código não diz se o e-mail tem acesso: a resposta é a mesma para
 //     quem tem e para quem não tem. Senão a tela viraria um jeito de descobrir
 //     quem trabalha com a casa.
@@ -42,6 +43,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient, type Client } from '@libsql/client';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { codigoEmail, notaEmail, notifyEmail, textoEmail } from './_email.js';
+import type { UsuarioAdmin } from './_admin-handler.js';
 
 // ── Tabelas ─────────────────────────────────────────────────────────────────
 //  Nascem aqui e também no esquema do portal: a ficha do projeto lê e grava os
@@ -278,7 +280,8 @@ export async function atenderHub(req: VercelRequest, res: VercelResponse) {
       if (!sessao) return res.status(401).json({ error: 'Entre com o seu e-mail.', login: true });
       return res.status(200).json({ email: sessao.email, projetos: await projetosDo(db, sessao.email) });
     }
-    if (req.method === 'GET' && acao === 'quadro') return await quadro(req, res, db);
+    if (req.method === 'GET' && acao === 'tarefas') return await tarefasDoQuadro(req, res, db);
+    if ((req.method === 'GET' || req.method === 'POST') && acao === 'api') return await portaDoQuadro(req, res, db);
     return res.status(404).json({ error: 'Não encontrado.' });
   } catch {
     return res.status(500).json({ error: 'Não foi possível atender agora. Tente de novo.' });
@@ -397,27 +400,57 @@ async function sair(req: VercelRequest, res: VercelResponse, db: Client) {
 }
 
 // ── O quadro ────────────────────────────────────────────────────────────────
-/** As prioridades da casa. Valor fora da lista não sai: vira "sem prioridade". */
-const PRIORIDADES_DO_QUADRO = ['Urgente', 'Alta', 'Média', 'Baixa'];
-interface EtapaDoQuadro {
-  nome: string; cor: string; ordem: number; entrada: boolean; conclusao: boolean; fora: boolean;
-  /** Etapa pontual, que o quadro do time mantém recolhida: o do cliente também. */
-  recolhida: boolean;
+//  O cliente com o quadro ligado trabalha nele como alguém do time: abre a
+//  tarefa inteira, cria, edita, move de etapa, marca o passo a passo e conversa.
+//  Quem faz o trabalho é o mesmo despacho do portal (`handleAdminData`), com um
+//  usuário montado aqui para o cliente (`atorDoCliente`) - assim as regras de
+//  gravar, o diário e os avisos ao time são os mesmos, e o que ele faz fica no
+//  histórico da tarefa com o e-mail dele.
+//
+//  As trancas, que não afrouxam:
+//
+//  1. Só passam as ações de tarefa listadas abaixo (`LEITURAS` e `ESCRITAS`).
+//     Ação fora da lista é recusada, por mais que o despacho a conheça.
+//  2. O usuário do cliente alcança um projeto só, o do token, e dentro dele só
+//     as tarefas que o time não escondeu (`guardaDoCliente`, no despacho). É a
+//     segunda tranca, para um esquecimento aqui não abrir outro cliente.
+//  3. O que o corpo traz é conferido antes de seguir: o projeto é sempre o do
+//     quadro, quem cuida sai da equipe do projeto, a etiqueta e a etapa saem do
+//     que está ativo. A tarefa que também é de outro projeto só o time edita.
+//  4. Excluir, só a tarefa que ele mesmo criou.
+//  5. O acesso é conferido a cada pedido: tirou o e-mail da ficha ou desligou o
+//     quadro, a porta fecha no pedido seguinte.
+
+/** O cliente no portal de dentro. O id leva o e-mail, para o comentário e o
+ *  passo dele se reconhecerem como dele; o e-mail da pessoa fica vazio de
+ *  propósito, porque é por ele que o portal decide quem é admin, e um e-mail da
+ *  casa cadastrado como cliente não pode virar admin por esta porta. */
+export function atorDoCliente(email: string, projetoId: string): UsuarioAdmin {
+  return { id: `cliente:${email}`, email: '', nome: email, foto_url: null, papel: 'membro', cliente: { projetoId } };
 }
 
-/** As responsabilidades guardadas em JSON. Formato torto vira lista vazia. */
-function idsDe(v: unknown): string[] {
-  try {
-    const l = JSON.parse(String(v ?? '[]'));
-    return Array.isArray(l) ? l.map(String) : [];
-  } catch { return []; }
-}
+/** O que o cliente lê, e o que escreve. O resto do despacho não é dele. */
+const LEITURAS = new Set(['tarefa_atividade', 'tarefa_subtarefas', 'tarefa_comentario_anexo_base64']);
+const ESCRITAS = new Set([
+  'salvar_tarefa', 'excluir_tarefa',
+  'add_tarefa_subtarefa', 'atualizar_tarefa_subtarefa', 'excluir_tarefa_subtarefa', 'reordenar_tarefa_subtarefas',
+  'add_tarefa_comentario', 'editar_tarefa_comentario', 'excluir_tarefa_comentario', 'joinha_tarefa_comentario',
+  'subir_anexo_comentario',
+]);
+/** Gravações por e-mail numa janela de dez minutos: folga para quem trabalha
+ *  de verdade (cada pausa na digitação é uma), teto para um laço. */
+const TETO_ESCRITAS_POR_EMAIL = 400;
+const escritasDoCliente = new Map<string, number[]>();
 
-async function quadro(req: VercelRequest, res: VercelResponse, db: Client) {
+interface ClienteNoQuadro { projetoId: string; projetoNome: string; email: string; ator: UsuarioAdmin }
+
+/** Quem pediu, se ele pode estar no quadro deste token. Responde a recusa por
+ *  conta própria e devolve nulo, para quem chamou só sair. */
+async function clienteNoQuadro(req: VercelRequest, res: VercelResponse, db: Client): Promise<ClienteNoQuadro | null> {
   const token = String(req.query.token ?? '').trim();
-  if (!/^[0-9a-f]{32}$/.test(token)) return res.status(404).json({ error: 'Quadro não encontrado.' });
+  if (!/^[0-9a-f]{32}$/.test(token)) { res.status(404).json({ error: 'Quadro não encontrado.', semQuadro: true }); return null; }
   const sessao = await sessaoDoPedido(db, req);
-  if (!sessao) return res.status(401).json({ error: 'Entre com o seu e-mail.', login: true });
+  if (!sessao) { res.status(401).json({ error: 'Entre com o seu e-mail.', login: true }); return null; }
   const p = (await db.execute({
     sql: 'SELECT id, nome FROM projetos WHERE chamados_token = ? AND ativo = 1 AND COALESCE(quadro_cliente, 0) = 1',
     args: [token],
@@ -425,83 +458,256 @@ async function quadro(req: VercelRequest, res: VercelResponse, db: Client) {
   // Projeto que não existe, com o quadro desligado ou de que a pessoa não tem
   // acesso respondem igual: o token de outro cliente não confirma nada.
   const acesso = p ? await acessoAo(db, sessao.email, String(p.id)) : null;
-  if (!p || !acesso) return res.status(404).json({ error: 'Quadro não encontrado.' });
+  if (!p || !acesso) { res.status(404).json({ error: 'Quadro não encontrado.', semQuadro: true }); return null; }
   await marcarAcesso(db, acesso);
-  const projetoId = String(p.id);
+  return {
+    projetoId: String(p.id), projetoNome: String(p.nome), email: sessao.email,
+    ator: atorDoCliente(sessao.email, String(p.id)),
+  };
+}
 
-  const [etapasLidas, tarefas] = await Promise.all([
-    db.execute(`SELECT nome, cor, ordem, is_entrada, is_conclusao, is_excluded, always_collapsed
-                FROM tarefa_status_configs WHERE ativo = 1 ORDER BY ordem, id`),
+/** A tarefa é deste projeto? Na lista dele, como o quadro de dentro lê. */
+const DO_PROJETO = `(t.projeto_id = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(t.projetos, '[]')) jp WHERE jp.value = ?))`;
+
+/** Quem pode cuidar de tarefa do projeto: a equipe dele e quem já cuida de
+ *  alguma tarefa dele. É a lista que o cliente vê e a régua do que ele grava. */
+async function pessoasDoQuadro(db: Client, projetoId: string) {
+  const r = await db.execute({
+    sql: `SELECT u.id, u.nome, u.foto_url FROM usuarios u
+          WHERE u.ativo = 1 AND (
+            u.id IN (SELECT usuario_id FROM projeto_equipe WHERE projeto_id = ?)
+            OR u.id IN (SELECT je.value FROM projeto_tarefas t, json_each(COALESCE(t.responsaveis, '[]')) je
+                        WHERE ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0))
+          ORDER BY u.nome`,
+    args: [projetoId, projetoId, projetoId],
+  });
+  // O e-mail de quem é do time não sai: o cliente fala com ele pela tarefa.
+  return r.rows.map(u => ({ id: String(u.id), nome: String(u.nome), email: '', foto_url: u.foto_url != null ? String(u.foto_url) : null }));
+}
+
+interface EtapaLida {
+  id: number; nome: string; cor: string; descricao: string | null; ordem: number;
+  is_entrada: number; is_conclusao: number; is_excluded: number; always_collapsed: number;
+}
+
+/** As etapas que o quadro do cliente mostra. A de encerrar sem fazer (a
+ *  Cancelada: fora da conta e depois da conclusão) fica de fora. */
+async function etapasDoQuadro(db: Client): Promise<EtapaLida[]> {
+  const r = await db.execute(`SELECT id, nome, cor, descricao, ordem, is_entrada, is_conclusao, is_excluded, always_collapsed
+                              FROM tarefa_status_configs WHERE ativo = 1 ORDER BY ordem, id`);
+  const etapas = r.rows.map(e => ({
+    id: Number(e.id), nome: String(e.nome), cor: String(e.cor ?? '#6E6F69'),
+    descricao: e.descricao != null ? String(e.descricao) : null, ordem: Number(e.ordem ?? 0),
+    is_entrada: Number(e.is_entrada ?? 0), is_conclusao: Number(e.is_conclusao ?? 0),
+    is_excluded: Number(e.is_excluded ?? 0), always_collapsed: Number(e.always_collapsed ?? 0),
+  }));
+  const conclusao = etapas.find(e => e.is_conclusao === 1);
+  return etapas.filter(e => !(conclusao && e.is_excluded === 1 && e.ordem > conclusao.ordem));
+}
+
+/** As etiquetas ativas, no formato que a ficha lê. A regra por papel é da
+ *  equipe, e não vale para quem é de fora. */
+async function etiquetasDoQuadro(db: Client) {
+  const r = await db.execute(`SELECT id, nome, cor, descricao, ordem, bloqueia, exige_comentario
+                              FROM tarefa_etiquetas WHERE ativo = 1 ORDER BY ordem, id`);
+  return r.rows.map(e => ({
+    id: Number(e.id), nome: String(e.nome), cor: String(e.cor ?? '#6E6F69'),
+    descricao: e.descricao != null ? String(e.descricao) : null, ordem: Number(e.ordem ?? 0),
+    bloqueia: Number(e.bloqueia ?? 0), exige_comentario: Number(e.exige_comentario ?? 0), papeis: [] as string[],
+  }));
+}
+
+/** Uma lista guardada em JSON. Formato torto vira lista vazia. */
+function listaJson(v: unknown): string[] {
+  try {
+    const l = JSON.parse(String(v ?? '[]'));
+    return Array.isArray(l) ? l.map(String) : [];
+  } catch { return []; }
+}
+
+/** O quadro inteiro do projeto, no formato da tela de Tarefas de dentro. */
+async function tarefasDoQuadro(req: VercelRequest, res: VercelResponse, db: Client) {
+  const c = await clienteNoQuadro(req, res, db);
+  if (!c) return;
+  const [etapas, etiquetas, pessoas, entregas, tarefas] = await Promise.all([
+    etapasDoQuadro(db),
+    etiquetasDoQuadro(db),
+    pessoasDoQuadro(db, c.projetoId),
     db.execute({
-      // Só o que o quadro mostra. Descrição, etiquetas e o resto ficam aqui.
-      // O card de chamado leva o título do chamado, com a última correção do
-      // cliente, e não o da tarefa: é o mesmo nome que ele lê na outra aba. O
-      // e-mail de quem abriu o chamado não sai: vira só o "é meu" de quem entrou.
-      sql: `SELECT t.titulo, t.status, t.prazo, t.prioridade, t.criado_em, t.responsaveis, t.responsavel_id,
-                   t.concluida_em, ch.numero AS chamado, LOWER(COALESCE(ch.email, '')) AS chamado_email,
-                   COALESCE((SELECT aj.titulo FROM chamado_cliente_ajustes aj
-                              WHERE aj.chamado_id = ch.id AND aj.titulo IS NOT NULL AND aj.titulo <> ''
-                              ORDER BY aj.seq DESC LIMIT 1), ch.titulo) AS chamado_titulo
+      sql: 'SELECT id, titulo FROM projeto_entregas WHERE projeto_id = ? ORDER BY ordem, id',
+      args: [c.projetoId],
+    }),
+    db.execute({
+      sql: `SELECT t.id, t.projeto_id, t.projetos, t.entrega_id, t.entregas, t.titulo, t.descricao, t.status,
+                   t.prioridade, t.complexidade, t.responsaveis, t.responsavel_id, t.prazo, t.etiquetas, t.ordem,
+                   t.concluida_em, t.criado_em, t.criado_por_id,
+                   ch.numero AS chamado, LOWER(COALESCE(ch.email, '')) AS chamado_email,
+                   (SELECT COUNT(*) FROM tarefa_comentarios cm WHERE cm.tarefa_id = t.id) AS comentarios,
+                   (SELECT COUNT(*) FROM tarefa_comentario_anexos a
+                      JOIN tarefa_comentarios cm ON cm.id = a.comentario_id WHERE cm.tarefa_id = t.id) AS anexos
             FROM projeto_tarefas t
             LEFT JOIN chamados_cliente ch ON ch.id = (SELECT c2.id FROM chamados_cliente c2
                                                      WHERE c2.tarefa_id = t.id AND c2.projeto_id = ? LIMIT 1)
-            WHERE (t.projeto_id = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(t.projetos, '[]')) jp
-                                              WHERE jp.value = ?))
-              AND COALESCE(t.oculta_cliente, 0) = 0
+            WHERE ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0
             ORDER BY t.ordem, t.id
             LIMIT ?`,
-      args: [projetoId, projetoId, projetoId, MAX_CARDS],
+      args: [c.projetoId, c.projetoId, c.projetoId, MAX_CARDS],
     }),
   ]);
-  const etapas: EtapaDoQuadro[] = etapasLidas.rows.map(e => ({
-    nome: String(e.nome), cor: String(e.cor ?? '#6E6F69'), ordem: Number(e.ordem ?? 0),
-    entrada: Number(e.is_entrada) === 1, conclusao: Number(e.is_conclusao) === 1, fora: Number(e.is_excluded) === 1,
-    recolhida: Number(e.always_collapsed) === 1,
-  }));
-  // A etapa de encerrar sem fazer (a Cancelada) fica fora do quadro do
-  // cliente: é a que sai da conta e vem depois da conclusão.
-  const conclusao = etapas.find(e => e.conclusao);
-  const cancelada = (e: EtapaDoQuadro) => !!conclusao && e.fora && e.ordem > conclusao.ordem;
-  const visiveis = etapas.filter(e => !cancelada(e));
-  const porNome = new Map(visiveis.map(e => [e.nome, e]));
+
+  const porNome = new Map(etapas.map(e => [e.nome, e]));
   const limiteConcluido = Date.now() - CONCLUIDO_VISIVEL_DIAS * 86_400_000;
+  const quem = new Map(pessoas.map(p => [p.id, p]));
+  const entregasDoProjeto = new Set(entregas.rows.map(e => Number(e.id)));
+  const ator = c.ator.id;
 
   const linhas = tarefas.rows.filter(t => {
     const etapa = porNome.get(String(t.status));
     if (!etapa) return false;
-    if (etapa.conclusao && t.concluida_em && Date.parse(String(t.concluida_em)) < limiteConcluido) return false;
+    if (etapa.is_conclusao === 1 && t.concluida_em && Date.parse(String(t.concluida_em)) < limiteConcluido) return false;
     return true;
   });
 
-  // Uma consulta só para os responsáveis de todos os cards. O id fica aqui.
-  const donos = (t: Record<string, unknown>) => {
-    const lista = idsDe(t.responsaveis);
-    return lista.length ? lista : (t.responsavel_id != null ? [String(t.responsavel_id)] : []);
-  };
-  const ids = [...new Set(linhas.flatMap(donos))];
-  const pessoas = new Map<string, { nome: string; foto_url: string | null }>();
-  if (ids.length) {
-    const r = await db.execute({
-      sql: `SELECT id, nome, foto_url FROM usuarios WHERE ativo = 1 AND id IN (${ids.map(() => '?').join(',')})`,
-      args: ids,
-    });
-    for (const u of r.rows) pessoas.set(String(u.id), { nome: String(u.nome), foto_url: u.foto_url != null ? String(u.foto_url) : null });
+  return res.status(200).json({
+    voce: { id: ator, email: c.email },
+    projeto: {
+      id: c.projetoId, nome: c.projetoNome,
+      entregas: entregas.rows.map(e => ({ id: Number(e.id), titulo: String(e.titulo) })),
+    },
+    etapas, etiquetas, pessoas,
+    tarefas: linhas.map(t => {
+      const donos = listaJson(t.responsaveis);
+      const lista = donos.length ? donos : (t.responsavel_id != null ? [String(t.responsavel_id)] : []);
+      const dono = quem.get(lista[0] ?? '');
+      const projetos = [String(t.projeto_id), ...listaJson(t.projetos)].filter((v, i, l) => v && l.indexOf(v) === i);
+      // Só as entregas deste projeto: o id de um marco de outro cliente não sai.
+      const suasEntregas = [t.entrega_id, ...listaJson(t.entregas)].map(Number)
+        .filter((v, i, l) => v > 0 && l.indexOf(v) === i && entregasDoProjeto.has(v));
+      return {
+        id: Number(t.id),
+        projeto_id: c.projetoId,
+        projetos: [c.projetoId],
+        entrega_id: suasEntregas[0] ?? null,
+        entregas: suasEntregas,
+        titulo: String(t.titulo ?? ''),
+        descricao: t.descricao != null ? String(t.descricao) : null,
+        status: String(t.status),
+        prioridade: String(t.prioridade ?? 'Média'),
+        complexidade: t.complexidade != null ? String(t.complexidade) : null,
+        responsaveis: lista,
+        responsavel_id: lista[0] ?? null,
+        responsavel_nome: dono?.nome ?? null,
+        responsavel_email: null,
+        responsavel_foto: dono?.foto_url ?? null,
+        prazo: /^\d{4}-\d{2}-\d{2}/.test(String(t.prazo ?? '')) ? String(t.prazo).slice(0, 10) : null,
+        etiquetas: listaJson(t.etiquetas),
+        ordem: Number(t.ordem ?? 0),
+        concluida_em: t.concluida_em != null ? String(t.concluida_em) : null,
+        criado_em: String(t.criado_em ?? ''),
+        comentarios: Number(t.comentarios ?? 0),
+        anexos: Number(t.anexos ?? 0),
+        chamado: t.chamado != null ? Number(t.chamado) : null,
+        // O "Meus" da barra: o chamado que quem entrou abriu, ou a tarefa que
+        // ele criou aqui.
+        meu: (t.chamado != null && String(t.chamado_email) === c.email) || String(t.criado_por_id ?? '') === ator,
+        // A tarefa que ele criou ele também pode excluir.
+        minha: String(t.criado_por_id ?? '') === ator,
+        // Também é de outro projeto: o cliente lê e conversa, e só o time edita.
+        compartilhada: projetos.length > 1 || String(t.projeto_id) !== c.projetoId,
+      };
+    }),
+  });
+}
+
+/** A porta: confere a ação e o corpo, e entrega ao despacho do portal. */
+async function portaDoQuadro(req: VercelRequest, res: VercelResponse, db: Client) {
+  const c = await clienteNoQuadro(req, res, db);
+  if (!c) return;
+  // Importado aqui, e não no alto: o despacho importa este arquivo, e o ciclo
+  // no carregamento deixaria um dos dois pela metade.
+  const { handleAdminData } = await import('./_admin-handler.js');
+
+  if (req.method === 'GET') {
+    const acao = String(req.query.action ?? '');
+    if (!LEITURAS.has(acao)) return res.status(403).json({ error: 'Esta ação não está disponível no quadro.' });
+    const q = new URLSearchParams({ action: acao, id: String(req.query.id ?? '') });
+    const r = await handleAdminData('GET', q, null, db, c.ator);
+    return res.status(r.status).json(r.body);
   }
 
-  return res.status(200).json({
-    projeto: { nome: String(p.nome) },
-    etapas: visiveis.map(e => ({ nome: e.nome, cor: e.cor, concluida: e.conclusao, recolhida: e.recolhida })),
-    cards: linhas.map(t => ({
-      titulo: String((t.chamado != null ? t.chamado_titulo : t.titulo) ?? t.titulo ?? ''),
-      etapa: String(t.status),
-      prazo: /^\d{4}-\d{2}-\d{2}/.test(String(t.prazo ?? '')) ? String(t.prazo).slice(0, 10) : null,
-      prioridade: PRIORIDADES_DO_QUADRO.includes(String(t.prioridade)) ? String(t.prioridade) : null,
-      // Só o dia: é para ordenar o que é mais recente, e a hora não ajuda nisso.
-      criado: /^\d{4}-\d{2}-\d{2}/.test(String(t.criado_em ?? '')) ? String(t.criado_em).slice(0, 10) : null,
-      responsaveis: donos(t).map(id => pessoas.get(id)).filter((x): x is { nome: string; foto_url: string | null } => !!x),
-      chamado: t.chamado != null ? Number(t.chamado) : null,
-      // O chamado que quem entrou abriu: o "Meus chamados" da barra.
-      meu: t.chamado != null && String(t.chamado_email) === sessao.email,
-    })),
-  });
+  const corpo = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+  const acao = String(corpo.action ?? '');
+  // A visita à tarefa é do time: a lista de "quem viu" é de gente da casa.
+  if (acao === 'registrar_visualizacao_tarefa') return res.status(200).json({ ok: true });
+  if (!ESCRITAS.has(acao)) return res.status(403).json({ error: 'Esta ação não está disponível no quadro.' });
+  if (passou(escritasDoCliente, c.email, JANELA_MS, TETO_ESCRITAS_POR_EMAIL)) {
+    return res.status(429).json({ error: 'Muitas alterações seguidas. Espere uns minutos e tente de novo.' });
+  }
+  const conferido = await conferirCorpo(db, c, acao, corpo);
+  if ('erro' in conferido) return res.status(conferido.status).json({ error: conferido.erro });
+  const r = await handleAdminData('POST', new URLSearchParams(), conferido.corpo, db, c.ator);
+  return res.status(r.status).json(r.body);
+}
+
+type Conferido = { corpo: Record<string, unknown> } | { erro: string; status: number };
+
+/** O corpo como o despacho vai recebê-lo: com o que o cliente não decide
+ *  trocado pelo que vale, e recusado quando pede o que não pode. */
+async function conferirCorpo(db: Client, c: ClienteNoQuadro, acao: string, corpo: Record<string, unknown>): Promise<Conferido> {
+  if (acao === 'add_tarefa_comentario' || acao === 'editar_tarefa_comentario') {
+    // Marcar, só quem é do projeto: o despacho aceita qualquer pessoa ativa.
+    if (!Array.isArray(corpo.mencoes) || corpo.mencoes.length === 0) return { corpo };
+    const daqui = new Set((await pessoasDoQuadro(db, c.projetoId)).map(p => p.id));
+    return { corpo: { ...corpo, mencoes: corpo.mencoes.map(String).filter(id => daqui.has(id)) } };
+  }
+  if (acao !== 'salvar_tarefa') return { corpo };
+
+  const id = corpo.id != null && corpo.id !== '' ? Number(corpo.id) : null;
+  if (id != null && !(Number.isFinite(id) && id > 0)) return { erro: 'Tarefa não encontrada.', status: 404 };
+  let antes: Record<string, unknown> | null = null;
+  if (id != null) {
+    antes = (await db.execute({
+      sql: `SELECT t.projeto_id, t.projetos, t.responsaveis, t.responsavel_id, t.etiquetas
+            FROM projeto_tarefas t WHERE t.id = ? AND ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0`,
+      args: [id, c.projetoId, c.projetoId],
+    })).rows[0] ?? null;
+    if (!antes) return { erro: 'Tarefa não encontrada.', status: 404 };
+    const projetos = new Set([String(antes.projeto_id), ...listaJson(antes.projetos)]);
+    if (projetos.size > 1 || String(antes.projeto_id) !== c.projetoId) {
+      return { erro: 'Esta tarefa também é de outro projeto, e só o time a edita.', status: 403 };
+    }
+  }
+
+  const [pessoas, etapas, etiquetas] = await Promise.all([
+    pessoasDoQuadro(db, c.projetoId), etapasDoQuadro(db), etiquetasDoQuadro(db),
+  ]);
+  // Quem cuida: alguém do projeto, ou quem já cuidava desta tarefa.
+  const donosAntes = antes ? (listaJson(antes.responsaveis).length ? listaJson(antes.responsaveis)
+    : antes.responsavel_id != null ? [String(antes.responsavel_id)] : []) : [];
+  const podemCuidar = new Set([...pessoas.map(p => p.id), ...donosAntes]);
+  const responsaveis = Array.isArray(corpo.responsaveis) ? corpo.responsaveis.map(String) : donosAntes;
+  if (responsaveis.some(r => !podemCuidar.has(r))) {
+    return { erro: 'Escolha para cuidar da tarefa alguém da equipe do projeto.', status: 400 };
+  }
+  // A etiqueta: uma das ativas, ou uma que a tarefa já carregava.
+  const etiquetasValidas = new Set([...etiquetas.map(e => e.nome), ...(antes ? listaJson(antes.etiquetas) : [])]);
+  const pedidas = Array.isArray(corpo.etiquetas) ? corpo.etiquetas.map(String) : (antes ? listaJson(antes.etiquetas) : []);
+  if (pedidas.some(e => !etiquetasValidas.has(e))) return { erro: 'Essa etiqueta não existe mais.', status: 400 };
+  // A etapa: uma das que o quadro mostra.
+  if (corpo.status != null && !etapas.some(e => e.nome === String(corpo.status))) {
+    return { erro: 'Essa etapa não existe no quadro.', status: 400 };
+  }
+
+  const ajustado: Record<string, unknown> = {
+    ...corpo,
+    // O projeto é sempre o do quadro, e só ele.
+    projeto_id: c.projetoId,
+    projetos: [c.projetoId],
+    responsaveis,
+    responsavel_id: responsaveis[0] ?? null,
+    etiquetas: pedidas,
+  };
+  // A data de conclusão quem carimba é o servidor; corrigi-la é do time.
+  delete ajustado.concluida_em;
+  return { corpo: ajustado };
 }
