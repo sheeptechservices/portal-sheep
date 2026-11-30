@@ -46,7 +46,7 @@ import { marcaDoCliente } from '../lib/marcas';
 import { useMarcas } from '../lib/useMarcas';
 import { useDicaRica } from '../components/DicaRica';
 import { prazoDoChamado } from '../../api/_dias-uteis';
-import { buscarComSessao, EntradaDoCliente, FileiraDeRostos, type ResumoDoQuadro } from './HubDoCliente';
+import { buscarComSessao, EntradaDoCliente, type ResumoDoQuadro } from './HubDoCliente';
 
 /** O quadro, sob demanda: ele traz a ficha de tarefa de dentro, e quem só tem
  *  chamados não precisa baixá-la. */
@@ -140,8 +140,6 @@ type Aba = 'quadro' | 'chamados';
 
 interface Dados {
   projeto: { nome: string; cliente: string | null };
-  /** A equipe do projeto, só para quem entrou com um e-mail da ficha. */
-  equipe?: { nome: string; foto_url: string | null }[];
   /** O projeto tem o quadro do cliente ligado: a página ganha a aba dele. */
   quadro?: boolean;
   /** Quem entrou com um e-mail da ficha. Nulo sem entrada: aí a aba do quadro
@@ -733,11 +731,6 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     };
   const itensDaFaixa: ItemDaFaixa[] = !dados ? [] : [
     { rotulo: 'Hoje', valor: hojePorExtenso() },
-    ...(dados.equipe?.length ? [{
-      rotulo: 'Equipe no projeto',
-      valor: <FileiraDeRostos pessoas={dados.equipe} />,
-      dica: dados.equipe.map(p => p.nome).join(', '),
-    }] : []),
     {
       rotulo: naMesa.rotulo,
       valor: naMesa.abertos,

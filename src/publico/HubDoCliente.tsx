@@ -167,42 +167,13 @@ export function EntradaDoCliente({ projeto, token, onEntrou }: {
   );
 }
 
-// ── As caras e o quadro ─────────────────────────────────────────────────────
+// ── O quadro ────────────────────────────────────────────────────────────────
 //  O quadro mora em `QuadroDoCliente.tsx`, que carrega sob demanda: quem só
-//  tem chamados não baixa a ficha de tarefa. Aqui ficam as peças que o painel
-//  de chamados também usa.
+//  tem chamados não baixa a ficha de tarefa. Aqui fica o que o painel de
+//  chamados lê dele.
 
 /** O resumo do quadro, para a faixa do alto. */
 export interface ResumoDoQuadro { abertos: number; atrasados: number }
-
-const iniciaisDe = (nome: string) => nome.trim().split(/\s+/).filter(Boolean)
-  .map((p, i, l) => (i === 0 || i === l.length - 1 ? p[0] : '')).join('').toUpperCase().slice(0, 2) || '?';
-
-/** O rosto de quem é da casa: a foto, ou as iniciais no amarelo da marca. */
-export function Rosto({ nome, foto, tamanho = 22 }: { nome: string; foto: string | null; tamanho?: number }) {
-  const [falhou, setFalhou] = useState(false);
-  const medida = { width: tamanho, height: tamanho };
-  if (foto && !falhou) {
-    return <img className="hub-rosto" src={foto} alt="" title={nome} referrerPolicy="no-referrer" loading="lazy"
-      decoding="async" style={medida} onError={() => setFalhou(true)} />;
-  }
-  return (
-    <span className="hub-rosto hub-rosto-vazio" title={nome} aria-hidden="true"
-      style={{ ...medida, fontSize: Math.round(tamanho * 0.43) }}>{iniciaisDe(nome)}</span>
-  );
-}
-
-/** As caras da equipe, uma sobre a outra, como na faixa da tela de Tarefas. */
-export function FileiraDeRostos({ pessoas }: { pessoas: { nome: string; foto_url: string | null }[] }) {
-  const mostra = pessoas.slice(0, 4);
-  const resto = pessoas.length - mostra.length;
-  return (
-    <span className="fileira-caras" style={{ ['--cara' as string]: '22px' }}>
-      {mostra.map(p => <span key={p.nome} className="fileira-cara"><Rosto nome={p.nome} foto={p.foto_url} /></span>)}
-      {resto > 0 && <span className="fileira-cara fileira-mais">+{resto}</span>}
-    </span>
-  );
-}
 
 // ── /cliente ────────────────────────────────────────────────────────────────
 /**

@@ -495,22 +495,12 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
     ]);
     const ajustes = await lendoAjustes;
     const respostas = await lendoRespostas;
-    // A equipe do projeto, para a faixa do alto, só para quem entrou com um
-    // e-mail da ficha: o link sozinho não mostra quem trabalha na casa. Sai o
-    // nome e a foto, e nada mais (nem id, nem e-mail, nem papel).
-    const equipe = sessao ? (await db.execute({
-      sql: `SELECT u.nome, u.foto_url FROM projeto_equipe e JOIN usuarios u ON u.id = e.usuario_id
-            WHERE e.projeto_id = ? AND u.ativo = 1 ORDER BY u.nome`,
-      args: [projetoId],
-    })).rows.map(u => ({ nome: String(u.nome), foto_url: u.foto_url != null ? String(u.foto_url) : null })) : [];
-
     return res.status(200).json({
       projeto: { nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null },
       // O quadro ligado põe a aba do quadro ao lado dos chamados. `hub` é quem
       // entrou com um e-mail da ficha: sem ele, a aba do quadro pede a entrada.
       quadro,
       hub: sessao ? { email: sessao.email, nome: sessao.nome } : null,
-      equipe,
       // Todas as etapas ativas, na ordem do quadro: a legenda do painel mostra
       // o caminho inteiro, e não só onde os chamados estão hoje. Sai o nome, a
       // cor e o grupo - nada da configuração interna delas.

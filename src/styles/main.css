@@ -25590,32 +25590,6 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
    e o painel continua descendo até o rodapé. */
 .hub-aba { flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 
-/* ── O quadro ──
-   As colunas e o card são os da tela de Tarefas (`.kanban-*`, `.tarefa-cartao-*`).
-   O card do cliente não se arrasta: só o de chamado abre, e só ele tem cursor
-   de clique. O do time fica no lugar, sem prometer um clique que não existe. */
-.hub-cartao { cursor: default; }
-.hub-cartao.hub-cartao-abre { cursor: pointer; }
-.hub-cartao.hub-cartao-abre:focus-visible { outline: none; border-color: var(--gray2); box-shadow: 0 0 0 3px var(--gray4); }
-.hub-cartao-chamado { display: inline-flex; align-items: center; gap: 4px; }
-.hub-lista .backlog-linha.hub-linha-fixa { cursor: default; }
-.hub-rosto {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-}
-.hub-rosto-vazio {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--yellow);
-  color: var(--on-yellow);
-  font-size: 9.5px;
-  font-weight: 800;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .hub-projeto { transition: none; }
   .hub-projeto:hover { transform: none; }
