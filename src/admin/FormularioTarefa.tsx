@@ -1447,6 +1447,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 }))}
                 valor={escolhidos}
                 vazio="Escolher projeto"
+                desabilitado={somenteLeitura}
                 onChange={v => {
                   // Ficam as entregas dos projetos que continuam na tarefa: a
                   // de um projeto que saiu sujaria o progresso dele.
@@ -1482,6 +1483,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 })}
                 valor={entregasDoRascunho(rascunho).map(String)}
                 vazio="Sem entrega"
+                desabilitado={somenteLeitura}
                 textos={{
                   buscar: 'Buscar entrega',
                   nada: 'Nenhuma entrega com esse nome.',
@@ -1505,7 +1507,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
               <label className="form-label">Prioridade</label>
               {/* Com o desenho da prioridade, como no cadastro de projeto: as
                   quatro se reconhecem pelo ícone antes da palavra. */}
-              <SelectSistema valor={rascunho.prioridade} onChange={v => set('prioridade', v)}
+              <SelectSistema valor={rascunho.prioridade} onChange={v => set('prioridade', v)} desabilitado={somenteLeitura}
                 opcoes={PRIORIDADES.map(x => ({
                   valor: x as string,
                   label: x,
@@ -1519,7 +1521,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 vez de nascer "Moderada" por acaso. */}
             <div className="form-group" style={{ flex: '1 1 190px', minWidth: 0 }}>
               <label className="form-label">Complexidade</label>
-              <SelectSistema valor={rascunho.complexidade ?? ''}
+              <SelectSistema valor={rascunho.complexidade ?? ''} desabilitado={somenteLeitura}
                 onChange={v => set('complexidade', v)}
                 opcoes={[
                   // O vazio leva um espaçador do tamanho do ícone: sem ele, o
@@ -1548,11 +1550,13 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 pessoas={pessoas}
                 valor={rascunho.responsaveis}
                 onChange={v => set('responsaveis', v)}
-                vazio="Sem responsável" />
+                vazio="Sem responsável"
+                desabilitado={somenteLeitura} />
             </div>
             <div className="form-group" style={{ flex: '1 1 190px', minWidth: 0 }}>
               <label className="form-label">Prazo</label>
-              <DatePicker compact allowPast value={rascunho.prazo} onChange={v => set('prazo', v)} />
+              <DatePicker compact allowPast value={rascunho.prazo} onChange={v => set('prazo', v)}
+                disabled={somenteLeitura} />
             </div>
           </div>
 

@@ -13,11 +13,13 @@ import { ancorar } from '../lib/ancorar';
 /** Seleção múltipla de pessoas num campo só. Com a lista de usuários crescendo,
  *  espalhar um botão por pessoa na tela ocupava mais espaço a cada cadastro
  *  novo; aqui o campo tem altura fixa e a lista mora no dropdown. */
-export function SeletorPessoas({ pessoas, valor, onChange, vazio = 'Escolher pessoas' }: {
+export function SeletorPessoas({ pessoas, valor, onChange, vazio = 'Escolher pessoas', desabilitado }: {
   pessoas: Pessoa[];
   valor: string[];
   onChange: (v: string[]) => void;
   vazio?: string;
+  /** Só para ler: mostra quem está, e a lista não abre. */
+  desabilitado?: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState('');
@@ -86,7 +88,7 @@ document.body,
 
   return (
     <>
-      <button ref={triggerRef} type="button" onClick={abrir} className="liquidez-trigger"
+      <button ref={triggerRef} type="button" onClick={abrir} className="liquidez-trigger" disabled={desabilitado}
         style={{
           width: '100%', justifyContent: 'space-between', margin: 0,
           minHeight: 'var(--campo-altura)',

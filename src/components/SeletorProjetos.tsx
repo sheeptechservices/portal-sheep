@@ -32,7 +32,9 @@ export interface ProjetoParaEscolher {
 /** A partir de quantos projetos a busca aparece. */
 const BUSCA_A_PARTIR_DE = 6;
 
-export function SeletorProjetos({ projetos, valor, onChange, vazio = 'Escolher projeto', textos, criar }: {
+export function SeletorProjetos({ projetos, valor, onChange, vazio = 'Escolher projeto', textos, criar, desabilitado }: {
+  /** Só para ler: mostra o escolhido, e a lista não abre. */
+  desabilitado?: boolean;
   /** Os textos da lista, quando o que se escolhe não é projeto (as entregas). */
   textos?: { buscar?: string; nada?: string; principal?: string };
   /** Um item no pé da lista que cria o que falta, sem sair do formulário. */
@@ -65,7 +67,7 @@ export function SeletorProjetos({ projetos, valor, onChange, vazio = 'Escolher p
   return (
     <>
       <button ref={gatilho} type="button" onClick={abrir} className="liquidez-trigger"
-        aria-expanded={aberto}
+        aria-expanded={aberto} disabled={desabilitado}
         style={{
           width: '100%', justifyContent: 'space-between', margin: 0,
           minHeight: 'var(--campo-altura)',
