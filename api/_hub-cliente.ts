@@ -33,9 +33,11 @@
 //  4. O projeto é chamado pelo token do painel de chamados. Os ids de tarefa,
 //     de comentário e de pessoa saem, porque a ficha trabalha com eles, e cada
 //     um é conferido contra o projeto no pedido que o usa.
-//  5. Pedir código não diz se o e-mail tem acesso: a resposta é a mesma para
-//     quem tem e para quem não tem. Senão a tela viraria um jeito de descobrir
-//     quem trabalha com a casa.
+//  5. Pedir código com e-mail sem acesso para na hora, e diz por quê: quem
+//     digitou o e-mail errado ou não foi cadastrado não fica esperando um
+//     código que não vai chegar. Vindo do link de um projeto, vale o acesso
+//     àquele projeto; na entrada geral, a algum. O que segura quem quisesse
+//     testar e-mails em série é o teto de pedidos por IP.
 //  6. O código vale dez minutos, uma vez só, com cinco tentativas. Pedir outro
 //     mata o anterior.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -289,8 +291,8 @@ export async function atenderHub(req: VercelRequest, res: VercelResponse) {
   }
 }
 
-/** Manda o código, se o e-mail tiver acesso a algum projeto ativo. A resposta
- *  é a mesma nos dois casos (regra 5). */
+/** Manda o código, se o e-mail tiver acesso (regra 5). Com o token do painel,
+ *  o acesso tem de ser àquele projeto. */
 async function pedirCodigo(req: VercelRequest, res: VercelResponse, db: Client) {
   if (passou(pedidosDeCodigo, ipDe(req), JANELA_MS, TETO_CODIGO_POR_IP)) {
     return res.status(429).json({ error: 'Muitos pedidos seguidos. Tente de novo em alguns minutos.' });
@@ -300,7 +302,16 @@ async function pedirCodigo(req: VercelRequest, res: VercelResponse, db: Client) 
   const resposta = { ok: true, minutos: CODIGO_MINUTOS };
 
   const projetos = await projetosDo(db, email);
-  if (projetos.length === 0) return res.status(200).json(resposta);
+  const token = String((req.body as Record<string, unknown> | undefined)?.token ?? '').trim();
+  const temAcesso = token ? projetos.some(p => p.token === token) : projetos.length > 0;
+  if (!temAcesso) {
+    return res.status(403).json({
+      error: token
+        ? 'Este e-mail não tem acesso ao board deste projeto. Peça à Sheep para incluí-lo.'
+        : 'Este e-mail não tem acesso a nenhum projeto. Peça à Sheep para incluí-lo.',
+      semAcesso: true,
+    });
+  }
 
   const desde = new Date(Date.now() - JANELA_CODIGOS_MS).toISOString();
   const recentes = await db.execute({

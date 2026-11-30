@@ -833,7 +833,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
               </Suspense>
             ) : (
               <div className="hub-entrada-na-aba">
-                <EntradaDoCliente projeto={dados.projeto} onEntrou={() => { void carregar(); }} />
+                <EntradaDoCliente projeto={dados.projeto} token={token} onEntrou={() => { void carregar(); }} />
               </div>
             )}
           </div>

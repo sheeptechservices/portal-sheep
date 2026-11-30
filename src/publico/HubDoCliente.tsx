@@ -50,10 +50,13 @@ export interface ProjetoDoHub { token: string; nome: string; cliente: string | n
  * primeira no lugar (`.troca`), sem pular de posição. O código vale dez
  * minutos; pedir outro mata o anterior.
  */
-export function EntradaDoCliente({ projeto, onEntrou }: {
+export function EntradaDoCliente({ projeto, token, onEntrou }: {
   /** O projeto do link, quando a pessoa veio por ele: o cartão diz onde ela
    *  está entrando. Sem ele, é a entrada geral do hub. */
   projeto?: { nome: string; cliente: string | null } | null;
+  /** O token do painel, quando a pessoa veio pelo link: o código só sai para
+   *  quem tem acesso àquele projeto. */
+  token?: string;
   onEntrou: (r: { email: string; projetos: ProjetoDoHub[] }) => void;
 }) {
   const [etapa, setEtapa] = useState<'email' | 'codigo'>('email');
@@ -76,11 +79,11 @@ export function EntradaDoCliente({ projeto, onEntrou }: {
     setErro(null);
     try {
       const r = await fetch(`${HUB}&acao=codigo`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: limpo }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: limpo, ...(token ? { token } : {}) }),
       });
       const d = await r.json().catch(() => null);
       if (!r.ok) { setErro(d?.error ?? 'Não foi possível mandar o código. Tente de novo.'); return; }
-      setAviso(`Se ${limpo} tiver acesso, o código chega em instantes. Ele vale ${d?.minutos ?? 10} minutos.`);
+      setAviso(`Mandamos o código para ${limpo}. Ele vale ${d?.minutos ?? 10} minutos.`);
       setCodigo('');
       setEtapa('codigo');
     } catch {
