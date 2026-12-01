@@ -8324,7 +8324,11 @@ button.kanban-card.pl-funil-card:focus-visible { outline: none; border-color: va
 /* Logo abaixo de uma seção, a conversa não traz linha própria: a seção já
    fechou com a dela, e as duas juntas viravam um risco duplo. O respiro que
    sobra é o mesmo que separa duas seções. */
-.admin-modal-body section + .ativ {
+.admin-modal-body section + .ativ,
+/* Na ficha de tarefa a conversa vem num invólucro (`.bloco-atividade`), e a
+   regra de cima não a alcançava: depois das pastas do Drive ou das reuniões,
+   ficavam as duas linhas, uma colada na outra. */
+.admin-modal-body section + .bloco-atividade > .ativ {
   margin-top: 0;
   padding-top: 18px;
   border-top: none;
