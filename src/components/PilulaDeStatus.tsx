@@ -20,7 +20,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { IconCheck, IconChevronDown } from './icons';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
-import { ancorar } from '../lib/ancorar';
+import { ancorar, LISTA_FECHADA, type PosicaoDaLista } from '../lib/ancorar';
 
 export interface OpcaoDeStatus {
   /** Como esta opção é identificada: o id no funil, o nome no quadro. */
@@ -55,7 +55,7 @@ export function PilulaDeStatus({
   largura?: number;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const gatilho = useRef<HTMLButtonElement>(null);
   const lista = useRef<HTMLDivElement>(null);
   useDropdownDismiss(aberto, [gatilho, lista], () => setAberto(false));
@@ -88,7 +88,7 @@ export function PilulaDeStatus({
 
       {aberto && createPortal(
         <div ref={lista} className="status-select-dropdown"
-          style={{ top: pos.top, left: pos.left, width: pos.width }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width }}>
           {opcoes.map(o => {
             const ativo = String(o.chave) === String(valor ?? '');
             return (

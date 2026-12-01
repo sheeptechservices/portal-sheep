@@ -30,7 +30,7 @@ import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { useToast } from '../lib/toast';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
-import { ancorar } from '../lib/ancorar';
+import { ancorar, LISTA_FECHADA, type PosicaoDaLista } from '../lib/ancorar';
 import { ROTULO_DO_TIPO, TIPOS_DO_RELATO } from '../lib/tiposDoRelato';
 
 /**
@@ -1015,7 +1015,7 @@ function ChipEscolha({ rotulo, valor, chip, opcoes, onEscolher }: {
   onEscolher: (valor: string) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const gatilho = useRef<HTMLButtonElement>(null);
   const lista = useRef<HTMLDivElement>(null);
   useDropdownDismiss(aberto, [gatilho, lista], () => setAberto(false));
@@ -1034,7 +1034,7 @@ function ChipEscolha({ rotulo, valor, chip, opcoes, onEscolher }: {
       </button>
       {aberto && createPortal(
         <div ref={lista} className="status-select-dropdown"
-          style={{ top: pos.top, left: pos.left, width: pos.width }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width }}>
           {opcoes.map(o => {
             const ativo = o.valor === valor;
             return (

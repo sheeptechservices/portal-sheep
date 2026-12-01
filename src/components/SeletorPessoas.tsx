@@ -8,7 +8,7 @@ import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Avatar, type Pessoa } from '../admin/FormularioTarefa';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
-import { ancorar } from '../lib/ancorar';
+import { ancorar, LISTA_FECHADA, type PosicaoDaLista } from '../lib/ancorar';
 
 /** Seleção múltipla de pessoas num campo só. Com a lista de usuários crescendo,
  *  espalhar um botão por pessoa na tela ocupava mais espaço a cada cadastro
@@ -23,7 +23,7 @@ export function SeletorPessoas({ pessoas, valor, onChange, vazio = 'Escolher pes
 }) {
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState('');
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
 
@@ -48,7 +48,7 @@ export function SeletorPessoas({ pessoas, valor, onChange, vazio = 'Escolher pes
   /** A lista que abre, igual nas duas formas do seletor. */
   const lista = createPortal(
     <div ref={dropRef} className="status-select-dropdown"
-      style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10000 }}>
+      style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10000 }}>
       {pessoas.length > 6 && (
         <input autoFocus className="form-input" value={busca}
           onChange={e => setBusca(e.target.value)} placeholder="Buscar pessoa"

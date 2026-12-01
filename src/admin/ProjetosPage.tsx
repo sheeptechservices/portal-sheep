@@ -50,7 +50,7 @@ import {
   type Pacote as PacoteExport, type SubtarefaExport, passosEmOrdem,
 } from '../lib/exportarTarefas';
 import { dia as fmtData, diaCurto as fmtDataCurta, prazoEmComum, tamanho as fmtTamanho, tempoRelativo } from '../lib/datas';
-import { ancorar } from '../lib/ancorar';
+import { ancorar, LISTA_FECHADA, type PosicaoDaLista } from '../lib/ancorar';
 import { contemTermo } from '../lib/texto';
 import { arquivosColados } from '../lib/colarArquivos';
 import {
@@ -643,7 +643,7 @@ function SeletorCompacto({ valor, opcoes, titulo, icones, descricoes, onChange }
   onChange: (v: string) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
 
@@ -669,7 +669,7 @@ function SeletorCompacto({ valor, opcoes, titulo, icones, descricoes, onChange }
       </button>
       {aberto && createPortal(
         <div ref={dropRef} className="status-select-dropdown"
-          style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10000 }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10000 }}>
           {opcoes.map(o => (
             <div key={o} className={`status-select-option${o === valor ? ' active' : ''}`}
               onClick={() => { onChange(o); setAberto(false); }}>
@@ -1003,7 +1003,7 @@ function CampoMarcador({ valor, sugestoes, exemplo, onChange }: {
   onChange: (v: string) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const campoRef = useRef<HTMLInputElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
 
@@ -1027,7 +1027,7 @@ function CampoMarcador({ valor, sugestoes, exemplo, onChange }: {
         onKeyDown={e => { if (e.key === 'Escape') setAberto(false); }} />
       {aberto && combinam.length > 0 && createPortal(
         <div ref={dropRef} className="status-select-dropdown"
-          style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10000 }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10000 }}>
           {combinam.slice(0, 8).map(c => (
             <div key={c} className="status-select-option"
               onMouseDown={e => { e.preventDefault(); onChange(c); setAberto(false); }}>
@@ -1101,7 +1101,7 @@ function ListaDaCelula({ aberto, ancora, itens, onFechar }: {
   onFechar: () => void;
 }) {
   const dropRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
 
   useEffect(() => {
     if (aberto && ancora.current) setPos(ancorar(ancora.current, itens.length, 200));
@@ -1112,7 +1112,7 @@ function ListaDaCelula({ aberto, ancora, itens, onFechar }: {
 
   return createPortal(
     <div ref={dropRef} className="status-select-dropdown"
-      style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10000 }}>
+      style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10000 }}>
       {itens.map(i => (
         <div key={i.chave} className={`status-select-option${i.ativo ? ' active' : ''}`}
           onClick={e => { e.stopPropagation(); i.ao(); onFechar(); }}>
@@ -2912,7 +2912,7 @@ function SeletorAgrupamento({ maior, menor, onMudar }: {
   onMudar: (maior: Dimensao, menor: Dimensao) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
   const nome = (d: Dimensao) => DIMENSOES.find(x => x.valor === d)?.label ?? '';
@@ -2946,7 +2946,7 @@ function SeletorAgrupamento({ maior, menor, onMudar }: {
       </button>
       {aberto && createPortal(
         <div ref={dropRef} className="status-select-dropdown agrupar-lista"
-          style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10050 }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10050 }}>
           <p className="agrupar-titulo">Grupo maior</p>
           {DIMENSOES.map(d => linha(d, maior, () => {
             // Trocar o maior derruba o menor quando os dois virariam o mesmo, e
@@ -2974,7 +2974,7 @@ function SeletorLista({ valor, opcoes, icone: Icone, rotulo, onChange }: {
   onChange: (v: string) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
   const atual = opcoes.find(o => o.valor === valor);
@@ -2993,7 +2993,7 @@ function SeletorLista({ valor, opcoes, icone: Icone, rotulo, onChange }: {
       </button>
       {aberto && createPortal(
         <div ref={dropRef} className="status-select-dropdown"
-          style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10000 }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10000 }}>
           {opcoes.map(o => (
             <div key={o.valor} className={`status-select-option${o.valor === valor ? ' active' : ''}`}
               onClick={() => { onChange(o.valor); setAberto(false); }}>
@@ -3137,7 +3137,7 @@ function SecaoEquipe({ titulo, pessoas, valor, somenteLeitura, onChange }: {
   onChange: (v: { usuario_id: string; papel: string }[]) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const botaoRef = useRef<HTMLButtonElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
 
@@ -3175,7 +3175,7 @@ function SecaoEquipe({ titulo, pessoas, valor, somenteLeitura, onChange }: {
       </div>
       {aberto && createPortal(
         <div ref={dropRef} className="status-select-dropdown"
-          style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10000 }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10000 }}>
           {disponiveis.map(p => (
             <div key={p.id} className="status-select-option" onClick={() => adicionar(p.id)}>
               <Avatar nome={p.nome} foto={p.foto_url} size={20} />

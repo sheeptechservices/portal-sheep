@@ -33,9 +33,26 @@ export function ancorarCaixa(el: HTMLElement, largura: number, altura: number) {
   };
 }
 
-export function ancorar(el: HTMLElement, itens: number, larguraMin = 150) {
+/** Onde a lista nasce: `top` quando ela desce do gatilho, `bottom` quando ela
+ *  sobe. Quem desenha a lista passa os dois (`top`, `bottom`, `left`, `width`):
+ *  o que não vale vem como `auto`. */
+export interface PosicaoDaLista {
+  top: number | 'auto';
+  bottom: number | 'auto';
+  left: number;
+  width: number;
+}
+
+/** A posição de partida, com a lista fechada. */
+export const LISTA_FECHADA: PosicaoDaLista = { top: 0, bottom: 'auto', left: 0, width: 0 };
+
+export function ancorar(el: HTMLElement, itens: number, larguraMin = 150): PosicaoDaLista {
   const r = el.getBoundingClientRect();
   const MARGEM = 8;
+  // A altura é uma estimativa, pela conta de itens: serve para decidir o
+  // lado, e não para posicionar. Abrindo para cima, a lista fica presa ao
+  // gatilho pela borda de baixo (`bottom`): a busca que filtra, ou a opção
+  // de duas linhas, muda a altura dela sem abrir um vão até o campo.
   const altura = Math.min(MARGEM + itens * 36, 320);
   const cabeAbaixo = window.innerHeight - r.bottom - MARGEM >= altura;
   // Largura fixa, e não mínima: com `minWidth` a caixa cresce com o conteúdo
@@ -43,8 +60,10 @@ export function ancorar(el: HTMLElement, itens: number, larguraMin = 150) {
   // furando o limite abaixo. Quem usa isto precisa cortar o texto com
   // reticências.
   const width = Math.min(Math.max(r.width, larguraMin), window.innerWidth - 2 * MARGEM);
+  const desce = cabeAbaixo || r.top < altura;
   return {
-    top: cabeAbaixo || r.top < altura ? r.bottom + 4 : r.top - altura - 4,
+    top: desce ? r.bottom + 4 : 'auto',
+    bottom: desce ? 'auto' : window.innerHeight - r.top + 4,
     left: Math.max(MARGEM, Math.min(r.left, window.innerWidth - width - MARGEM)),
     width,
   };

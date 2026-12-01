@@ -10,7 +10,7 @@ import { useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
-import { ancorar } from '../lib/ancorar';
+import { ancorar, LISTA_FECHADA, type PosicaoDaLista } from '../lib/ancorar';
 
 type Desenho = (p: { size?: number }) => JSX.Element;
 
@@ -47,7 +47,7 @@ export function MarcoDeStatus({
   onAlternar?: (aberto: boolean) => void;
 }) {
   const [aberto, setAberto] = useState(false);
-  const [pos, setPos] = useState({ top: 0, left: 0, width: 0 });
+  const [pos, setPos] = useState<PosicaoDaLista>(LISTA_FECHADA);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
   const Icone = icones[status] ?? Object.values(icones)[0];
@@ -81,7 +81,7 @@ export function MarcoDeStatus({
       </button>
       {aberto && createPortal(
         <div ref={dropRef} className="status-select-dropdown" role="listbox"
-          style={{ top: pos.top, left: pos.left, width: pos.width, zIndex: 10050 }}>
+          style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width, zIndex: 10050 }}>
           {opcoes.map(op => {
             const Desenho = icones[op.valor] ?? Icone;
             return (
