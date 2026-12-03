@@ -20442,13 +20442,13 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 
 /* Aberto pelo ponteiro: um respiro curto antes de crescer, para so atravessar
    o trilho a caminho da pagina nao abrir o menu. */
-.menu-trilho:hover > .app-menu-painel,
+.menu-trilho:is(:hover, .segurando) > .app-menu-painel,
 .menu-trilho:has(:focus-visible) > .app-menu-painel {
   width: 224px;
   box-shadow: 24px 0 50px -24px rgba(0, 0, 0, .55);
   transition: width var(--transition-spring) .09s, box-shadow var(--transition-spring) .09s;
 }
-.menu-trilho:hover > .app-menu-painel::before,
+.menu-trilho:is(:hover, .segurando) > .app-menu-painel::before,
 .menu-trilho:has(:focus-visible) > .app-menu-painel::before { opacity: 1; }
 
 /* Os icones alinham no meio do trilho: o selo, os itens e a foto. */
@@ -20463,8 +20463,8 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .menu-trilho .app-menu-rodape {
   transition: width var(--transition-spring), background var(--transition), color var(--transition);
 }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-leaf { width: 40px; }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .app-menu-rodape {
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-leaf { width: 40px; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .app-menu-rodape {
   width: 40px;
   background: transparent;
 }
@@ -20478,23 +20478,23 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .menu-trilho .reportar-cartao {
   transition: opacity var(--transition-spring), visibility 0s linear .18s;
 }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-leaf-texto,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-leaf-breve,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-marca-nome,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-recolher,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .app-menu-secao,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-usuario-texto,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-sair,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .reportar-cartao {
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-leaf-texto,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-leaf-breve,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-marca-nome,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-recolher,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .app-menu-secao,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-usuario-texto,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-sair,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .reportar-cartao {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
 }
-.menu-trilho:hover .nav-leaf-texto,
-.menu-trilho:hover .menu-marca-nome,
-.menu-trilho:hover .app-menu-secao,
-.menu-trilho:hover .menu-usuario-texto,
-.menu-trilho:hover .reportar-cartao { transition: opacity var(--transition-spring) .12s, visibility 0s; }
+.menu-trilho:is(:hover, .segurando) .nav-leaf-texto,
+.menu-trilho:is(:hover, .segurando) .menu-marca-nome,
+.menu-trilho:is(:hover, .segurando) .app-menu-secao,
+.menu-trilho:is(:hover, .segurando) .menu-usuario-texto,
+.menu-trilho:is(:hover, .segurando) .reportar-cartao { transition: opacity var(--transition-spring) .12s, visibility 0s; }
 
 @media (prefers-reduced-motion: reduce) {
   .menu-trilho > .app-menu-painel,
@@ -20528,8 +20528,8 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 }
 .menu-marca-simbolo { height: 26px; opacity: 0; }
 .menu-marca-assinatura { height: 32px; }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-marca-simbolo { opacity: 1; }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-marca-assinatura { opacity: 0; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-marca-simbolo { opacity: 1; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-marca-assinatura { opacity: 0; }
 .menu-marca:hover .menu-marca-assinatura { transform: translateY(-50%) scale(1.03); }
 @media (prefers-reduced-motion: reduce) {
   .menu-marca-logos img { transition: none; }
@@ -21031,7 +21031,7 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 }
 /* No trilho a contagem some com o nome, e volta quando o menu abre. */
 .menu-trilho .nav-leaf-conta { transition: opacity var(--transition-spring); }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-leaf-conta { opacity: 0; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-leaf-conta { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   .nav-leaf-conta { animation: none; }
 }
@@ -21623,20 +21623,20 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
    entrada (atravessar o trilho nao abre o menu). Os nomes chegam em escada,
    deslizando de leve, e saem rapido e todos juntos. */
 .menu-trilho > .app-menu-painel,
-.menu-trilho:hover > .app-menu-painel,
+.menu-trilho:is(:hover, .segurando) > .app-menu-painel,
 .menu-trilho:has(:focus-visible) > .app-menu-painel { width: 224px; }
 .menu-trilho > .app-menu-painel {
   clip-path: inset(0 152px 0 0 round 26px 0 0 26px);
   transition: clip-path .44s var(--curva-anti) .12s, box-shadow .44s var(--curva-anti) .12s;
   will-change: clip-path;
 }
-.menu-trilho:hover > .app-menu-painel,
+.menu-trilho:is(:hover, .segurando) > .app-menu-painel,
 .menu-trilho:has(:focus-visible) > .app-menu-painel {
   clip-path: inset(0 -90px 0 0 round 26px 0 0 26px);
   transition: clip-path .44s var(--curva-anti) .06s, box-shadow .44s var(--curva-anti) .06s;
 }
 .menu-trilho > .app-menu-painel::before { transition: opacity .44s var(--curva-anti) .12s; }
-.menu-trilho:hover > .app-menu-painel::before,
+.menu-trilho:is(:hover, .segurando) > .app-menu-painel::before,
 .menu-trilho:has(:focus-visible) > .app-menu-painel::before { transition: opacity .3s var(--curva-anti) .06s; }
 
 /* Os itens alargam no mesmo ritmo do recorte. */
@@ -21645,8 +21645,8 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   transition: width .44s var(--curva-anti) .12s, background var(--transition), color var(--transition),
     transform var(--transition-spring);
 }
-.menu-trilho:hover .nav-leaf,
-.menu-trilho:hover .app-menu-rodape,
+.menu-trilho:is(:hover, .segurando) .nav-leaf,
+.menu-trilho:is(:hover, .segurando) .app-menu-rodape,
 .menu-trilho:has(:focus-visible) .nav-leaf,
 .menu-trilho:has(:focus-visible) .app-menu-rodape {
   transition: width .44s var(--curva-anti) .06s, background var(--transition), color var(--transition),
@@ -21665,14 +21665,14 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .menu-trilho .reportar-cartao {
   transition: opacity .16s ease, transform .16s ease, visibility 0s linear .16s;
 }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-leaf-texto,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-leaf-conta,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .app-menu-secao,
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-usuario-texto {
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-leaf-texto,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-leaf-conta,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .app-menu-secao,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-usuario-texto {
   transform: translateX(-8px);
 }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .reportar-cartao { transform: translateX(-12px) scale(.97); }
-.menu-trilho:hover :is(.nav-leaf-texto, .nav-leaf-breve, .nav-leaf-conta, .menu-marca-nome, .menu-recolher,
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .reportar-cartao { transform: translateX(-12px) scale(.97); }
+.menu-trilho:is(:hover, .segurando) :is(.nav-leaf-texto, .nav-leaf-breve, .nav-leaf-conta, .menu-marca-nome, .menu-recolher,
   .app-menu-secao, .menu-usuario-texto, .menu-sair, .reportar-cartao),
 .menu-trilho:has(:focus-visible) :is(.nav-leaf-texto, .nav-leaf-breve, .nav-leaf-conta, .menu-marca-nome,
   .menu-recolher, .app-menu-secao, .menu-usuario-texto, .menu-sair, .reportar-cartao) {
@@ -21715,7 +21715,7 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
     background-color .44s var(--curva-anti) .12s, backdrop-filter .44s var(--curva-anti) .12s,
     -webkit-backdrop-filter .44s var(--curva-anti) .12s;
 }
-.menu-trilho:hover > .app-menu-painel,
+.menu-trilho:is(:hover, .segurando) > .app-menu-painel,
 .menu-trilho:has(:focus-visible) > .app-menu-painel {
   background-color: var(--menu-flutuante);
   -webkit-backdrop-filter: blur(30px) saturate(160%);
@@ -21891,7 +21891,7 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 }
 .app-menu .nav-leaf-conta.alerta,
 :root[data-theme="dark"] .app-menu .nav-leaf-conta.alerta { background: var(--red); color: #FFFFFF; }
-.menu-trilho:hover .nav-porta-ponto,
+.menu-trilho:is(:hover, .segurando) .nav-porta-ponto,
 .menu-trilho:has(:focus-visible) .nav-porta-ponto { opacity: 0; }
 .nav-porta-ponto { transition: opacity var(--transition); }
 
@@ -22090,8 +22090,8 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
 }
 .menu-projeto-grupo.aberto > .nav-leaf { background: var(--gray4); color: var(--black); }
 .menu-projeto-grupo .nav-sub { margin-left: 21px; }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-projeto-seta { opacity: 0; }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-projeto-grupo .nav-sub-revelar { display: none; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-projeto-seta { opacity: 0; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-projeto-grupo .nav-sub-revelar { display: none; }
 
 .nav-sub-revelar.aberto .nav-sub-item { animation: linha-entra .3s var(--curva-anti) backwards; }
 .nav-sub-revelar.aberto .nav-sub-item:nth-child(2) { animation-delay: .03s; }
@@ -22101,8 +22101,8 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
 
 /* No trilho a seta some com o texto e a lista recolhe; ao passar o mouse elas
    voltam com o menu. */
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-sub-seta { opacity: 0; visibility: hidden; }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-sub-revelar.aberto {
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-sub-seta { opacity: 0; visibility: hidden; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-sub-revelar.aberto {
   grid-template-rows: 0fr;
   opacity: 0;
 }
@@ -22116,7 +22116,7 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
 /* No trilho o item com subpaginas tem a mesma caixa dos outros: a folga da
    seta a direita so existe com o menu aberto, senao o quadrado aceso sai
    mais largo para um lado. */
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .nav-com-sub > .nav-leaf { padding-right: 12px; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .nav-com-sub > .nav-leaf { padding-right: 12px; }
 
 /* No hover a subpagina se projeta sem soltar do fio: quem anda e so o rotulo,
    e o ramo cresce junto ate ele. Mover a linha inteira levaria o ramo junto e
@@ -23009,7 +23009,7 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
     opacity .32s var(--curva-anti) var(--atraso-texto, .14s),
     transform .38s var(--curva-anti) var(--atraso-texto, .14s), visibility 0s;
 }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .app-menu-secao {
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .app-menu-secao {
   height: 0;
   padding-bottom: 0;
   margin-top: -10px;
@@ -23028,13 +23028,13 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
   opacity: 0;
   transition: opacity .16s ease;
 }
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-grupo:has(> .app-menu-secao)::before {
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-grupo:has(> .app-menu-secao)::before {
   opacity: 1;
   transition: opacity .3s var(--curva-anti) .2s;
 }
 @media (prefers-reduced-motion: reduce) {
   .menu-trilho .app-menu-secao,
-  .menu-trilho:not(:hover):not(:has(:focus-visible)) .app-menu-secao,
+  .menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .app-menu-secao,
   .menu-trilho .menu-grupo:has(> .app-menu-secao)::before { transition: none; }
 }
 
@@ -23895,7 +23895,7 @@ input:is(.form-checkbox, .perm-check):disabled { opacity: .45; cursor: default; 
 /* No trilho de icones recolhido so o ponto cabe: o x sai, e o titulo vem no
    `title`. Aberto por cima (o mouse ou o foco dentro dele), o trilho e o menu
    inteiro, e o x volta, como o resto da linha. */
-.menu-trilho:not(:hover):not(:has(:focus-visible)) .menu-fixada-tirar { display: none; }
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .menu-fixada-tirar { display: none; }
 
 /* ══ Tarefa que retornou ═══════════════════════════════════════════════════
    O selo do card, da lista e da tabela: voltou da revisao ou de concluida e

@@ -519,8 +519,8 @@ function Sidebar({
   const gatilhoMais = useRef<HTMLButtonElement>(null);
   const balaoMais = useRef<HTMLDivElement>(null);
   useDropdownDismiss(maisAberto, [gatilhoMais, balaoMais], () => setMaisAberto(false));
-  // A posição é tirada uma vez, ao abrir: no trilho o menu recolhe quando o
-  // ponteiro vai para o balão, e o balão não pode ir atrás do botão.
+  // A posição é tirada uma vez, ao abrir, com o menu já na largura inteira:
+  // no trilho ele fica aberto enquanto o balão estiver (classe `segurando`).
   useLayoutEffect(() => {
     if (!maisAberto) { setPosMais(null); return; }
     if (!gatilhoMais.current || !balaoMais.current) return;
@@ -614,7 +614,10 @@ function Sidebar({
   };
 
   return (
-    <aside className={`app-menu${pinned ? '' : ' solto'}${open ? ' aberto' : ''}${trilho ? ' menu-trilho' : ''}`}
+    // No trilho, o menu fica aberto enquanto o balão do "Ver todos" estiver
+    // aberto: o balão mora fora dele, e o ponteiro a caminho de lá tirava o
+    // hover do menu, que recolhia e levava junto o balão.
+    <aside className={`app-menu${pinned ? '' : ' solto'}${open ? ' aberto' : ''}${trilho ? ' menu-trilho' : ''}${trilho && maisAberto ? ' segurando' : ''}`}
       style={sidebarStyle}>
       <div className="app-menu-painel" style={innerStyle}>
       {/* A marca no alto do menu, na altura do topo da pagina. So no menu
