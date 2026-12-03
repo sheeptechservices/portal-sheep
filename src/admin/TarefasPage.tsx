@@ -8,15 +8,19 @@
 //  (`statusDeduzido`); esta tela só mostra o resultado.
 //
 //  Três visões da mesma lista: quadro para mover, lista para ler, tabela para
-//  comparar. A carga é a mesma da tela de Projetos - as tarefas já vêm junto,
-//  e já cortadas por equipe para quem é membro.
+//  comparar. A carga é a da tela de Projetos no modo do quadro (`quadro=1`):
+//  as tarefas vêm junto, já cortadas por equipe para quem é membro, mas sem a
+//  descrição (desce quando a ficha abre) e sem o arquivo - a etapa que fecha e
+//  as que vêm depois dela. O arquivo só cresce, e desce aos poucos, quando a
+//  coluna dele abre, já filtrado e ordenado pelo servidor com a mesma regra da
+//  tela (`lib/filtroDeTarefas`). A contagem de cada coluna dele vem pronta.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { iniciais, useAuth, useToast } from './AdminApp';
 import {
   CartaoDaTarefa, Complexidade, Prazo, Prioridade, RegraDoRetornoNoQuadro, SeloDeChamado, SeloDeRetorno,
-  etiquetasSemChamado, retornoAceso,
+  etiquetasSemChamado,
 } from './CartaoDaTarefa';
 import { regraDoRetorno } from '../lib/retornos';
 import {
@@ -31,7 +35,7 @@ import { dia, prazoEmComum } from '../lib/datas';
 import FilterDropdown from '../components/FilterDropdown';
 import { FiltrosDoPainel } from '../components/FiltrosDoPainel';
 import { SeletorLista } from '../components/SeletorLista';
-import FiltroPeriodo, { dentroDoPeriodo } from '../components/FiltroPeriodo';
+import FiltroPeriodo from '../components/FiltroPeriodo';
 import { SkeletonCards, SkeletonTabela } from '../components/Skeleton';
 import { AbasPilula, FaixaDaPagina } from '../components/FaixaDaPagina';
 import { comecarArraste, terminarArraste, useMovimentoDosCartoes, useVagaDaColuna } from '../lib/arrasteDoQuadro';
@@ -48,7 +52,7 @@ import {
 import type { Projeto, Tarefa } from './ProjetosPage';
 import { entregasDa } from '../lib/entregasDaTarefa';
 import {
-  COR_PRIORIDADE, ICONE_PRIORIDADE, PRIORIDADES, PRIORIDADE_PADRAO, porUrgencia,
+  COR_PRIORIDADE, ICONE_PRIORIDADE, PRIORIDADES, PRIORIDADE_PADRAO,
 } from '../lib/prioridades';
 import { COMPLEXIDADES } from '../lib/complexidades';
 // O formulário e o vocabulário de tarefa moram fora desta tela: o relatório de
@@ -66,6 +70,9 @@ import { semTextoNoShift, useSelecao } from '../lib/useSelecao';
 import { Dialogo } from '../components/Dialogo';
 import { nomesDosDonos } from '../lib/donosDaTarefa';
 import { numeroNaBusca } from '../lib/texto';
+import {
+  casaComOFiltro, compararTarefas, filtroLigado, type ContextoDoFiltro, type FiltroDeTarefas,
+} from '../lib/filtroDeTarefas';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 export { ETAPAS_PADRAO, etiquetasParaOPapel, type EtapaTarefa, type EtiquetaTarefa } from './FormularioTarefa';
 
@@ -124,6 +131,15 @@ interface Grupo {
   recolhida?: boolean;
   desconsiderada?: boolean;
   tarefas: TarefaComProjeto[];
+  /** Quantas o bloco tem de fato. Só difere de `tarefas.length` no arquivo,
+   *  onde a tela tem as páginas que já desceram e o servidor tem o resto. */
+  total?: number;
+  /** A coluna do arquivo: há mais no servidor, como pedir a próxima página, e
+   *  uma marca que muda quando uma página termina de chegar. */
+  arquivo?: { temMais: boolean; onMais: () => void; versao: string };
+  /** A assinatura do bloco para a animação da lista. No arquivo é o recorte, e
+   *  não os ids: cada página que chega mudaria os ids e reanimaria tudo. */
+  assinatura?: string;
 }
 
 /** Arrastar só faz sentido quando o bloco é um campo da própria tarefa. Mudar
@@ -195,6 +211,84 @@ function montarGrupos(
   }
   return grupos;
 }
+
+// ── A lista na memória ──────────────────────────────────────────────────────
+
+/** Toda tarefa de todo projeto visível, já com o projeto ao lado: a tela é
+ *  transversal, e sem isso cada card teria que procurar o dono.
+ *
+ *  Uma linha por tarefa, e não uma por projeto dela: a tarefa que vale para
+ *  dois projetos aparece na lista de cada um deles na tela de Projetos, mas
+ *  aqui, onde a lista é transversal, ela é uma só. */
+function tarefasDosProjetos(projetos: Projeto[]): TarefaComProjeto[] {
+  const porId = new Map(projetos.map(p => [p.id, p]));
+  const unicas = new Map<number, TarefaComProjeto>();
+  for (const p of projetos) {
+    for (const tarefa of p.tarefas ?? []) {
+      if (unicas.has(tarefa.id)) continue;
+      const ids = tarefa.projetos?.length ? tarefa.projetos : [tarefa.projeto_id];
+      const dela = ids.map(id => porId.get(id)).filter((x): x is Projeto => !!x);
+      unicas.set(tarefa.id, {
+        ...tarefa,
+        // O principal, quando esta pessoa o enxerga: senão, o projeto por onde
+        // a tarefa chegou até ela.
+        projeto: porId.get(tarefa.projeto_id) ?? p,
+        projetosDela: dela.length ? dela : [p],
+      });
+    }
+  }
+  return [...unicas.values()];
+}
+
+/** Põe na lista as tarefas que desceram depois da carga (uma página do
+ *  arquivo, a tarefa de um link). A que já está na tela fica como está: a
+ *  versão da tela pode ter um gesto que o servidor ainda não gravou. */
+function juntarTarefas(ps: Projeto[], novas: Tarefa[]): Projeto[] {
+  const ja = new Set(ps.flatMap(p => (p.tarefas ?? []).map(t => t.id)));
+  const entram = novas.filter(t => !ja.has(t.id));
+  if (entram.length === 0) return ps;
+  return ps.map(p => {
+    const dele = entram.filter(t => (t.projetos?.length ? t.projetos : [t.projeto_id]).includes(p.id));
+    return dele.length ? { ...p, tarefas: [...(p.tarefas ?? []), ...dele] } : p;
+  });
+}
+
+/** Tira da lista as páginas do arquivo, menos a tarefa aberta na ficha. */
+function semArquivo(ps: Projeto[], arquivo: Set<string>, manter: number | null): Projeto[] {
+  if (!ps.some(p => (p.tarefas ?? []).some(t => arquivo.has(t.status) && t.id !== manter))) return ps;
+  return ps.map(p => ({
+    ...p, tarefas: (p.tarefas ?? []).filter(t => !arquivo.has(t.status) || t.id === manter),
+  }));
+}
+
+/** A carga nova do servidor, com as páginas do arquivo que já estavam na tela.
+ *  A carga não traz o arquivo, e sem isto cada recarga esvaziaria a coluna que
+ *  a pessoa acabou de rolar. A tarefa que voltou do arquivo vem na carga, e a
+ *  versão dela é a que vale. */
+function comArquivoDaMemoria(servidor: Projeto[], memoria: Projeto[], arquivo: Set<string>): Projeto[] {
+  const doServidor = new Set(servidor.flatMap(p => (p.tarefas ?? []).map(t => t.id)));
+  const guardadas = new Map(memoria.map(p => [
+    p.id, (p.tarefas ?? []).filter(t => arquivo.has(t.status) && !doServidor.has(t.id)),
+  ]));
+  return servidor.map(p => {
+    const g = guardadas.get(p.id);
+    return g?.length ? { ...p, tarefas: [...(p.tarefas ?? []), ...g] } : p;
+  });
+}
+
+/** O resumo do arquivo que vem na carga: as etapas dele, quantas tarefas há
+ *  em cada uma, e os valores que elas usam (para os filtros). */
+interface ResumoDoArquivo {
+  etapas: string[];
+  totais: Record<string, number>;
+  usos: {
+    projetos: string[]; responsaveis: string[]; etiquetas: string[];
+    entregas: number[]; complexidades: string[];
+  };
+}
+
+/** O tamanho da página do arquivo: o que enche uma coluna e mais um pouco. */
+const PAGINA_DO_ARQUIVO = 40;
 
 // ── Peças ───────────────────────────────────────────────────────────────────
 
@@ -290,6 +384,32 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   const [etiquetaPorPapel, setEtiquetaPorPapel] = useState(false);
   const [pessoas, setPessoas] = useState<Pessoa[]>([]);
   const [carregando, setCarregando] = useState(true);
+  /** O arquivo do quadro, como a carga o descreve. Vazio até ela chegar. */
+  const [resumoArquivo, setResumoArquivo] = useState<ResumoDoArquivo | null>(null);
+  // Pelo conteúdo, e não pelo resumo: cada recarga traz um resumo novo com as
+  // mesmas etapas, e um conjunto novo a cada uma refaria tudo o que depende dele.
+  const nomesDoArquivo = (resumoArquivo?.etapas ?? []).join('|');
+  const arquivo = useMemo(() => new Set(nomesDoArquivo ? nomesDoArquivo.split('|') : []), [nomesDoArquivo]);
+  /** Quantas o arquivo tem em cada etapa no recorte ligado, e de que recorte
+   *  é a conta. Sem recorte vale a do resumo da carga. */
+  const [totaisDoRecorte, setTotaisDoRecorte] = useState<{ chave: string; totais: Record<string, number> } | null>(null);
+  /** As páginas de cada etapa do arquivo: o cursor da próxima (nulo quando
+   *  acabou) e se uma está a caminho. Etapa ausente: nenhuma pedida ainda. */
+  const [paginas, setPaginas] = useState<Record<string, {
+    proximo: string | null; carregando: boolean; falhouEm?: number;
+  }>>({});
+  /** As tarefas como estavam quando a conta do arquivo foi feita. A diferença
+   *  entre elas e a tela é o que os gestos daqui mudaram desde então - é o que
+   *  move o número da coluna no gesto, sem esperar a conta nova. */
+  const [contadas, setContadas] = useState<Map<number, TarefaComProjeto>>(new Map());
+  /** As tarefas cuja descrição casa com a busca. A carga vem sem descrição, e
+   *  quem procura dentro dela é o servidor. */
+  const [achadasNaDescricao, setAchadasNaDescricao] = useState<{ q: string; ids: Set<number> } | null>(null);
+  /** A ficha aberta numa tarefa que veio sem descrição: o texto está a
+   *  caminho, e a gravação não pode mandá-lo vazio por cima do de verdade. */
+  const [descricaoPendente, setDescricaoPendente] = useState<number | null>(null);
+  const descricaoPendenteRef = useRef<number | null>(null);
+  descricaoPendenteRef.current = descricaoPendente;
   const [form, setForm] = useState<Rascunho | null>(null);
   const [excluindo, setExcluindo] = useState<TarefaComProjeto | null>(null);
   // A visao mora fora da tela: o menu lateral acende e abre cada uma.
@@ -328,6 +448,41 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   const podeEditar = pode('tarefas:editar');
   const podeExcluir = pode('tarefas:excluir');
 
+  /** O recorte da tela, na forma da regra que a tela e o servidor dividem. */
+  const filtro = useMemo<FiltroDeTarefas>(() => ({
+    minhasDe: soMinhas && usuario ? usuario.id : null,
+    retornadas: soRetornadas,
+    chamados: soChamados,
+    projetos: fProjeto,
+    status: fStatus,
+    responsaveis: fResponsavel,
+    etiquetas: fEtiqueta,
+    complexidades: fComplexidade,
+    entregas: fEntrega,
+    prazoDe: fPrazo.de,
+    prazoAte: fPrazo.ate,
+    busca,
+  }), [soMinhas, usuario, soRetornadas, soChamados, fProjeto, fStatus, fResponsavel, fEtiqueta, fComplexidade,
+    fEntrega, fPrazo, busca]);
+  /** A busca que vai ao servidor espera a digitação parar: uma ida por letra
+   *  jogaria fora uma página do arquivo a cada tecla. A da tela é na hora. */
+  const [buscaParada, setBuscaParada] = useState(busca);
+  useEffect(() => {
+    const id = window.setTimeout(() => setBuscaParada(busca), 250);
+    return () => window.clearTimeout(id);
+  }, [busca]);
+  const filtroDoServidor = useMemo(() => ({ ...filtro, busca: buscaParada }), [filtro, buscaParada]);
+  /** O recorte que vai ao servidor, em texto. Nulo sem recorte: aí a conta do
+   *  arquivo é a que veio na carga. */
+  const chaveDoFiltro = filtroLigado(filtroDoServidor) ? JSON.stringify(filtroDoServidor) : null;
+  const chaveDoFiltroRef = useRef(chaveDoFiltro);
+  chaveDoFiltroRef.current = chaveDoFiltro;
+  /** As páginas do arquivo dependem do recorte e da ordem: mudou um dos dois,
+   *  as que já desceram eram de outra fila. */
+  const chaveDasPaginas = JSON.stringify([chaveDoFiltro, ordem, recentes]);
+  const chaveDasPaginasRef = useRef(chaveDasPaginas);
+  chaveDasPaginasRef.current = chaveDasPaginas;
+
   const api = useCallback(async (path: string, method = 'GET', body?: unknown) => {
     const res = await fetch(`/api/admin-data${path}`, {
       method,
@@ -338,17 +493,39 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     return res.json().catch(() => null);
   }, [token, onSessionExpired]);
 
+  // O estado de agora, para o que volta do servidor depois de uma ida: a
+  // resposta se junta ao que a tela tem quando ela chega, e não ao que tinha
+  // quando saiu.
+  const projetosRef = useRef(projetos);
+  projetosRef.current = projetos;
+  const arquivoRef = useRef(arquivo);
+  arquivoRef.current = arquivo;
+
+  /** Quantas o arquivo tem em cada etapa, no recorte dado. */
+  const contarArquivo = useCallback((chave: string) => api(
+    `?action=tarefas_sob_demanda&contar=1&limite=0&f=${encodeURIComponent(chave)}`), [api]);
+
+  /** Uma tarefa inteira, com a descrição, direto do servidor: para a ficha que
+   *  abre, a cópia e o link de uma tarefa que não veio na carga. */
+  const buscarTarefa = useCallback(async (id: number): Promise<Tarefa | null> => {
+    const r = await api(`?action=tarefas_sob_demanda&escopo=todas&descricao=1&limite=1&ids=${id}`);
+    return (r?.tarefas?.[0] as Tarefa | undefined) ?? null;
+  }, [api]);
+
   const carregar = useCallback(async () => {
     try {
-      // A mesma carga da tela de Projetos: as tarefas vêm junto dos projetos, e
-      // é dali que saem os nomes de projeto e de entrega mostrados aqui.
+      // A carga da tela de Projetos no modo do quadro: as tarefas vêm junto dos
+      // projetos, e é dali que saem os nomes de projeto e de entrega daqui.
       const [p, u, e, tags] = await Promise.all([
-        api('?action=projetos'),
+        api('?action=projetos&quadro=1'),
         api('?action=usuarios_notificaveis'),
         api('?action=tarefa_status_configs'),
         api('?action=tarefa_etiquetas'),
       ]);
-      setProjetos(p?.projetos ?? []);
+      const lista: Projeto[] = p?.projetos ?? [];
+      setProjetos(lista);
+      setResumoArquivo(p?.arquivo ?? null);
+      setContadas(new Map(tarefasDosProjetos(lista).map(t => [t.id, t])));
       setPessoas(u?.usuarios ?? []);
       if (e?.statuses?.length) setEtapas(e.statuses);
       setEtiquetas(tags?.etiquetas ?? []);
@@ -376,10 +553,23 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
 
   const recarregar = useCallback(async () => {
     const marca = mudancasRef.current;
-    const p = await api('?action=projetos');
+    const chave = chaveDoFiltroRef.current;
+    const [p, conta] = await Promise.all([
+      api('?action=projetos&quadro=1'),
+      // Com recorte ligado, a conta do arquivo é a do recorte, e ela também
+      // muda com o gesto que pediu esta recarga.
+      chave ? contarArquivo(chave) : Promise.resolve(null),
+    ]);
     if (marca !== mudancasRef.current) return;
-    if (p?.projetos) setProjetos(p.projetos);
-  }, [api]);
+    if (!p?.projetos) return;
+    const novos = comArquivoDaMemoria(p.projetos, projetosRef.current, arquivoRef.current);
+    setProjetos(novos);
+    if (p.arquivo) setResumoArquivo(p.arquivo);
+    if (chave && conta?.totais && chave === chaveDoFiltroRef.current) setTotaisDoRecorte({ chave, totais: conta.totais });
+    // As contas acabaram de ser feitas sobre o que está gravado, e o que está
+    // gravado é o que a tela tem: a diferença volta a zero.
+    setContadas(new Map(tarefasDosProjetos(novos).map(t => [t.id, t])));
+  }, [api, contarArquivo]);
 
   // A aba fica aberta o dia inteiro, e o quadro muda pelas mãos do time. Sem
   // isto ele mostra o estado do momento em que foi aberto e só se atualiza
@@ -490,82 +680,171 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     onFiltroAplicado?.();
   }, [filtroInicial?.nonce]);
 
-  /** Toda tarefa de todo projeto visível, já com o projeto ao lado: a tela é
-   *  transversal, e sem isso cada card teria que procurar o dono. */
-  const tarefas = useMemo<TarefaComProjeto[]>(() => {
-    const porId = new Map(projetos.map(p => [p.id, p]));
-    // Uma linha por tarefa, e não uma por projeto dela: a tarefa que vale para
-    // dois projetos aparece na lista de cada um deles na tela de Projetos, mas
-    // aqui, onde a lista é transversal, ela é uma só.
-    const unicas = new Map<number, TarefaComProjeto>();
-    for (const p of projetos) {
-      for (const tarefa of p.tarefas ?? []) {
-        if (unicas.has(tarefa.id)) continue;
-        const ids = tarefa.projetos?.length ? tarefa.projetos : [tarefa.projeto_id];
-        const dela = ids.map(id => porId.get(id)).filter((x): x is Projeto => !!x);
-        unicas.set(tarefa.id, {
-          ...tarefa,
-          // O principal, quando esta pessoa o enxerga: senão, o projeto por onde
-          // a tarefa chegou até ela.
-          projeto: porId.get(tarefa.projeto_id) ?? p,
-          projetosDela: dela.length ? dela : [p],
-        });
-      }
-    }
-    return [...unicas.values()];
-  }, [projetos]);
+  const tarefas = useMemo(() => tarefasDosProjetos(projetos), [projetos]);
 
-  const filtradas = useMemo(() => {
+  /** A busca, como a regra compartilhada a lê. A descrição de quem veio sem
+   *  ela casa pela lista que o servidor achou - e só para a busca de agora:
+   *  a lista de uma busca anterior não responde pela nova. */
+  const contextoDoFiltro = useMemo<ContextoDoFiltro<TarefaComProjeto>>(() => {
     const q = semAcento(busca.trim());
-    const numero = numeroNaBusca(busca);
-    /** O nome da entrega a que a tarefa pertence. A busca inclui ele porque é
-     *  assim que a entrega é chamada em voz alta - ninguém procura "as tarefas
-     *  do projeto X que estão na entrega 12", procura pelo nome dela. O título
-     *  mora no projeto, e não na tarefa: a tarefa só carrega o id. */
-    const entregaDe = (t: TarefaComProjeto) =>
-      entregasDa(t).map(id => tituloDeEntrega.get(id) ?? '').join(' ');
-    const lista = tarefas.filter(t =>
-      (!soMinhas || (!!usuario && (t.responsaveis ?? []).includes(usuario.id))) &&
-      (!soRetornadas || retornoAceso(t, regraRetorno)) &&
-      (!soChamados || veioDeChamado(t)) &&
-      // Filtrar por projeto acha a tarefa que apenas passa por ele, e não só a
-      // que nasceu lá.
-      (fProjeto.length === 0 || t.projetosDela.some(p => fProjeto.includes(p.nome))) &&
-      (fStatus.length === 0 || fStatus.includes(t.status)) &&
-      // Basta um dos donos casar: quem filtra por uma pessoa quer as tarefas
-      // dela, inclusive as que ela divide com outra.
-      (fResponsavel.length === 0 || nomesDosDonos(t, pessoas).some(n => fResponsavel.includes(n))) &&
-      (fEtiqueta.length === 0 || t.etiquetas.some(e => fEtiqueta.includes(e))) &&
-      (fComplexidade.length === 0 || fComplexidade.includes(t.complexidade ?? '')) &&
-      (fEntrega.length === 0 || entregasDa(t).some(id => fEntrega.includes(String(id)))) &&
-      dentroDoPeriodo(t.prazo, fPrazo.de, fPrazo.ate) &&
-      (numero != null ? t.id === numero
-        : !q || semAcento(t.titulo).includes(q) || semAcento(t.descricao ?? '').includes(q)
-          || semAcento(entregaDe(t)).includes(q))
-    );
-    // Prioridade é a ordem padrão de toda lista de tarefas da casa, com o prazo
-    // desempatando dentro dela - e é também o desempate das outras ordens: duas
-    // tarefas do mesmo projeto saem da mais urgente para a menos.
-    if (recentes) return [...lista].sort((a, b) => String(b.criado_em ?? '').localeCompare(String(a.criado_em ?? '')) || b.id - a.id);
-    if (ordem === 'prioridade') return [...lista].sort((a, b) => porUrgencia(a, b) || a.id - b.id);
-    const chave: Record<string, (t: TarefaComProjeto) => string | number> = {
-      // Sem prazo vai para o fim: o que tem data é o que cobra decisão hoje.
-      prazo: t => t.prazo ?? '9999-12-31',
-      projeto: t => semAcento(t.projeto.nome),
-      titulo: t => semAcento(t.titulo),
+    const achadas = achadasNaDescricao?.q === q ? achadasNaDescricao.ids : null;
+    return {
+      projetosDe: t => t.projetosDela.map(p => p.nome),
+      pessoas,
+      tituloDeEntrega: id => tituloDeEntrega.get(id),
+      regraRetorno,
+      descricaoCasa: t => !!achadas?.has(t.id),
     };
-    const de = chave[ordem] ?? chave.prazo;
-    return [...lista].sort((a, b) => {
-      const va = de(a), vb = de(b);
-      return va < vb ? -1 : va > vb ? 1 : porUrgencia(a, b) || a.id - b.id;
-    });
-  }, [tarefas, tituloDeEntrega, fProjeto, fStatus, fResponsavel, fEtiqueta, fEntrega, fComplexidade, fPrazo, busca, ordem,
-    soMinhas, soRetornadas, soChamados, regraRetorno, recentes, usuario]);
+  }, [busca, achadasNaDescricao, pessoas, tituloDeEntrega, regraRetorno]);
+  const casa = useCallback((t: TarefaComProjeto) => casaComOFiltro(t, filtro, contextoDoFiltro),
+    [filtro, contextoDoFiltro]);
 
-  const grupos = useMemo(
-    () => montarGrupos(filtradas, agrupamento, etapas),
-    [filtradas, agrupamento, etapas],
-  );
+  // O servidor procura a busca dentro da descrição, que a tela não tem. Vale
+  // para todas as tarefas, do arquivo também: a página do arquivo que veio
+  // por causa da descrição tem de continuar na tela.
+  useEffect(() => {
+    const q = buscaParada.trim();
+    if (!q || numeroNaBusca(q) != null) { setAchadasNaDescricao(null); return; }
+    let vivo = true;
+    void api(`?action=tarefas_sob_demanda&escopo=todas&so_ids=1&f=${encodeURIComponent(JSON.stringify({ busca: q }))}`)
+      .then(r => {
+        if (vivo && Array.isArray(r?.ids)) {
+          setAchadasNaDescricao({ q: semAcento(q), ids: new Set(r.ids.map(Number)) });
+        }
+      });
+    return () => { vivo = false; };
+  }, [buscaParada, api]);
+
+  /** O que casa com o recorte, na ordem da tela. A ordem é a mesma regra que o
+   *  servidor usa nas páginas do arquivo: a página que chega encaixa no fim. */
+  const filtradas = useMemo(() => tarefas.filter(casa)
+    .sort(compararTarefas<TarefaComProjeto>(ordem, recentes, t => t.projeto.nome)),
+  [tarefas, casa, ordem, recentes]);
+
+  // ── O arquivo ─────────────────────────────────────────────────────────────
+
+  /** Mudou o recorte ou a ordem: as páginas que desceram eram de outra fila e
+   *  saem da tela (menos a tarefa aberta na ficha), e a conta do arquivo é
+   *  refeita para o recorte novo. As colunas abertas pedem a primeira página
+   *  de novo sozinhas. */
+  const formId = form?.id ?? null;
+  const formIdRef = useRef(formId);
+  formIdRef.current = formId;
+  const paginasRef = useRef(paginas);
+  paginasRef.current = paginas;
+  /** O recorte de que são as páginas na tela. Nulo antes da carga. */
+  const chaveProcessada = useRef<string | null>(null);
+  useEffect(() => {
+    if (carregando || arquivo.size === 0) return;
+    if (chaveProcessada.current === chaveDasPaginas) return;
+    const mudou = chaveProcessada.current !== null;
+    chaveProcessada.current = chaveDasPaginas;
+    // A tela depois de tirar as páginas é a referência da conta: um gesto que
+    // vier depois entra pela diferença. E as páginas que saem saem da
+    // referência também - senão a diferença as contaria como tarefas apagadas.
+    const ficam = mudou ? semArquivo(projetosRef.current, arquivo, formIdRef.current) : projetosRef.current;
+    if (mudou) {
+      setProjetos(ps => semArquivo(ps, arquivo, formIdRef.current));
+      setPaginas({});
+      paginasRef.current = {};
+    }
+    setContadas(new Map(tarefasDosProjetos(ficam).map(t => [t.id, t])));
+    const chave = chaveDoFiltro;
+    if (!chave) return;
+    // Chegou depois de o recorte mudar de novo: é a conta de outro recorte.
+    void contarArquivo(chave).then(r => {
+      if (r?.totais && chave === chaveDoFiltroRef.current) setTotaisDoRecorte({ chave, totais: r.totais });
+    });
+  }, [chaveDasPaginas, carregando, arquivo, contarArquivo]);
+
+  /** A próxima página de uma etapa do arquivo. Pedida pela coluna quando o fim
+   *  dela aparece; uma de cada vez, e nenhuma depois da última. */
+  const carregarPagina = useCallback(async (etapa: string) => {
+    const estado = paginasRef.current[etapa];
+    if (estado?.carregando || (estado && estado.proximo == null)) return;
+    // Recusada há pouco: espera antes de pedir de novo. O fim da coluna à vista
+    // pede a cada render, e sem a pausa uma falha viraria uma rajada.
+    if (estado?.falhouEm && Date.now() - estado.falhouEm < 4000) return;
+    const chave = chaveDasPaginasRef.current;
+    const cursor = estado?.proximo ?? '0';
+    setPaginas(p => ({ ...p, [etapa]: { proximo: cursor, carregando: true } }));
+    paginasRef.current = { ...paginasRef.current, [etapa]: { proximo: cursor, carregando: true } };
+    const params = new URLSearchParams({
+      action: 'tarefas_sob_demanda', etapa, cursor, limite: String(PAGINA_DO_ARQUIVO),
+      ordem, recentes: recentes ? '1' : '0', f: chaveDoFiltroRef.current ?? '{}',
+    });
+    const r = await api(`?${params.toString()}`);
+    // O recorte mudou no caminho: a página é de uma fila que não está mais na tela.
+    if (chave !== chaveDasPaginasRef.current) return;
+    if (!Array.isArray(r?.tarefas)) {
+      setPaginas(p => ({ ...p, [etapa]: { proximo: cursor, carregando: false, falhouEm: Date.now() } }));
+      toast('error', 'Não foi possível carregar', `As tarefas de "${etapa}" não vieram. Role de novo para tentar.`);
+      return;
+    }
+    const novas = r.tarefas as Tarefa[];
+    setProjetos(ps => juntarTarefas(ps, novas));
+    // Desceram como o servidor as contou: entram na referência da conta, para
+    // não serem somadas de novo pela diferença.
+    setContadas(c => {
+      const m = new Map(c);
+      for (const t of tarefasDosProjetos(juntarTarefas(projetosRef.current, novas))) {
+        if (!m.has(t.id) && novas.some(n => n.id === t.id)) m.set(t.id, t);
+      }
+      return m;
+    });
+    setPaginas(p => ({ ...p, [etapa]: { proximo: r.proximo ?? null, carregando: false } }));
+  }, [api, ordem, recentes, toast]);
+
+  /** Quantas cada etapa do arquivo tem: a conta do servidor (do recorte, ou a
+   *  da carga sem recorte) mais o que os gestos daqui mudaram desde ela. Nunca
+   *  menos do que já está desenhado. */
+  const totaisDoArquivo = useMemo(() => {
+    const base = chaveDoFiltro
+      ? (totaisDoRecorte?.chave === chaveDoFiltro ? totaisDoRecorte.totais : null)
+      : resumoArquivo?.totais ?? null;
+    const diferenca: Record<string, number> = {};
+    const soma = (t: TarefaComProjeto | undefined, d: number) => {
+      if (t && arquivo.has(t.status) && casa(t)) diferenca[t.status] = (diferenca[t.status] ?? 0) + d;
+    };
+    const agora = new Map(tarefas.map(t => [t.id, t]));
+    for (const [id, antes] of contadas) {
+      const depois = agora.get(id);
+      if (depois === antes) continue;
+      soma(antes, -1);
+      soma(depois, 1);
+    }
+    for (const t of tarefas) if (!contadas.has(t.id)) soma(t, 1);
+    const totais: Record<string, number> = {};
+    for (const etapa of arquivo) {
+      const naTela = filtradas.filter(t => t.status === etapa).length;
+      totais[etapa] = base?.[etapa] == null ? naTela : Math.max(base[etapa] + (diferenca[etapa] ?? 0), naTela);
+    }
+    return totais;
+  }, [chaveDoFiltro, totaisDoRecorte, resumoArquivo, arquivo, casa, tarefas, contadas, filtradas]);
+
+  /** O que vai para a tela. Fora do agrupamento por status, o arquivo fica de
+   *  fora: ele mora nas colunas dele, e espalhado por projeto ou prioridade
+   *  apareceria só a parte que já desceu, contada pela metade. */
+  const naTela = useMemo(() => (agrupamento === 'status'
+    ? filtradas : filtradas.filter(t => !arquivo.has(t.status))), [filtradas, agrupamento, arquivo]);
+
+  const grupos = useMemo(() => montarGrupos(naTela, agrupamento, etapas).map(g => {
+    if (agrupamento !== 'status' || !arquivo.has(g.chave)) return g;
+    const pag = paginas[g.chave];
+    return {
+      ...g,
+      total: totaisDoArquivo[g.chave] ?? g.tarefas.length,
+      arquivo: {
+        temMais: !pag || pag.carregando || pag.proximo != null,
+        onMais: () => void carregarPagina(g.chave),
+        versao: `${pag?.proximo ?? '-'}|${pag?.carregando ? 1 : 0}|${pag?.falhouEm ?? 0}`,
+      },
+      assinatura: chaveDasPaginas,
+    };
+  }), [naTela, agrupamento, etapas, arquivo, paginas, totaisDoArquivo, carregarPagina, chaveDasPaginas]);
+
+  /** Quantas o recorte tem, com o arquivo inteiro e não só o que desceu. */
+  const totalDoRecorte = grupos.reduce((n, g) => n + (g.total ?? g.tarefas.length), 0);
 
   // Os cartões contam o que está na tela: mexer num filtro e ver o número
   // parado faria duvidar de qual dos dois está certo.
@@ -603,41 +882,55 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   const opcoes = useMemo(() => {
     const uniq = (vs: (string | null)[]) =>
       [...new Set(vs.filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    // O que está na tela mais o que o arquivo usa, que vem resumido na carga:
+    // a etiqueta que só sobrou em tarefa concluída continua filtrável.
+    const usos = resumoArquivo?.usos;
+    const projetosEmUso = [
+      ...tarefas.flatMap(t => t.projetosDela),
+      ...projetos.filter(p => usos?.projetos.includes(p.id)),
+    ];
+    const complexidadesEmUso = new Set([
+      ...tarefas.map(t => t.complexidade ?? ''), ...(usos?.complexidades ?? []),
+    ]);
     return {
       // O cliente na segunda linha: a casa tem dois projetos com o mesmo nome, e
       // numa lista de nomes soltos eles sao a mesma linha duas vezes. O filtro
       // casa por nome, entao nome repetido em dois clientes mostra os dois - e
       // e isso que ele vai filtrar.
-      projeto: uniq(tarefas.flatMap(t => t.projetosDela.map(p => p.nome))).map(v => ({
+      projeto: uniq(projetosEmUso.map(p => p.nome)).map(v => ({
         value: v,
         label: v,
-        sub: [...new Set(tarefas
-          .flatMap(t => t.projetosDela)
+        sub: [...new Set(projetosEmUso
           .filter(p => p.nome === v)
           .map(p => p.cliente_nome)
           .filter((c): c is string => !!c))].join(', ') || null,
       })),
-      status: uniq(tarefas.map(t => t.status)).map(v => ({ value: v, label: v })),
-      responsavel: uniq(tarefas.flatMap(t => nomesDosDonos(t, pessoas))).map(v => ({ value: v, label: v })),
-      etiqueta: uniq(tarefas.flatMap(t => t.etiquetas)).map(v => ({ value: v, label: v })),
+      status: uniq([
+        ...tarefas.map(t => t.status),
+        ...Object.entries(resumoArquivo?.totais ?? {}).filter(([, n]) => n > 0).map(([e]) => e),
+      ]).map(v => ({ value: v, label: v })),
+      responsavel: uniq([
+        ...tarefas.flatMap(t => nomesDosDonos(t, pessoas)),
+        ...nomesDosDonos({ responsaveis: usos?.responsaveis ?? [] }, pessoas),
+      ]).map(v => ({ value: v, label: v })),
+      etiqueta: uniq([...tarefas.flatMap(t => t.etiquetas), ...(usos?.etiquetas ?? [])])
+        .map(v => ({ value: v, label: v })),
       // Na ordem da escala, e não na de chegada. "Sem complexidade" só entra
       // quando existe alguma tarefa assim - que é quase sempre, no começo.
       complexidade: [
-        ...COMPLEXIDADES.filter(c => tarefas.some(t => t.complexidade === c))
+        ...COMPLEXIDADES.filter(c => complexidadesEmUso.has(c))
           .map(c => ({ value: c as string, label: c as string })),
-        ...(tarefas.some(t => !t.complexidade)
-          ? [{ value: '', label: 'Sem complexidade' }] : []),
+        ...(complexidadesEmUso.has('') ? [{ value: '', label: 'Sem complexidade' }] : []),
       ],
       // A opção guarda o id e mostra o título: nomes se repetem entre projetos.
-      entrega: [...new Map(tarefas
-        .flatMap(t => entregasDa(t))
+      entrega: [...new Map([...tarefas.flatMap(t => entregasDa(t)), ...(usos?.entregas ?? [])]
         .map(id => [String(id), tituloDeEntrega.get(id) ?? '']))
         .entries()]
         .filter(([, label]) => label)
         .sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'))
         .map(([value, label]) => ({ value, label })),
     };
-  }, [tarefas, tituloDeEntrega]);
+  }, [tarefas, projetos, resumoArquivo, pessoas, tituloDeEntrega]);
 
   const contagemDeFiltros = fProjeto.length + fStatus.length + fResponsavel.length
     + fEtiqueta.length + fEntrega.length + fComplexidade.length + (fPrazo.de || fPrazo.ate ? 1 : 0);
@@ -662,10 +955,15 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     // a gravação acontece por baixo. O que aparece na lista é pintado na hora;
     // se o servidor recusar, ela volta ao que era.
     const antes = projetos;
+    // A descrição ainda a caminho não vai: o rascunho a tem vazia só porque o
+    // texto não chegou, e gravar isso apagaria o de verdade.
+    const semDescricao = r.id != null && descricaoPendenteRef.current === r.id;
+    const { descricao: _descricao, ...semTexto } = r;
+    const corpo = semDescricao ? semTexto : r;
     if (r.id) {
       const dono = pessoas.find(x => x.id === r.responsaveis[0]);
       const campos = {
-        titulo: r.titulo, descricao: r.descricao, status: r.status,
+        titulo: r.titulo, ...(semDescricao ? {} : { descricao: r.descricao }), status: r.status,
         prioridade: r.prioridade, complexidade: r.complexidade || null,
         prazo: r.prazo || null, etiquetas: r.etiquetas,
         entrega_id: r.entrega_id ? Number(r.entrega_id) : null,
@@ -690,7 +988,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     const jaCriada = !r.id && criando.current ? await criando.current : null;
     const alvo = r.id ?? jaCriada ?? undefined;
     const resposta = await api('', 'POST', {
-      action: 'salvar_tarefa', ...r, id: alvo,
+      action: 'salvar_tarefa', ...corpo, id: alvo,
       entrega_id: r.entrega_id ? Number(r.entrega_id) : null,
     }).finally(() => setSalvando(false));
     if (resposta?.error) {
@@ -898,11 +1196,12 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
    *  tarefa fora do contexto do projeto não serve nem para planilha nem para
    *  alimentar uma IA. */
   function montarPacote(
+    lista: TarefaComProjeto[],
     conversas: Map<number, ComentarioExport[]>,
     passos: Map<number, SubtarefaExport[]>,
   ): PacoteExport {
     const porProjeto = new Map<string, TarefaComProjeto[]>();
-    for (const t of filtradas) {
+    for (const t of lista) {
       const lista = porProjeto.get(t.projeto.id);
       if (lista) lista.push(t); else porProjeto.set(t.projeto.id, [t]);
     }
@@ -1006,17 +1305,37 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   }
 
   async function exportarComo(formato: FormatoExport) {
-    if (filtradas.length === 0) {
+    if (totalDoRecorte === 0 && filtradas.length === 0) {
       toast('error', 'Nada para exportar', 'O recorte atual não tem nenhuma tarefa.');
       return;
     }
-    // As duas buscas são independentes: em fila, quem exporta espera as duas
-    // somadas para ver o mesmo arquivo.
-    const ids = filtradas.map(t => t.id);
+    // O arquivo sai inteiro, e não só as páginas que desceram, e com a
+    // descrição de tudo - que a tela não tem. As duas buscas vão juntas.
+    const foraDoArquivo = filtradas.filter(t => !arquivo.has(t.status));
+    const doArquivo = new URLSearchParams({
+      action: 'tarefas_sob_demanda', descricao: '1', limite: 'tudo',
+      ordem, recentes: recentes ? '1' : '0', f: JSON.stringify(filtro),
+    });
+    const [daqui, dele] = await Promise.all([
+      foraDoArquivo.length
+        ? api(`?action=tarefas_sob_demanda&escopo=todas&descricao=1&limite=tudo&ids=${foraDoArquivo.map(t => t.id).join(',')}`)
+        : Promise.resolve({ tarefas: [] }),
+      arquivo.size ? api(`?${doArquivo.toString()}`) : Promise.resolve({ tarefas: [] }),
+    ]);
+    if (!Array.isArray(daqui?.tarefas) || !Array.isArray(dele?.tarefas)) {
+      toast('error', 'Não foi possível exportar', 'As tarefas não vieram do servidor. Tente de novo.');
+      return;
+    }
+    const texto = new Map((daqui.tarefas as Tarefa[]).map(t => [t.id, t.descricao ?? null]));
+    const lista = [
+      ...foraDoArquivo.map(t => ({ ...t, descricao: texto.get(t.id) ?? t.descricao ?? null })),
+      ...tarefasDosProjetos(juntarTarefas(projetos.map(p => ({ ...p, tarefas: [] })), dele.tarefas as Tarefa[])),
+    ].sort(compararTarefas<TarefaComProjeto>(ordem, recentes, t => t.projeto.nome));
+    const ids = lista.map(t => t.id);
     const [conversas, passos] = await Promise.all([
       buscarConversas(ids), buscarPassos(ids),
     ]);
-    exportar(formato, montarPacote(conversas, passos));
+    exportar(formato, montarPacote(lista, conversas, passos));
     if (formato === 'pdf') {
       toast('info', 'Escolha "Salvar como PDF"', 'O PDF sai pela caixa de impressão do navegador.');
     }
@@ -1076,6 +1395,8 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   async function fecharTarefa() {
     const atual = form;
     setForm(null);
+    setDescricaoPendente(null);
+    descricaoPendenteRef.current = null;
     if (!atual || nasceuAssim.current === null) return;
     const intacta = JSON.stringify({ ...atual, id: undefined }) === nasceuAssim.current;
     nasceuAssim.current = null;
@@ -1096,11 +1417,18 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
    *  para a cópia nascer na mesma coluna e no mesmo dia da original. Só o título
    *  ganha " (cópia)", senão ficam duas linhas idênticas no quadro. */
   async function duplicar(t: Tarefa) {
+    // A cópia leva a descrição, e a tarefa do quadro veio sem ela: busca antes.
+    // Sem o texto, a cópia não sai - sairia pela metade sem ninguém notar.
+    const descricao = typeof t.descricao === 'string' ? t.descricao : (await buscarTarefa(t.id))?.descricao;
+    if (descricao === undefined) {
+      toast('error', 'Não foi possível duplicar', 'A tarefa original não veio do servidor. Tente de novo.');
+      return;
+    }
     const r = await api('', 'POST', {
       action: 'salvar_tarefa',
       projeto_id: t.projeto_id, projetos: t.projetos ?? [t.projeto_id],
       entrega_id: t.entrega_id,
-      titulo: `${t.titulo} (cópia)`, descricao: t.descricao,
+      titulo: `${t.titulo} (cópia)`, descricao,
       status: t.status, prioridade: t.prioridade, complexidade: t.complexidade ?? '',
       responsavel_id: t.responsavel_id, prazo: t.prazo, etiquetas: t.etiquetas,
       concluida_em: t.concluida_em,
@@ -1110,7 +1438,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     // uma listagem inteira.
     if (r?.id) {
       inserirTarefa({
-        ...t, id: Number(r.id), titulo: `${t.titulo} (cópia)`,
+        ...t, id: Number(r.id), titulo: `${t.titulo} (cópia)`, descricao,
         ordem: Number(r.ordem ?? t.ordem),
         criado_em: String(r.criado_em ?? new Date().toISOString()),
         comentarios: 0, anexos: 0,
@@ -1120,17 +1448,44 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     reconciliar();
   }
 
-  const abrirEdicao = (t: Tarefa) => setForm({
-    id: t.id, projeto_id: t.projeto_id,
-    // O campo "Também em" mostra os outros, sem o principal.
-    projetos: (t.projetos ?? []).filter(id => id !== t.projeto_id),
-    entrega_id: t.entrega_id ? String(t.entrega_id) : '',
-    entregas: entregasDa(t).slice(1).map(String),
-    titulo: t.titulo, descricao: t.descricao ?? '', status: t.status,
-    prioridade: t.prioridade ?? PRIORIDADE_PADRAO, complexidade: t.complexidade ?? '',
-    responsaveis: t.responsaveis ?? [],
-    prazo: t.prazo ?? '', etiquetas: t.etiquetas,
-  });
+  /** A ficha abre no clique, e a descrição - que a carga do quadro não traz -
+   *  desce em seguida. Enquanto ela não chega, o campo mostra o giro e a
+   *  gravação não a manda (ver `salvar`). */
+  function abrirEdicao(t: Tarefa) {
+    const semTexto = typeof t.descricao !== 'string';
+    setForm({
+      id: t.id, projeto_id: t.projeto_id,
+      // O campo "Também em" mostra os outros, sem o principal.
+      projetos: (t.projetos ?? []).filter(id => id !== t.projeto_id),
+      entrega_id: t.entrega_id ? String(t.entrega_id) : '',
+      entregas: entregasDa(t).slice(1).map(String),
+      titulo: t.titulo, descricao: t.descricao ?? '', status: t.status,
+      prioridade: t.prioridade ?? PRIORIDADE_PADRAO, complexidade: t.complexidade ?? '',
+      responsaveis: t.responsaveis ?? [],
+      prazo: t.prazo ?? '', etiquetas: t.etiquetas,
+    });
+    setDescricaoPendente(semTexto ? t.id : null);
+    descricaoPendenteRef.current = semTexto ? t.id : null;
+    if (!semTexto) return;
+    void buscarTarefa(t.id).then(cheia => {
+      // Outra ficha abriu, ou esta fechou, enquanto o texto vinha.
+      if (descricaoPendenteRef.current !== t.id) return;
+      if (!cheia) {
+        // Sem o texto a descrição continua travada: liberar o campo vazio
+        // deixaria gravar o nada por cima do que está no banco.
+        toast('error', 'A descrição não veio', 'Feche a tarefa e abra de novo para editar a descrição.');
+        return;
+      }
+      const texto = cheia.descricao ?? '';
+      setForm(f => (f?.id === t.id ? { ...f, descricao: texto } : f));
+      // Fica guardada na lista, para a próxima abertura não buscar de novo.
+      setProjetos(ps => ps.map(p => ({
+        ...p, tarefas: (p.tarefas ?? []).map(x => (x.id === t.id ? { ...x, descricao: texto } : x)),
+      })));
+      setDescricaoPendente(null);
+      descricaoPendenteRef.current = null;
+    });
+  }
 
   // Só a ficha: quando ela fecha, a camada inteira vai junto.
   const fichaJaAbriu = useRef(false);
@@ -1143,23 +1498,45 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   // A gaveta da tarefa que veio da busca, assim que ela aparece na listagem.
   // Os filtros são limpos junto: achar pelo nome e cair numa tela que esconde
   // justamente aquela tarefa seria o mesmo que não ter achado.
+  /** O link que foi pedido ao servidor, e se a resposta ainda está a caminho. */
+  const alvoBuscado = useRef<{ id: number; buscando: boolean } | null>(null);
   useEffect(() => {
     if (alvoDaBusca == null) return;
     const t = tarefas.find(x => x.id === alvoDaBusca);
     if (!t) {
+      if (carregando) return;
       // A listagem já chegou e a tarefa não está nela: o link aponta para uma
-      // tarefa excluída, ou para um projeto que esta pessoa não enxerga.
-      // Esperar calado deixaria a tela parada sem dizer por quê.
-      if (!carregando) {
+      // tarefa excluída, para um projeto que esta pessoa não enxerga - ou só
+      // para uma do arquivo, que não vem na carga. Pede ao servidor antes de
+      // dizer que não existe.
+      const naoAchou = () => {
         setAlvoDaBusca(null);
         onAbriu?.();
         esquecerFicha('tarefas');
         toast('error', 'Tarefa não encontrada',
           'O link aponta para uma tarefa que não existe mais ou que você não pode ver.');
         if (soFicha) onFechouFicha?.();
+      };
+      const pedido = alvoBuscado.current;
+      if (pedido?.id === alvoDaBusca) {
+        // A resposta já veio e não trouxe a tarefa; a caminho, espera.
+        if (!pedido.buscando) naoAchou();
+        return;
       }
+      const id = alvoDaBusca;
+      alvoBuscado.current = { id, buscando: true };
+      void buscarTarefa(id).then(achada => {
+        alvoBuscado.current = { id, buscando: false };
+        const juntos = achada ? juntarTarefas(projetosRef.current, [achada]) : null;
+        const dela = juntos && tarefasDosProjetos(juntos).find(x => x.id === id);
+        if (!juntos || !dela) { naoAchou(); return; }
+        setProjetos(juntos);
+        // Veio como o servidor a conta: entra na referência da conta do arquivo.
+        setContadas(c => new Map(c).set(id, dela));
+      });
       return;
     }
+    alvoBuscado.current = null;
     setAlvoDaBusca(null);
     setFProjeto([]);
     setFStatus([]);
@@ -1195,6 +1572,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
           etq={etq}
           pessoas={pessoas}
           salvando={salvando}
+          descricaoCarregando={descricaoPendente != null && descricaoPendente === form.id}
           somenteLeitura={!podeEditar}
           podeComentar={pode('tarefas:comentar')}
           api={api}
@@ -1349,7 +1727,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
             celular, sobem numa folha). */}
         <FiltrosDoPainel aberto={filtrosAbertos} onFechar={() => setFiltrosAbertos(false)}
           temFiltro={temFiltro} onLimpar={limparFiltros}
-          total={filtradas.length} singular="tarefa" plural="tarefas">
+          total={totalDoRecorte} singular="tarefa" plural="tarefas">
           <FilterDropdown label="Projeto" values={fProjeto} options={opcoes.projeto} onChange={setFProjeto} />
           <FilterDropdown label="Status" values={fStatus} options={opcoes.status} onChange={setFStatus} />
           <FilterDropdown label="Responsável" values={fResponsavel} options={opcoes.responsavel} onChange={setFResponsavel} />
@@ -1368,7 +1746,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
         view === 'quadro'
           ? <SkeletonCards cards={8} />
           : <SkeletonTabela linhas={7} colunas={[1, 4, 2, 2, 2, 2, 1, 1]} />
-      ) : filtradas.length === 0 ? (
+      ) : totalDoRecorte === 0 ? (
         <div className="admin-empty">
           <p style={{ color: 'var(--gray2)', marginBottom: 6 }}><IconInbox size={34} /></p>
           {/* Os atalhos da barra também recortam: com eles ligados e nada à
@@ -1386,7 +1764,14 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
         <>
         <p className="quadro-titulo">
           Todas as tarefas
-          <span>(<ContaAnimada valor={filtradas.length} /> {filtradas.length === 1 ? 'tarefa' : 'tarefas'})</span>
+          <span>(<ContaAnimada valor={totalDoRecorte} /> {totalDoRecorte === 1 ? 'tarefa' : 'tarefas'})</span>
+          {/* Fora do agrupamento por status o arquivo não aparece: dizer onde
+              ele está evita que a conta menor pareça tarefa sumida. */}
+          {agrupamento !== 'status' && arquivo.size > 0 && (
+            <span className="quadro-titulo-nota surge">
+              {[...arquivo].join(' e ')} ficam no agrupamento por status
+            </span>
+          )}
         </p>
         <Quadro grupos={grupos} pessoas={pessoas} agrupamento={agrupamento} et={et} etq={etq} podeEditar={podeEditar}
           abertaId={form?.id ?? null}
@@ -1531,6 +1916,55 @@ function CaixaDaTarefa({ t, sel }: { t: TarefaComProjeto; sel: Selecao }) {
   );
 }
 
+// ── O fim do arquivo ────────────────────────────────────────────────────────
+
+/** O giro no fim de um bloco do arquivo, que é também quem pede a próxima
+ *  página: quando ele entra na área visível (com folga, para a página chegar
+ *  antes de a rolagem bater no fim), chama `onVer`.
+ *
+ *  O observador é um só, da montagem ao fim: refeito a cada desenho, ele era
+ *  desligado antes de avisar enquanto o número da coluna animava, e a
+ *  primeira página não vinha. Quando uma página termina de chegar (`versao`
+ *  muda), o giro é observado de novo: se desceu mas continua à vista - coluna
+ *  curta, tela alta -, o observador não avisaria sozinho (para ele nada
+ *  mudou), e a coluna pararia no meio. Pedido repetido não sai: quem carrega
+ *  ignora enquanto uma página está a caminho. */
+function MaisDoArquivo({ onVer, raiz, versao }: {
+  onVer: () => void;
+  /** A caixa que rola, quando não é a página (o corpo da coluna do quadro). */
+  raiz?: React.RefObject<HTMLElement>;
+  /** Muda a cada página que chega. */
+  versao: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const aoVer = useRef(onVer);
+  aoVer.current = onVer;
+  const observador = useRef<IntersectionObserver | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      vistos => { if (vistos.some(v => v.isIntersecting)) aoVer.current(); },
+      { root: raiz?.current ?? null, rootMargin: '240px' },
+    );
+    io.observe(el);
+    observador.current = io;
+    return () => { io.disconnect(); observador.current = null; };
+  }, [raiz]);
+  useEffect(() => {
+    const el = ref.current;
+    const io = observador.current;
+    if (!el || !io) return;
+    io.unobserve(el);
+    io.observe(el);
+  }, [versao]);
+  return (
+    <div ref={ref} className="dux-spinner-row" aria-label="Carregando mais tarefas">
+      <span className="dux-spinner sm" />
+    </div>
+  );
+}
+
 // ── Quadro ──────────────────────────────────────────────────────────────────
 
 /** Carência antes de uma etapa recolhida voltar a recolher (ms). */
@@ -1588,7 +2022,7 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
   }, []);
   // Confere ao montar e a cada mudança na lista: card que entra ou sai muda o
   // que há para rolar.
-  useEffect(conferirFim, [conferirFim, grupo.tarefas.length, aberta]);
+  useEffect(conferirFim, [conferirFim, grupo.tarefas.length, aberta, grupo.arquivo?.temMais]);
   const abrirTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fecharTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const limparAbrir = () => { if (abrirTimer.current) { clearTimeout(abrirTimer.current); abrirTimer.current = null; } };
@@ -1596,7 +2030,9 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
   useEffect(() => () => { limparAbrir(); limparFechar(); }, []);
 
   const tarefas = grupo.tarefas;
-  const recolhivel = tarefas.length === 0 || !!grupo.recolhida;
+  /** Quantas a etapa tem: no arquivo, mais do que as que já desceram. */
+  const total = grupo.total ?? tarefas.length;
+  const recolhivel = total === 0 || !!grupo.recolhida;
 
   function agendarFechar() {
     limparFechar();
@@ -1638,7 +2074,7 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
       {recolhivel && (
         <div className="kanban-rail" aria-hidden="true">
           <span className="kanban-dot" style={{ background: grupo.cor }} />
-          {tarefas.length > 0 && <span className="kanban-rail-count">{tarefas.length}</span>}
+          {total > 0 && <span className="kanban-rail-count">{total}</span>}
         </div>
       )}
 
@@ -1651,7 +2087,7 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
         </div>
         {/* O subtotal colado no titulo: e a contagem daquela etapa, e no canto
             direito ele lia como um numero solto da coluna. */}
-        <span className="kanban-conta-bolha"><ContaAnimada valor={tarefas.length} /></span>
+        <span className="kanban-conta-bolha"><ContaAnimada valor={total} /></span>
         {/* Marca a coluna inteira: o pedido comum é "todas desta etapa", e
             clicar card a card é o que a seleção existe para evitar. */}
         {selecao && <CaixaDoGrupoDeTarefas grupo={grupo} sel={selecao} />}
@@ -1743,7 +2179,12 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
           />
           );
         })}
-        {tarefas.length === 0 && (
+        {/* O fim da coluna do arquivo: aparecendo, pede a próxima página. Só
+            com a coluna à vista - recolhida, ela não pede nada. */}
+        {grupo.arquivo?.temMais && (!recolhivel || aberta) && (
+          <MaisDoArquivo raiz={corpo} onVer={grupo.arquivo.onMais} versao={grupo.arquivo.versao} />
+        )}
+        {total === 0 && (
           // Agrupado por cliente ou projeto o cartão não se arrasta, então o
           // convite mudaria de sentido.
           <div className="kanban-empty-slot">
@@ -1840,7 +2281,7 @@ function Lista({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sele
 }) {
   // Bloco vazio não vira seção aqui: na lista ele seria um título solto, sem o
   // alvo de arraste que justifica a coluna vazia do quadro.
-  const cheios = grupos.filter(g => g.tarefas.length > 0);
+  const cheios = grupos.filter(g => (g.total ?? g.tarefas.length) > 0);
 
   return (
     <div className={`backlog${selecao?.selecao.size ? ' selecionando' : ''}`}>
@@ -1853,7 +2294,8 @@ function Lista({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sele
             </span>
             <span className="backlog-grupo-nome">{grupo.rotulo}</span>
             <span className="backlog-grupo-qtd">
-              (<ContaAnimada valor={grupo.tarefas.length} /> {grupo.tarefas.length === 1 ? 'tarefa' : 'tarefas'})
+              (<ContaAnimada valor={grupo.total ?? grupo.tarefas.length} />{' '}
+              {(grupo.total ?? grupo.tarefas.length) === 1 ? 'tarefa' : 'tarefas'})
             </span>
           </div>
           <div className="backlog-colunas" aria-hidden="true">
@@ -1861,7 +2303,7 @@ function Lista({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sele
           </div>
           {/* A `key` e a assinatura do bloco: quando a busca ou o filtro muda o
               resultado, as linhas remontam e a entrada toca. */}
-          <div className="lista-anima" key={grupo.tarefas.map(t => t.id).join(',')}>
+          <div className="lista-anima" key={grupo.assinatura ?? grupo.tarefas.map(t => t.id).join(',')}>
             {grupo.tarefas.map(t => (
               <div key={t.id} role="button" tabIndex={0}
                 className={`backlog-linha${selecao?.selecao.has(t.id) || abertaId === t.id ? ' selecionado' : ''}${et.fecha(t.status) ? ' concluida' : ''}`}
@@ -1898,6 +2340,7 @@ function Lista({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sele
               </div>
             ))}
           </div>
+          {grupo.arquivo?.temMais && <MaisDoArquivo onVer={grupo.arquivo.onMais} versao={grupo.arquivo.versao} />}
         </section>
       ))}
     </div>
@@ -1918,7 +2361,9 @@ function Tabela({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sel
   /** A caixa do cabeçalho: marca todas as linhas da tabela, ou nenhuma. */
   onMarcarTodas?: (todas: boolean) => void;
 }) {
-  const cheios = grupos.filter(g => g.tarefas.length > 0);
+  const cheios = grupos.filter(g => (g.total ?? g.tarefas.length) > 0);
+  // A caixa de marcar todas conta as linhas que estão na tela: o resto do
+  // arquivo nem desceu, e não dá para marcar o que não se vê.
   const total = cheios.reduce((n, g) => n + g.tarefas.length, 0);
   const marcadas = selecao
     ? cheios.reduce((n, g) => n + g.tarefas.filter(t => selecao.selecao.has(t.id)).length, 0)
@@ -1969,7 +2414,7 @@ function Tabela({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sel
                     : <span className="kanban-dot" style={{ background: grupo.cor }} />}
                   {grupo.rotulo}
                   <span style={{ fontWeight: 600, color: 'var(--gray2)' }}>
-                    ({grupo.tarefas.length})
+                    ({grupo.total ?? grupo.tarefas.length})
                   </span>
                 </span>
               </td>
@@ -2029,6 +2474,11 @@ function Tabela({ grupos, pessoas, et, etq, podeExcluir, onAbrir, onExcluir, sel
                 </tr>
               );
             })}
+            {grupo.arquivo?.temMais && (
+              <tr>
+                <td colSpan={colunas}><MaisDoArquivo onVer={grupo.arquivo.onMais} versao={grupo.arquivo.versao} /></td>
+              </tr>
+            )}
           </tbody>
         ))}
       </table>

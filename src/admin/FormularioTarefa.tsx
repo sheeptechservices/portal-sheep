@@ -891,14 +891,15 @@ export function SeletorEtiquetas({ valor, opcoes, etq, onChange, desabilitado }:
 /** A tarefa nasceu de um chamado do painel do cliente: a etiqueta Chamado é
  *  posta por quem a cria (o painel e o abrir_chamado). Excluir a tarefa tira o
  *  chamado do painel, e a confirmação avisa. */
-export const veioDeChamado = (t: { etiquetas?: string[] | null }) => (t.etiquetas ?? []).includes('Chamado');
+// A regra mora com o filtro das tarefas, que o servidor também aplica.
+export { veioDeChamado } from '../lib/filtroDeTarefas';
 export const AVISO_DO_CHAMADO = 'O chamado do cliente que gerou esta tarefa também sai do painel de chamados dele.';
 export const AVISO_DOS_CHAMADOS = 'Os chamados de cliente que geraram alguma delas também saem do painel de chamados.';
 
 // ── O formulário ──────────────────────────────────────────────────────────────
 
 export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etiquetaPorPapel,
-  usuarioId, etq, pessoas, salvando, somenteLeitura, podeComentar, api,
+  usuarioId, etq, pessoas, salvando, descricaoCarregando, somenteLeitura, podeComentar, api,
   onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onEntregaCriada, onConversaMudou, embutida, semEntrada,
   externo }: {
   /** A ficha aberta pelo cliente, no quadro do projeto dele: a mesma tarefa,
@@ -927,6 +928,9 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   etq: Etiquetario;
   pessoas: Pessoa[];
   salvando: boolean;
+  /** A descrição ainda está a caminho: a tela de Tarefas abre a ficha antes
+   *  de o texto chegar. Enquanto isso o campo mostra o giro e não se edita. */
+  descricaoCarregando?: boolean;
   somenteLeitura: boolean;
   /** Sem isto o diário e a conversa não aparecem: tarefa que ainda não existe
    *  não tem histórico, e a tela que não passa `api` não sabe buscá-lo. */
@@ -1165,6 +1169,25 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
    *  da primeira gravação, e sem isso a chegada dele dispararia outra. */
   const impresso = JSON.stringify({ ...rascunho, id: undefined });
   const ultimoGravado = useRef(impresso);
+
+  /** A descrição que chega depois de a ficha abrir é o ponto de partida, e não
+   *  uma alteração: sem isto a chegada dela gravaria a tarefa de novo. Só ela
+   *  entra no que conta como gravado - o que se mexeu enquanto ela vinha
+   *  continua pendente. Vem antes da gravação automática, que é o efeito que
+   *  compara. */
+  const descricaoVinha = useRef(!!descricaoCarregando);
+  // A referência muda fora do render; o rodapé ("Alterações não gravadas") é
+  // calculado nele, e precisa de um render novo para ler o ajuste.
+  const [, reler] = useState(0);
+  useEffect(() => {
+    if (descricaoVinha.current && !descricaoCarregando && ultimoGravado.current) {
+      const gravado = JSON.parse(ultimoGravado.current);
+      ultimoGravado.current = JSON.stringify({ ...gravado, descricao: rascunho.descricao });
+      reler(n => n + 1);
+    }
+    descricaoVinha.current = !!descricaoCarregando;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [descricaoCarregando]);
   const podeGravar = !somenteLeitura
     && !!rascunho.titulo.trim()
     // A etiqueta que pede explicação segura a gravação: o servidor recusaria, e
@@ -1373,7 +1396,13 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 já a deixava "não vazia" - a condição virava falsa, o campo
                 sumia no meio da frase e o resto do que se escrevia caía fora
                 da tela. */}
-            {!somenteLeitura && (editandoDesc || !rascunho.descricao.trim()) ? (
+            {descricaoCarregando ? (
+              // O texto ainda vem do servidor. O giro no lugar dele, e nada de
+              // campo: escrever agora seria escrever por cima do que vem.
+              <div className="form-input texto-rico-caixa">
+                <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>
+              </div>
+            ) : !somenteLeitura && (editandoDesc || !rascunho.descricao.trim()) ? (
               /* Cresce com o texto até 260px. Altura fixa escondia o que já
                  estava escrito - quem abria uma tarefa de dez linhas via três, e
                  rolava dentro de uma caixa dentro de um painel que também rola.

@@ -280,7 +280,9 @@ export interface Tarefa {
    *  principal (ver `entregasDa`). */
   entregas?: number[];
   titulo: string;
-  descricao: string | null;
+  /** Ausente na carga da tela de Tarefas, que viaja sem o texto: ele desce
+   *  quando a ficha abre. Ausente não é vazia - não grave por cima. */
+  descricao?: string | null;
   status: string;
   prioridade: string;
   /** Quanto trabalho ela dá: Difícil, Moderada ou Simples. Vazia enquanto

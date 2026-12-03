@@ -20155,6 +20155,8 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   color: var(--texto-forte);
 }
 .quadro-titulo span { font-weight: 400; color: var(--gray2); }
+/* Onde está o que a conta não mostra: o arquivo, fora do agrupamento por status. */
+.quadro-titulo .quadro-titulo-nota { margin-left: 6px; font-size: 12px; }
 .visao-quadro .kanban-board {
   margin: 0 16px 16px;
   padding: 0;
