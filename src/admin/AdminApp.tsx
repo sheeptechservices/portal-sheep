@@ -1357,7 +1357,10 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   const contar = useCallback(() => {
     const ler = (acao: string) => fetch(`/api/admin-data?action=${acao}`, { headers: { 'x-admin-session': token } })
       .then(r => (r.ok ? r.json() : null)).catch(() => null);
-    void Promise.all([ler('projetos'), ler('tarefa_status_configs'), ler('painel_comercial&meses=1'),
+    // A carga leve do quadro: o menu só lê os projetos e a etapa das tarefas
+    // abertas, e ela traz as duas coisas sem as descrições e sem o arquivo
+    // (que não entra na conta de abertas de qualquer jeito).
+    void Promise.all([ler('projetos&quadro=1'), ler('tarefa_status_configs'), ler('painel_comercial&meses=1'),
       ler('usuarios_notificaveis')])
       .then(([proj, etapas, comercial, usuarios]) => {
         const novas: Partial<Record<Page, number>> = {};
