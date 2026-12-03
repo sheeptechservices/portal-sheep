@@ -34,7 +34,7 @@ import { dia, prazoEmComum } from '../lib/datas';
 import { ProvedorDeAvisos } from '../components/Avisos';
 import { useToast } from '../lib/toast';
 import { COR_PRIORIDADE, ICONE_PRIORIDADE, PRIORIDADES, PRIORIDADE_PADRAO, posicaoDaPrioridade } from '../lib/prioridades';
-import { contemTermo } from '../lib/texto';
+import { contemTermo, numeroNaBusca } from '../lib/texto';
 import { entregasDa } from '../lib/entregasDaTarefa';
 import { comecarArraste, terminarArraste, useMovimentoDosCartoes, useVagaDaColuna } from '../lib/arrasteDoQuadro';
 import { CartaoDaTarefa, RegraDoRetornoNoQuadro, retornoAceso } from '../admin/CartaoDaTarefa';
@@ -480,7 +480,10 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
   };
 
   const filtradas = useMemo(() => (dados?.tarefas ?? []).filter(t => {
-    if (busca.trim() && !contemTermo(t.titulo, busca) && !contemTermo(`#${t.id}`, busca)
+    // "#12" é o número: o da tarefa ou o do chamado, que é o que o cliente vê.
+    const numero = numeroNaBusca(busca);
+    if (numero != null) { if (t.id !== numero && t.chamado !== numero) return false; }
+    else if (busca.trim() && !contemTermo(t.titulo, busca) && !contemTermo(`#${t.id}`, busca)
       && !(t.chamado != null && contemTermo(`#${t.chamado}`, busca))) return false;
     if (soMeus && !t.meu) return false;
     if (soRetornadas && !retornoAceso(t, regraRetorno)) return false;

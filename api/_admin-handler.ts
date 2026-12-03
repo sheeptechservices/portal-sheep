@@ -4874,12 +4874,15 @@ async function despacharAdminData(
 
       const digits = raw.replace(/\D/g, '');
       const LIMIT = 8;
+      // "#1014" é o número da tarefa, e só ela: a busca vai direto ao id, sem
+      // o teto das mil mais recentes, e não mistura oportunidade nem projeto.
+      const numeroDaTarefa = /^#\s*(\d+)$/.exec(raw)?.[1] ?? null;
 
       // A dobra (minúscula, sem acento, sem pontuação) acontece aqui, e não em
       // SQL: uma pilha de 37 REPLACE aninhados por coluna estoura o parser do
       // Turso antes de a consulta rodar. O funil é pequeno o bastante para o
       // filtro caber na memória - e a comparação fica igual à do resto da casa.
-      const linhas = !veOportunidades ? { rows: [] as Record<string, unknown>[] } : await db.execute(`
+      const linhas = !veOportunidades || numeroDaTarefa ? { rows: [] as Record<string, unknown>[] } : await db.execute(`
         SELECT
           s.id, s.created_at, s.empresa, s.cnpj, s.contato_nome, s.valor_estimado,
           st.nome AS status_nome, st.cor AS status_cor
@@ -4907,7 +4910,7 @@ async function despacharAdminData(
       // Projetos: quem so enxerga o que e seu nao acha aqui o que nao acharia
       // la - a busca rapida nao pode ser a porta dos fundos de nenhuma pagina.
       const soDaEquipeAqui = papelEfetivo(usuario?.email, usuario?.papel) === 'membro';
-      const projetos = !veProjetos ? { rows: [] as Record<string, unknown>[] } : await db.execute({
+      const projetos = !veProjetos || numeroDaTarefa ? { rows: [] as Record<string, unknown>[] } : await db.execute({
         sql: `
           SELECT p.id, p.codigo, p.nome, p.status, c.nome AS cliente_nome
           FROM projetos p
@@ -4939,12 +4942,16 @@ async function despacharAdminData(
               SELECT 1 FROM projeto_equipe e
               WHERE e.projeto_id = p.id AND e.usuario_id = ?
             ))
-          ORDER BY t.id DESC
-          LIMIT 1000
+            -- Pelo número: a própria tarefa e, depois dela, as que começam
+            -- com os mesmos dígitos, para "#10" já mostrar o caminho.
+            AND (? IS NULL OR CAST(t.id AS TEXT) LIKE ? || '%')
+          ORDER BY ${numeroDaTarefa ? 'CAST(t.id AS TEXT) = ? DESC, t.id' : 't.id DESC'}
+          LIMIT ${numeroDaTarefa ? LIMIT : 1000}
         `,
-        args: [PROJETO_GERAL, soDaEquipeAqui ? 1 : 0, PROJETO_GERAL, usuario?.id ?? ''],
+        args: [PROJETO_GERAL, soDaEquipeAqui ? 1 : 0, PROJETO_GERAL, usuario?.id ?? '',
+          numeroDaTarefa, numeroDaTarefa, ...(numeroDaTarefa ? [numeroDaTarefa] : [])],
       });
-      const tarefasAchadas = tarefas.rows
+      const tarefasAchadas = numeroDaTarefa ? tarefas.rows : tarefas.rows
         .filter(r => foldTerm(String(r.titulo ?? '')).includes(alvo)).slice(0, LIMIT);
 
       return {

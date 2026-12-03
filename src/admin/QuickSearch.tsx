@@ -203,6 +203,8 @@ export default function QuickSearch({ token, onClose, onSelect }: {
             },
             badge: t.status,
             badgeCor: t.status_cor,
+            // O número, que é como a equipe se refere à tarefa ("a #1014").
+            meta: `#${t.id}`,
           })),
         },
       ].filter(g => g.rows.length > 0)

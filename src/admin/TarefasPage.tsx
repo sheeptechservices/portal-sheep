@@ -65,6 +65,7 @@ import { AcaoDaBarra, BarraDeSelecao, CaixaDeMarcar, CaixaDoGrupo } from '../com
 import { semTextoNoShift, useSelecao } from '../lib/useSelecao';
 import { Dialogo } from '../components/Dialogo';
 import { nomesDosDonos } from '../lib/donosDaTarefa';
+import { numeroNaBusca } from '../lib/texto';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 export { ETAPAS_PADRAO, etiquetasParaOPapel, type EtapaTarefa, type EtiquetaTarefa } from './FormularioTarefa';
 
@@ -516,6 +517,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
 
   const filtradas = useMemo(() => {
     const q = semAcento(busca.trim());
+    const numero = numeroNaBusca(busca);
     /** O nome da entrega a que a tarefa pertence. A busca inclui ele porque é
      *  assim que a entrega é chamada em voz alta - ninguém procura "as tarefas
      *  do projeto X que estão na entrega 12", procura pelo nome dela. O título
@@ -537,8 +539,9 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
       (fComplexidade.length === 0 || fComplexidade.includes(t.complexidade ?? '')) &&
       (fEntrega.length === 0 || entregasDa(t).some(id => fEntrega.includes(String(id)))) &&
       dentroDoPeriodo(t.prazo, fPrazo.de, fPrazo.ate) &&
-      (!q || semAcento(t.titulo).includes(q) || semAcento(t.descricao ?? '').includes(q)
-        || semAcento(entregaDe(t)).includes(q))
+      (numero != null ? t.id === numero
+        : !q || semAcento(t.titulo).includes(q) || semAcento(t.descricao ?? '').includes(q)
+          || semAcento(entregaDe(t)).includes(q))
     );
     // Prioridade é a ordem padrão de toda lista de tarefas da casa, com o prazo
     // desempatando dentro dela - e é também o desempate das outras ordens: duas

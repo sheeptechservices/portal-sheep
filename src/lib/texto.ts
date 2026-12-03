@@ -14,3 +14,11 @@ export function contemTermo(texto: string | null | undefined, termo: string): bo
   if (!q) return true;
   return semAcento(String(texto ?? '')).includes(q);
 }
+
+/** O número que a busca pede quando ela é "#1014": é assim que a equipe chama
+ *  uma tarefa, e aí o que se quer é aquela tarefa, não um texto que tenha
+ *  "1014" no meio. Qualquer outra busca devolve null e segue pelo texto. */
+export function numeroNaBusca(termo: string): number | null {
+  const m = /^#\s*(\d+)$/.exec(termo.trim());
+  return m ? Number(m[1]) : null;
+}

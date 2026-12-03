@@ -51,7 +51,7 @@ import {
 } from '../lib/exportarTarefas';
 import { dia as fmtData, diaCurto as fmtDataCurta, prazoEmComum, tamanho as fmtTamanho, tempoRelativo } from '../lib/datas';
 import { ancorar, LISTA_FECHADA, type PosicaoDaLista } from '../lib/ancorar';
-import { contemTermo } from '../lib/texto';
+import { contemTermo, numeroNaBusca } from '../lib/texto';
 import { arquivosColados } from '../lib/colarArquivos';
 import {
   DIMENSOES, chavesDe, comparadorDe, marcaDaLinha as marcaFora, type Dimensao,
@@ -1700,9 +1700,10 @@ function TarefasDoProjeto({ projeto, etapas, pessoas, podeEditar, onAbrir, onCri
     (fPrioridade.length === 0 || fPrioridade.includes(t.prioridade ?? PRIORIDADE_PADRAO)) &&
     dentroDoPeriodo(t.prazo, fPrazo.de, fPrazo.ate) &&
     // A busca alcança o título, o descritivo e o nome da entrega: é por esses
-    // três que se procura uma tarefa em voz alta.
-    (contemTermo(t.titulo, busca) || contemTermo(t.descricao, busca)
-      || entregasDa(t).some(id => contemTermo(tituloDaEntrega.get(id), busca)))
+    // três que se procura uma tarefa em voz alta. "#1014" é o número dela.
+    (numeroNaBusca(busca) != null ? t.id === numeroNaBusca(busca)
+      : contemTermo(t.titulo, busca) || contemTermo(t.descricao, busca)
+        || entregasDa(t).some(id => contemTermo(tituloDaEntrega.get(id), busca)))
   ), [todas, fResponsavel, fEntrega, fEtiqueta, fPrioridade, fPrazo, busca, tituloDaEntrega]);
 
   return (
