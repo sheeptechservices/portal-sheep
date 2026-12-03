@@ -15,7 +15,10 @@ import {
   normalizarUrl, perfilDaInstancia, qrDaInstancia, type ConfigEvolution,
 } from './_evolution.js';
 import { mensagemDeChamadoConcluido } from './_whatsapp-mensagens.js';
-import { regraDoRetorno, type Retorno } from '../src/lib/retornos.js';
+import { regraDoRetorno, type RegraDoRetorno, type Retorno } from '../src/lib/retornos.js';
+import {
+  casaComOFiltro, compararTarefas, etapasDoArquivo, type FiltroDeTarefas,
+} from '../src/lib/filtroDeTarefas.js';
 import { validarChaveAws } from './_aws-precos.js';
 import { lerCurriculo } from './_leitura-curriculo.js';
 import { lerTituloDoArquivo } from './_proposta-fonte.js';
@@ -520,6 +523,43 @@ export function entregasDaTarefa(r: Record<string, any> | null | undefined): num
   const ids = (lista ?? []).map(Number).filter(n => Number.isFinite(n) && n > 0);
   const temPrincipal = Number.isFinite(principal) && principal > 0;
   return [...new Set([...(temPrincipal ? [principal] : []), ...ids])];
+}
+
+/** O giro de cada tarefa, contado das trocas de etapa do diário: quantas vezes
+ *  ela voltou para trás depois de entregue, a volta mais recente (o selo do
+ *  card) e as datas do último ano de entregas e retornos (a taxa de retorno do
+ *  painel). Tarefa que nunca foi entregue nem voltou não entra no mapa. As
+ *  trocas vêm na ordem em que aconteceram. */
+function giroDasTrocas(trocas: Record<string, unknown>[], regra: RegraDoRetorno) {
+  const umAnoAtras = new Date(Date.now() - 365 * 86400_000).toISOString();
+  const giro = new Map<number, { retornos: number; ultimo: Retorno | null; entregues_em: string[]; retornos_em: string[] }>();
+  for (const e of trocas) {
+    const de = String(e.de ?? '');
+    const para = String(e.para ?? '');
+    const volta = regra.ehRetorno(de, para);
+    if (!volta && !regra.ehEntrega(de, para)) continue;
+    const id = Number(e.tarefa_id);
+    const g = giro.get(id) ?? { retornos: 0, ultimo: null, entregues_em: [], retornos_em: [] };
+    const quando = String(e.criado_em);
+    if (volta) {
+      g.retornos++;
+      g.ultimo = { de, para, quando, quem: e.usuario_nome != null ? String(e.usuario_nome) : null };
+      if (quando >= umAnoAtras) g.retornos_em.push(quando);
+    } else if (quando >= umAnoAtras) {
+      g.entregues_em.push(quando);
+    }
+    giro.set(id, g);
+  }
+  return giro;
+}
+
+/** A regra de retorno das etapas como o servidor as lê. */
+function regraDasEtapas(etapas: EtapasDeTarefa): RegraDoRetorno {
+  return regraDoRetorno(etapas.nomes.map(nome => ({
+    nome,
+    is_conclusao: etapas.conclusivas.has(nome),
+    is_excluded: etapas.desconsideradas.has(nome),
+  })));
 }
 
 /** Quantos repositorios cabem num projeto.
@@ -5124,6 +5164,14 @@ async function despacharAdminData(
       // na tela: filtrar no front mandaria a base inteira para o navegador de
       // quem não deve vê-la.
       const soDaEquipe = papelEfetivo(usuario?.email, usuario?.papel) === 'membro';
+      // A carga da tela de Tarefas (`quadro=1`): só o que o quadro e a ficha da
+      // tarefa leem. Ficam de fora a descrição de cada tarefa (desce quando a
+      // ficha abre), as tarefas do arquivo (descem aos poucos, por
+      // `tarefas_sob_demanda`), os arquivos, as evidências e os acessos, e as
+      // reuniões que não estão presas a uma entrega. As contas da entrega
+      // continuam vendo todas as tarefas: o que sai é só o que viaja.
+      const doQuadro = query.get('quadro') === '1';
+      const semLinhas = Promise.resolve({ rows: [] as Record<string, unknown>[] });
 
       // As etapas entram na mesma leva. Sozinhas, antes das outras, elas
       // custavam uma ida e volta inteira ao banco em cada recarregamento - e a
@@ -5155,7 +5203,7 @@ async function despacharAdminData(
         `),
         // O base64 fica de fora da listagem: um anexo pesado por projeto
         // tornaria o board inviável. O conteúdo vem por ação própria.
-        db.execute(`
+        doQuadro ? semLinhas : db.execute(`
           SELECT id, projeto_id, etiqueta, nome, tipo, tamanho, criado_em, criado_por_nome
           FROM projeto_arquivos ORDER BY criado_em
         `),
@@ -5177,18 +5225,19 @@ async function despacharAdminData(
         `),
         // Sem o base64: a listagem carregaria o conteúdo de todo arquivo de
         // todo projeto. O conteúdo vem por ação própria, ao baixar.
-        db.execute(`
+        doQuadro ? semLinhas : db.execute(`
           SELECT id, entrega_id, nome, tipo, tamanho, comentario, etapa, criado_em, criado_por_nome
           FROM entrega_evidencias ORDER BY criado_em
         `),
         // Sem o base64: a listagem carrega dezenas de entregas de uma vez, e o
         // conteúdo desce quando alguém pede aquele arquivo.
-        db.execute(`
+        doQuadro ? semLinhas : db.execute(`
           SELECT id, entrega_id, nome, tipo, tamanho, criado_em, criado_por_nome
           FROM entrega_arquivos ORDER BY criado_em
         `),
         db.execute(`
-          SELECT t.id, t.projeto_id, t.projetos, t.entrega_id, t.entregas, t.titulo, t.descricao, t.status,
+          SELECT t.id, t.projeto_id, t.projetos, t.entrega_id, t.entregas, t.titulo,
+                 ${doQuadro ? '' : 't.descricao,'} t.status,
                  t.prioridade, t.complexidade,
                  t.responsavel_id, t.responsaveis, t.prazo, t.etiquetas, t.ordem, t.concluida_em,
                  t.criado_em,
@@ -5211,7 +5260,7 @@ async function despacharAdminData(
         `),
         // A senha fica de fora, sempre: a ficha mostra o rotulo e o usuario, e
         // o resto desce por acao propria quando alguem pede para ver.
-        db.execute(`
+        doQuadro ? semLinhas : db.execute(`
           SELECT id, projeto_id, rotulo, usuario, url, ordem,
                  segredo IS NOT NULL AND segredo <> '' AS tem_senha,
                  criado_em, criado_por_nome, atualizado_em, atualizado_por_nome
@@ -5227,34 +5276,10 @@ async function despacharAdminData(
       ]);
       const nComentarios = new Map(conversas.rows.map(r => [Number(r.tarefa_id), Number(r.n)]));
       const nAnexos = new Map(anexosDaConversa.rows.map(r => [Number(r.tarefa_id), Number(r.n)]));
-      // O giro de cada tarefa: quantas vezes ela voltou para trás depois de
-      // entregue, a volta mais recente (o selo do card) e as datas do último
-      // ano de entregas e retornos (a taxa de retorno do painel). Tarefa que
-      // nunca foi entregue nem voltou não leva nada.
-      const regraRetorno = regraDoRetorno(etapasTarefa.nomes.map(nome => ({
-        nome,
-        is_conclusao: etapasTarefa.conclusivas.has(nome),
-        is_excluded: etapasTarefa.desconsideradas.has(nome),
-      })));
-      const umAnoAtras = new Date(Date.now() - 365 * 86400_000).toISOString();
-      const giro = new Map<number, { retornos: number; ultimo: Retorno | null; entregues_em: string[]; retornos_em: string[] }>();
-      for (const e of trocasDeEtapa.rows) {
-        const de = String(e.de ?? '');
-        const para = String(e.para ?? '');
-        const volta = regraRetorno.ehRetorno(de, para);
-        if (!volta && !regraRetorno.ehEntrega(de, para)) continue;
-        const id = Number(e.tarefa_id);
-        const g = giro.get(id) ?? { retornos: 0, ultimo: null, entregues_em: [], retornos_em: [] };
-        const quando = String(e.criado_em);
-        if (volta) {
-          g.retornos++;
-          g.ultimo = { de, para, quando, quem: e.usuario_nome != null ? String(e.usuario_nome) : null };
-          if (quando >= umAnoAtras) g.retornos_em.push(quando);
-        } else if (quando >= umAnoAtras) {
-          g.entregues_em.push(quando);
-        }
-        giro.set(id, g);
-      }
+      const regraRetorno = regraDasEtapas(etapasTarefa);
+      const giro = giroDasTrocas(trocasDeEtapa.rows, regraRetorno);
+      // As etapas que a carga do quadro deixa de fora: descem aos poucos.
+      const doArquivo = new Set(doQuadro ? etapasDoArquivo(etapasTarefa.nomes, etapasTarefa.conclusivas) : []);
       // A Geral nasce na primeira leitura que nao a encontra, e nao no
       // `migrarSchema`: la ela custaria uma ida ao banco a cada processo novo,
       // e aqui custa uma so, na vida inteira da base.
@@ -5304,7 +5329,9 @@ async function despacharAdminData(
         }),
         // A tarefa entra na lista de todos os projetos dela: e a mesma tarefa
         // vista de dois lugares, e nao uma copia em cada um.
-        tarefas: tarefas.rows.filter(t => projetosDaTarefa(t).includes(String(p.id))).map(t => ({
+        tarefas: tarefas.rows
+          .filter(t => projetosDaTarefa(t).includes(String(p.id)) && !doArquivo.has(String(t.status)))
+          .map(t => ({
           ...t,
           etiquetas: JSON.parse(String(t.etiquetas ?? '[]')) as string[],
           // O banco guarda JSON; a tela quer a lista pronta, como nas entregas.
@@ -5335,9 +5362,244 @@ async function despacharAdminData(
           entregas: vinculos.rows
             .filter(v => Number(v.reuniao_id) === Number(x.id) && v.tipo === 'entrega')
             .map(v => Number(v.alvo_id)),
-        })),
+        }))
+          // A ficha da tarefa só mostra as reuniões da entrega dela.
+          .filter(x => !doQuadro || x.entregas.length > 0),
       }));
-      return { status: 200, body: { projetos, clientes: clientes.rows } };
+      if (!doQuadro) return { status: 200, body: { projetos, clientes: clientes.rows } };
+
+      // O resumo do arquivo, sem as tarefas: quantas há em cada etapa dele, e
+      // os valores que elas usam, para os filtros oferecerem o que existe lá
+      // também (a etiqueta que só sobrou em tarefa concluída, por exemplo).
+      // Conta a tarefa que esta pessoa enxerga, pelo mesmo corte dos projetos.
+      const visiveis = new Set(linhasDeProjeto.map(p => String(p.id)));
+      const totais: Record<string, number> = Object.fromEntries([...doArquivo].map(n => [n, 0]));
+      const usos = {
+        projetos: new Set<string>(), responsaveis: new Set<string>(), etiquetas: new Set<string>(),
+        entregas: new Set<number>(), complexidades: new Set<string>(),
+      };
+      for (const t of tarefas.rows) {
+        if (!doArquivo.has(String(t.status))) continue;
+        const dela = projetosDaTarefa(t).filter(id => visiveis.has(id));
+        if (dela.length === 0) continue;
+        totais[String(t.status)]++;
+        dela.forEach(id => usos.projetos.add(id));
+        donosDaTarefa(t).forEach(id => usos.responsaveis.add(id));
+        (JSON.parse(String(t.etiquetas ?? '[]')) as string[]).forEach(e => usos.etiquetas.add(e));
+        entregasDaTarefa(t).forEach(id => usos.entregas.add(id));
+        usos.complexidades.add(String(t.complexidade ?? ''));
+      }
+      return {
+        status: 200,
+        body: {
+          projetos,
+          clientes: clientes.rows,
+          arquivo: {
+            etapas: [...doArquivo],
+            totais,
+            usos: {
+              projetos: [...usos.projetos], responsaveis: [...usos.responsaveis], etiquetas: [...usos.etiquetas],
+              entregas: [...usos.entregas], complexidades: [...usos.complexidades],
+            },
+          },
+        },
+      };
+    }
+
+    // ── Tarefas sob demanda ────────────────────────────────────────────────
+    // O que a carga do quadro (`projetos` com `quadro=1`) deixa de fora, em
+    // pedaços: as páginas do arquivo (a etapa que fecha e as que vêm depois
+    // dela), já no recorte e na ordem da tela; quantas o recorte tem em cada
+    // etapa; e tarefas pelo id, com a descrição, para a ficha que abre, a cópia
+    // e a exportação.
+    //
+    //   escopo        arquivo (padrão), abertas (o resto) ou todas
+    //   etapa         só uma etapa
+    //   ids           só estas tarefas, separadas por vírgula
+    //   f             o recorte da tela, em JSON (ver src/lib/filtroDeTarefas.ts)
+    //   ordem         a ordem da tela; recentes=1 liga "Recentes"
+    //   cursor        de onde a página começa
+    //   limite        o tamanho da página (até 200; 0 só conta; `tudo` traz todas)
+    //   descricao=1   as linhas vêm com a descrição
+    //   contar=1      vem também o total de cada etapa no recorte
+    //   so_ids=1      vêm só os ids do recorte, sem linha nenhuma
+    //
+    // Filtra e ordena aqui, com a mesma regra da tela: a página que chega tem
+    // de encaixar na fila que já está desenhada.
+    if (action === 'tarefas_sob_demanda') {
+      const soDaEquipe = papelEfetivo(usuario?.email, usuario?.papel) === 'membro';
+      let filtro: FiltroDeTarefas = {};
+      try {
+        const f = JSON.parse(String(query.get('f') ?? '{}'));
+        if (f && typeof f === 'object') filtro = f as FiltroDeTarefas;
+      } catch { /* recorte ilegível: sem recorte */ }
+      const ids = String(query.get('ids') ?? '').split(',')
+        .map(x => Number(x.trim())).filter(n => Number.isFinite(n) && n > 0);
+      const escopo = String(query.get('escopo') ?? 'arquivo');
+      const etapa = query.get('etapa');
+      const comDescricao = query.get('descricao') === '1';
+      // A busca por texto passa pela descrição, que o quadro não tem. Aqui ela
+      // sai do banco para a conta, e só viaja na resposta quando pedida.
+      const buscaPorTexto = !!filtro.busca?.trim() && !/^#\s*\d+$/.test(filtro.busca.trim());
+      const lerDescricao = comDescricao || buscaPorTexto;
+
+      const etapas = await etapasDeTarefa(db);
+      const arquivo = etapasDoArquivo(etapas.nomes, etapas.conclusivas);
+      const regra = regraDasEtapas(etapas);
+      const contar = query.get('contar') === '1';
+      const vazio = {
+        tarefas: [], ids: [], total: 0, proximo: null,
+        totais: contar ? Object.fromEntries(arquivo.map(n => [n, 0])) : undefined,
+      };
+
+      const onde: string[] = [];
+      const args: (string | number)[] = [];
+      if (escopo === 'arquivo' || escopo === 'abertas') {
+        if (arquivo.length) {
+          onde.push(`t.status ${escopo === 'abertas' ? 'NOT IN' : 'IN'} (${arquivo.map(() => '?').join(',')})`);
+          args.push(...arquivo);
+        } else if (escopo === 'arquivo') {
+          return { status: 200, body: vazio };
+        }
+      }
+      if (etapa) { onde.push('t.status = ?'); args.push(etapa); }
+      if (ids.length) { onde.push(`t.id IN (${ids.map(() => '?').join(',')})`); args.push(...ids); }
+
+      const semLinhas = Promise.resolve({ rows: [] as Record<string, unknown>[] });
+      const [projs, pessoas, entregas, linhas, trocasDeTodas] = await Promise.all([
+        // O mesmo corte da carga do quadro: projeto ativo (ou a Geral) e, para
+        // membro, só os da equipe dele.
+        db.execute({
+          sql: `SELECT p.id, p.nome FROM projetos p
+                WHERE (p.ativo = 1 OR p.id = ?)
+                  AND (? = 0 OR p.id = ? OR EXISTS (
+                    SELECT 1 FROM projeto_equipe e WHERE e.projeto_id = p.id AND e.usuario_id = ?))`,
+          args: [PROJETO_GERAL, soDaEquipe ? 1 : 0, PROJETO_GERAL, usuario?.id ?? ''],
+        }),
+        db.execute('SELECT id, nome FROM usuarios'),
+        buscaPorTexto ? db.execute('SELECT id, titulo FROM projeto_entregas') : semLinhas,
+        db.execute({
+          sql: `SELECT t.id, t.projeto_id, t.projetos, t.entrega_id, t.entregas, t.titulo,
+                       ${lerDescricao ? 't.descricao,' : ''} t.status, t.prioridade, t.complexidade,
+                       t.responsavel_id, t.responsaveis, t.prazo, t.etiquetas, t.ordem, t.concluida_em,
+                       t.criado_em,
+                       u.nome AS responsavel_nome, u.email AS responsavel_email, u.foto_url AS responsavel_foto
+                FROM projeto_tarefas t
+                LEFT JOIN usuarios u ON u.id = t.responsavel_id
+                ${onde.length ? `WHERE ${onde.join(' AND ')}` : ''}`,
+          args,
+        }),
+        // "Retornadas" filtra pelo giro, então ele é contado antes do recorte.
+        // Sem esse filtro, só o da página desce, lá embaixo.
+        filtro.retornadas
+          ? db.execute(`SELECT tarefa_id, de, para, usuario_nome, criado_em
+                        FROM tarefa_eventos WHERE campo = 'status' ORDER BY id`)
+          : semLinhas,
+      ]);
+
+      const visiveis = new Map(projs.rows.map(p => [String(p.id), String(p.nome ?? '')]));
+      const tituloDeEntrega = new Map(entregas.rows.map(e => [Number(e.id), String(e.titulo ?? '')]));
+      const giroDeTodas = filtro.retornadas ? giroDasTrocas(trocasDeTodas.rows, regra) : null;
+      const texto = (v: unknown) => (v == null ? null : String(v));
+      const todas = linhas.rows.map(r => {
+        const g = giroDeTodas?.get(Number(r.id));
+        return {
+          linha: r,
+          id: Number(r.id),
+          titulo: String(r.titulo ?? ''),
+          ...(lerDescricao ? { descricao: String(r.descricao ?? '') } : {}),
+          status: String(r.status ?? ''),
+          prioridade: texto(r.prioridade),
+          prazo: texto(r.prazo),
+          criado_em: texto(r.criado_em),
+          complexidade: texto(r.complexidade),
+          responsaveis: donosDaTarefa(r),
+          etiquetas: (() => {
+            try { return JSON.parse(String(r.etiquetas ?? '[]')) as string[]; } catch { return []; }
+          })(),
+          entrega_id: r.entrega_id == null ? null : Number(r.entrega_id),
+          entregas: entregasDaTarefa(r),
+          projetos: projetosDaTarefa(r).filter(id => visiveis.has(id)),
+          retornos: g?.retornos,
+          ultimo_retorno: g?.ultimo ?? undefined,
+        };
+      }).filter(t => t.projetos.length > 0);
+
+      // O nome que a ordem "Projeto" lê: o do principal, quando esta pessoa o
+      // enxerga, senão o primeiro que ela enxerga - como na tela.
+      const nomeDoProjeto = (t: (typeof todas)[number]) =>
+        visiveis.get(String(t.linha.projeto_id)) ?? visiveis.get(t.projetos[0]) ?? '';
+      const recorte = todas
+        .filter(t => casaComOFiltro(t, filtro, {
+          projetosDe: x => x.projetos.map(id => visiveis.get(id) ?? ''),
+          pessoas: pessoas.rows.map(u => ({ id: String(u.id), nome: String(u.nome ?? '') })),
+          tituloDeEntrega: id => tituloDeEntrega.get(id),
+          regraRetorno: regra,
+        }))
+        .sort(compararTarefas(String(query.get('ordem') ?? 'prioridade'), query.get('recentes') === '1', nomeDoProjeto));
+
+      const totais = contar ? Object.fromEntries(arquivo.map(n => [n, 0])) as Record<string, number> : undefined;
+      if (totais) for (const t of recorte) totais[t.status] = (totais[t.status] ?? 0) + 1;
+      if (query.get('so_ids') === '1') {
+        return { status: 200, body: { ...vazio, ids: recorte.map(t => t.id), total: recorte.length, totais } };
+      }
+
+      const desloca = Math.max(Number(query.get('cursor')) || 0, 0);
+      const pedido = query.get('limite');
+      const limite = pedido === 'tudo' ? recorte.length
+        : Math.min(Math.max(pedido == null ? 40 : Number(pedido) || 0, 0), 200);
+      const pagina = recorte.slice(desloca, desloca + limite);
+
+      // As contagens e o giro, só da página. Em lotes: a exportação pede o
+      // arquivo inteiro, e o SQLite tem teto de variáveis por consulta.
+      const emLotes = async (sql: (marcas: string) => string) => {
+        const linhasDoLote: Record<string, unknown>[] = [];
+        const lista = pagina.map(t => t.id);
+        for (let i = 0; i < lista.length; i += 400) {
+          const lote = lista.slice(i, i + 400);
+          const r = await db.execute({ sql: sql(lote.map(() => '?').join(',')), args: lote });
+          linhasDoLote.push(...r.rows);
+        }
+        return linhasDoLote;
+      };
+      const [conversas, anexos, trocas] = await Promise.all([
+        emLotes(m => `SELECT tarefa_id, COUNT(*) AS n FROM tarefa_comentarios
+                      WHERE tarefa_id IN (${m}) GROUP BY tarefa_id`),
+        emLotes(m => `SELECT c.tarefa_id, COUNT(*) AS n
+                      FROM tarefa_comentario_anexos a JOIN tarefa_comentarios c ON c.id = a.comentario_id
+                      WHERE c.tarefa_id IN (${m}) GROUP BY c.tarefa_id`),
+        giroDeTodas ? Promise.resolve([]) : emLotes(m => `SELECT tarefa_id, de, para, usuario_nome, criado_em
+                      FROM tarefa_eventos WHERE campo = 'status' AND tarefa_id IN (${m}) ORDER BY id`),
+      ]);
+      const nComentarios = new Map(conversas.map(r => [Number(r.tarefa_id), Number(r.n)]));
+      const nAnexos = new Map(anexos.map(r => [Number(r.tarefa_id), Number(r.n)]));
+      const giro = giroDeTodas ?? giroDasTrocas(trocas, regra);
+
+      // A linha sai no mesmo formato da carga do quadro, para entrar na mesma
+      // lista sem tradução.
+      const tarefas = pagina.map(t => {
+        const { descricao, ...semDescricao } = t.linha as Record<string, unknown>;
+        const g = giro.get(t.id);
+        return {
+          ...semDescricao,
+          ...(comDescricao ? { descricao: descricao ?? null } : {}),
+          etiquetas: t.etiquetas,
+          responsaveis: t.responsaveis,
+          projetos: projetosDaTarefa(t.linha),
+          entregas: t.entregas,
+          comentarios: nComentarios.get(t.id) ?? 0,
+          anexos: nAnexos.get(t.id) ?? 0,
+          ...(g ? {
+            retornos: g.retornos, ultimo_retorno: g.ultimo, entregues_em: g.entregues_em, retornos_em: g.retornos_em,
+            retorno_aceso: g.retornos > 0 && regra.antesDaEntrega(t.status),
+          } : {}),
+        };
+      });
+      const ate = desloca + pagina.length;
+      return {
+        status: 200,
+        body: { tarefas, total: recorte.length, proximo: ate < recorte.length ? String(ate) : null, totais },
+      };
     }
 
     // Conversa de muitas tarefas de uma vez, para a exportação. A de uma

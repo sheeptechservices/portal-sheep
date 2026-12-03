@@ -28,17 +28,8 @@ function curta(iso: string): string {
   return a === String(new Date().getFullYear()) ? `${d}/${m}` : `${d}/${m}/${a}`;
 }
 
-/**
- * A data cai dentro do período. Sem período, tudo passa; com período, a tarefa
- * sem data fica de fora - quem pede "o que vence esta semana" não quer as que
- * não vencem nunca.
- */
-export function dentroDoPeriodo(iso: string | null | undefined, de: string, ate: string): boolean {
-  if (!de && !ate) return true;
-  if (!iso) return false;
-  const dia = iso.slice(0, 10);
-  return (!de || dia >= de) && (!ate || dia <= ate);
-}
+// A regra do recorte mora em `lib/periodo`, onde o servidor também a alcança.
+export { dentroDoPeriodo } from '../lib/periodo';
 
 /** Os atalhos: o período de pedidos que se repetem, calculado no clique. */
 function atalhos(): { rotulo: string; de: string; ate: string }[] {

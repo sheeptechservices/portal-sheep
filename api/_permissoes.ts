@@ -308,6 +308,9 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   // Mesma porta do quadro, e o mesmo corte de equipe dentro da consulta.
   tarefas_filtradas: 'tarefas:ver',
   tarefas_projetos: 'tarefas:ver',
+  // O arquivo do quadro de Tarefas (concluídas e canceladas), que desce aos
+  // poucos, e a descrição que a carga do quadro deixa de fora.
+  tarefas_sob_demanda: 'tarefas:ver',
   add_tarefa_comentario: 'tarefas:comentar',
   // Responder ao cliente pelo chamado da tarefa é comentar, só que para fora;
   // apagar a resposta segue a mesma porta (o servidor limita a quem escreveu).

@@ -23,6 +23,7 @@ import { Prazo, Prioridade } from '../components/MarcasDoCartao';
 import { ChipEtiqueta, veioDeChamado } from './FormularioTarefa';
 import { nomeCurto } from '../lib/nomes';
 import { nomeDoDono } from '../lib/donosDaTarefa';
+import { retornoAcesoDe } from '../lib/filtroDeTarefas';
 
 // O prazo e a prioridade moram em `components`, onde o quadro do cliente também
 // os alcança; quem já os importava daqui continua importando.
@@ -68,7 +69,7 @@ export const RegraDoRetornoNoQuadro = createContext<RegraDoRetorno | null>(null)
 /** A tarefa voltou para trás depois de entregue e ainda não foi entregue de
  *  novo: o selo fica aceso. Voltou para a revisão (ou fechou), ele apaga. */
 export function retornoAceso(t: TarefaDoCartao, regra: RegraDoRetorno | null): boolean {
-  return !!regra && !!t.status && !!t.ultimo_retorno && (t.retornos ?? 0) > 0 && regra.antesDaEntrega(t.status);
+  return retornoAcesoDe(t, regra);
 }
 
 /** O selo "Retornou", com o número de vezes quando passou de uma. A dica conta
