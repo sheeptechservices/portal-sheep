@@ -1418,8 +1418,8 @@ function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteA
             concluida={!!x.concluida_em}
             marcada={marcada}
             podeArrastar={podeEditar}
-            onDragStart={e => { comecarArraste(e, etapa.nome); onArrastar(x.id); }}
-            onDragEnd={() => { terminarArraste(); onFimDoArraste(); }}
+            onDragStart={e => { comecarArraste(e, etapa.nome, onFimDoArraste); onArrastar(x.id); }}
+            onDragEnd={terminarArraste}
             onMouseDown={semTextoNoShift}
             onClick={e => (selecao ? selecao.onClicar(x, e) : onAbrir(x))}
             style={{

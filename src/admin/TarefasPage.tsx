@@ -1702,8 +1702,8 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
             marcada={marcada}
             aberta={abertaId === t.id}
             podeArrastar={podeEditar}
-            onDragStart={e => { comecarArraste(e, grupo.chave); onArrastar(t.id); }}
-            onDragEnd={() => { terminarArraste(); onSoltar(); }}
+            onDragStart={e => { comecarArraste(e, grupo.chave, onSoltar); onArrastar(t.id); }}
+            onDragEnd={terminarArraste}
             onMouseDown={semTextoNoShift}
             onClick={e => (selecao ? selecao.onClicar(t, e) : onAbrir(t))}
             style={{

@@ -28,6 +28,10 @@ const arraste = {
   pousando: null as string | null,
 };
 let limparPouso: ReturnType<typeof setTimeout> | undefined;
+/** O que a tela pediu para fazer quando o arraste acabar (limpar o estado dela). */
+let aoTerminar: (() => void) | null = null;
+/** Tira as escutas de fim de arraste postas no começo. */
+let desarmar: (() => void) | null = null;
 
 /** Espaço entre os cartões na coluna (o `gap` do `.kanban-column-body`). */
 const VAO = 6;
@@ -37,10 +41,13 @@ const calmo = () => typeof window !== 'undefined'
 
 /**
  * No `dragstart` do cartão: guarda a altura e a coluna de origem, apaga o
- * original e usa como imagem do arraste uma cópia inclinada.
+ * original e usa como imagem do arraste uma cópia inclinada. `fim` é o que a
+ * tela limpa quando o arraste acaba, chamado uma vez só, por onde ele acabar.
  */
-export function comecarArraste(e: DragEvent<HTMLElement>, coluna: string) {
+export function comecarArraste(e: DragEvent<HTMLElement>, coluna: string, fim?: () => void) {
   const el = e.currentTarget;
+  desarmar?.();
+  aoTerminar = fim ?? null;
   arraste.altura = el.offsetHeight;
   arraste.coluna = coluna;
   arraste.el = el;
@@ -60,12 +67,38 @@ export function comecarArraste(e: DragEvent<HTMLElement>, coluna: string) {
   } catch { /* sem setDragImage, fica a prévia padrão */ }
   // Apaga o original no quadro seguinte: no mesmo, a foto do arraste sairia
   // apagada também.
-  requestAnimationFrame(() => el.classList.add('sendo-arrastado'));
+  // Se o arraste já acabou nesse meio-tempo (um puxão curto), não apaga.
+  requestAnimationFrame(() => { if (arraste.el === el) el.classList.add('sendo-arrastado'); });
   document.body.classList.add('quadro-arrastando');
+
+  // O `dragend` nasce no cartão de origem. Quando a soltura o muda de coluna,
+  // a gravação otimista tira esse cartão da página antes do evento, e ele não
+  // chega a ninguém: o cursor ficava de mão fechada e o quadro, em arraste.
+  // Por isso o fim também vem da soltura em qualquer ponto da janela (depois
+  // do `drop` da coluna, que é escutado mais embaixo) e, por garantia, do
+  // primeiro movimento do mouse com o botão solto: durante o arraste nativo o
+  // navegador não manda movimento nenhum.
+  const encerrar = () => terminarArraste();
+  const solto = (ev: MouseEvent) => { if (ev.buttons === 0) terminarArraste(); };
+  window.addEventListener('drop', encerrar);
+  window.addEventListener('dragend', encerrar, true);
+  window.addEventListener('mousemove', solto, true);
+  window.addEventListener('pointerdown', encerrar, true);
+  desarmar = () => {
+    window.removeEventListener('drop', encerrar);
+    window.removeEventListener('dragend', encerrar, true);
+    window.removeEventListener('mousemove', solto, true);
+    window.removeEventListener('pointerdown', encerrar, true);
+    desarmar = null;
+  };
 }
 
-/** No `dragend` do cartão, tenha ele caído onde for. */
+/** No fim do arraste, tenha ele caído onde for. Chamar de novo não faz nada. */
 export function terminarArraste() {
+  desarmar?.();
+  const fim = aoTerminar;
+  aoTerminar = null;
+  fim?.();
   arraste.el?.classList.remove('sendo-arrastado');
   arraste.el = null;
   arraste.coluna = null;

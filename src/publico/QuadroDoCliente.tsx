@@ -1033,8 +1033,8 @@ function Coluna({ grupo, pessoas, et, corDaEtiqueta, arrastavel, arrastando, isO
               marcada={marcada}
               aberta={abertaId === t.id}
               podeArrastar={arrastavel && editavel(t)}
-              onDragStart={e => { comecarArraste(e, grupo.chave); onArrastar(t.id); }}
-              onDragEnd={() => { terminarArraste(); onSoltar(); }}
+              onDragStart={e => { comecarArraste(e, grupo.chave, onSoltar); onArrastar(t.id); }}
+              onDragEnd={terminarArraste}
               onMouseDown={semTextoNoShift}
               onClick={e => selecao.onClicar(t, e)}
               style={{
