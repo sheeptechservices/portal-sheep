@@ -3901,13 +3901,14 @@ function chavesDoInbox(body: any): string[] {
   const cruas = Array.isArray(body?.chaves) ? body.chaves : [body?.chave];
   return [...new Set(cruas
     .map((c: unknown) => String(c ?? '').trim())
-    .filter((c: string) => /^(reporte|tarefa|reuniao|mencao|resposta|joinha|etapa|retorno|vitrine|mural):.{1,80}$/.test(c)))] as string[];
+    .filter((c: string) => /^(reporte|tarefa|reaberto|reuniao|mencao|resposta|joinha|etapa|retorno|vitrine|mural):.{1,80}$/.test(c)))] as string[];
 }
 
 /** Um aviso do inbox. O mesmo formato para as tres fontes: a gaveta desenha
  *  uma linha so, e quem sabe de onde o aviso veio e o `tipo`. */
 interface ItemDoInbox {
-  /** `reporte:12` (`reporte:12:<reaberto_em>` depois de reaberto), `tarefa:87`, `reuniao:01JABC`, `mencao:340`, `resposta:341`,
+  /** `reporte:12` (`reporte:12:<reaberto_em>` depois de reaberto), `tarefa:87`,
+   *  `reaberto:<id do evento do chamado de cliente>`, `reuniao:01JABC`, `mencao:340`, `resposta:341`,
    *  `joinha:340:<usuario>`, `etapa:12`, `retorno:<id do diário>` - tipo e id da coisa. Menção e resposta
    *  levam o id do comentário: duas na mesma tarefa são dois avisos. O joinha
    *  leva também quem deu, porque cada pessoa que concorda é um aviso, e a
@@ -7187,7 +7188,7 @@ async function despacharAdminData(
       // ela.
       const veVitrine = podeAcao(permissoes, 'vitrines');
 
-      const [chamados, pedidos, lidos, mencoes, respostas, joinhas, etapas, interesses, noMural, voltas, etapasDoQuadro] = await Promise.all([
+      const [chamados, pedidos, reabertos, lidos, mencoes, respostas, joinhas, etapas, interesses, noMural, voltas, etapasDoQuadro] = await Promise.all([
         cuidaDaFila
           ? db.execute({
             // Sem filtro de andamento: chamado resolvido continua no inbox, com
@@ -7219,6 +7220,26 @@ async function despacharAdminData(
                 ORDER BY t.criado_em DESC LIMIT 40`,
           args: [desde, soDaEquipe ? 1 : 0, usuario?.id ?? ''],
         }),
+        // O pedido de cliente que voltou. A janela conta a data da volta, e não
+        // a do pedido: o chamado de três meses atrás reaberto ontem é novidade
+        // de ontem. Quem vê é quem já via o pedido - a mesma equipe do projeto.
+        // Só entra o chamado cuja tarefa existe, que é para onde o aviso leva.
+        db.execute({
+          sql: `SELECT ev.id, ev.texto, ev.autor, ev.criado_em,
+                       ch.titulo, ch.tarefa_id, p.nome AS projeto_nome
+                FROM chamado_cliente_eventos ev
+                JOIN chamados_cliente ch ON ch.id = ev.chamado_id
+                JOIN projeto_tarefas t ON t.id = ch.tarefa_id
+                JOIN projetos p ON p.id = ch.projeto_id
+                WHERE ev.tipo = 'reaberto'
+                  AND ev.criado_em >= ?
+                  AND (? = 0 OR EXISTS (
+                    SELECT 1 FROM projeto_equipe e
+                    WHERE e.projeto_id = p.id AND e.usuario_id = ?
+                  ))
+                ORDER BY ev.criado_em DESC LIMIT 40`,
+          args: [desde, soDaEquipe ? 1 : 0, usuario?.id ?? ''],
+        }).catch(() => ({ rows: [] as Record<string, unknown>[] })),
         db.execute({
           sql: 'SELECT chave, limpo_em FROM inbox_lidos WHERE usuario_id = ?',
           args: [usuario?.id ?? ''],
@@ -7391,6 +7412,26 @@ async function despacharAdminData(
         const texto = comentarioLido(bruto).replace(/\s*\n\s*/g, ' ');
         return texto.length > 160 ? `${texto.slice(0, 160)}…` : texto;
       };
+
+      // Cada reabertura é um aviso, com o id do evento na chave: o lido e o
+      // limpo do pedido original não podem engolir a volta, e a segunda
+      // reabertura do mesmo chamado é notícia nova de novo. Leva à tarefa,
+      // que é onde o motivo virou comentário.
+      for (const r of reabertos.rows) {
+        const chave = `reaberto:${r.id}`;
+        if (jaLimpo.has(chave)) continue;
+        itens.push({
+          chave,
+          tipo: 'pedido',
+          titulo: `${r.autor ?? 'Um cliente'} reabriu um chamado`,
+          descricao: trecho(`${r.titulo ?? ''}: ${r.texto ?? ''}`),
+          etiqueta: String(r.projeto_nome ?? ''),
+          quando: String(r.criado_em),
+          lido: jaLido.has(chave),
+          alvo: String(r.tarefa_id),
+        });
+      }
+
       // As tres fontes de conversa de tarefa levam a tarefa como alvo, que e
       // onde a conversa mora: a gaveta dela abre na tela de Tarefas, pelo mesmo
       // caminho do pedido de cliente.
