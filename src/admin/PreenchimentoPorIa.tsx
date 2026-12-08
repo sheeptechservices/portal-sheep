@@ -77,6 +77,7 @@ export type PropostaDaIa = Pick<DadosProposta,
   & {
     comoFunciona: DadosProposta['comoFunciona'] | null;
     infra: DadosProposta['infra'] | null;
+    apresentacao: DadosProposta['apresentacao'] | null;
   };
 
 /** O que o operador já decidiu, em campo próprio. Vazio não vai. */

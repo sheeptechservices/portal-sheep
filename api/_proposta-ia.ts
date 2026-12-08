@@ -290,13 +290,23 @@ A estrutura:
   - manutencao: valor por mês. Se o operador informou, use o dele. Se não, o padrão da casa é 10% do valor mensal do contrato: o da opção recomendada, e num escopo fechado o valor total dividido pelos meses do cronograma, arredondado para cima na dezena. Sem valor de contrato, deixe "". unidade: "por mês, a partir do go-live". inclui: 3 a 5 pontos curtos (correções, atualizações de segurança, monitoramento e backups, suporte em horário comercial, pequenos ajustes). naoInclui: 2 a 3 pontos (funcionalidades novas, mudanças de escopo, o custo da própria infraestrutura).
   - nota: uma ou duas frases sobre o que move o custo de um cenário para o outro. Não afirme quem paga a infraestrutura, a menos que o material diga.
 
+- Em cada entrega, tela: uma tela de sistema com dados ilustrativos plausíveis, para as frentes que têm interface. endereco (ex.: "radar.cliente.com.br"), titulo, legenda (uma linha), indicadores (2 a 4, cada um { rotulo, valor }, valores curtos), colunas (2 a 5 nomes curtos), linhas (2 a 5, uma célula curta por coluna) e aviso (uma frase curta, opcional, ou ""). Para frente sem interface (consultoria, integração que não aparece), tela null.
+- apresentacao: o que a apresentação narrada da casa pede a mais. Os trechos entre colchetes saem destacados em verde-limão.
+  - tipo: a etiqueta da capa, "Proposta · " seguido do modelo de contratação (ex.: "Proposta · Alocação de time", "Proposta · Projeto fechado").
+  - promessa: a promessa da capa em uma linha de até 60 caracteres, com o trecho que mais importa entre colchetes (ex.: "Um time de tecnologia [dedicado] a vocês").
+  - cor: a cor principal da marca do cliente em hexadecimal (ex.: "#027B3E"), só se ela estiver no material; senão "".
+  - diagnostico: o que se viu no discovery. titulo curto, com destaque entre colchetes (ex.: "Uma operação que já [funciona como fábrica.]"); etapas: de 3 a 8 etapas do processo do cliente, na ordem, cada uma com nome de uma ou duas palavras, itens (1 a 3 pontos de até 45 caracteres sobre o que acontece ali) e gargalo true nas etapas onde está o problema; numeros: de 1 a 3 números tirados do material, cada um com valor curto (ex.: "~3.600", "30%") e texto do que ele quer dizer, em até 60 caracteres. Sem números no material, numeros vazio. Sem o processo do cliente descrito no material, diagnostico null.
+  - modelo: como a Sheep entra junto do time do cliente. titulo com destaque (ex.: "Um time [só para vocês.]"), deles e nosso ({ nome, texto }, curtos: nome do time e o que ele traz) e juntos (o que sai dos dois, ex.: "1 fila"). Só quando há um time do cliente com quem trabalhar junto; senão null.
+  - fechamento: { titulo }, a pergunta final com o destaque entre colchetes (ex.: "Vamos acelerar a operação da empresa [juntos?]").
+  - narracao: o roteiro da voz que narra a apresentação, um texto por trecho. As chaves são: intro; diag0 e diag1 (diag1 só com números no diagnóstico), ou proj0 quando o diagnóstico for null; modelo0, e modelo1 só quando comoFunciona existir; para cada entrega N (contando de 1), frenteN_0, e frenteN_1 só quando a entrega tiver tela; plano0; inv0, e inv1 só com mais de uma opção de investimento; infra0 só com infra; fim0. Cada trecho tem de 1 a 3 frases, entre 100 e 180 caracteres. A narração conta a história pelos destaques e não lê a tela: cita o número ou a conclusão que importa, e os itens aparecem na tela sozinhos. As frentes abrem com "Frente um:", "Frente dois:" e fecham com o benefício ("Menos manual, mais escala."). Números por extenso ("três mil e seiscentos", "trinta por cento"), e sigla que a voz lê mal reescrita por extenso. intro começa com "Olá!" e se apresenta como a proposta da Sheep para o cliente; fim0 termina com um convite direto. Uma apresentação de 14 slides fica perto de 3 minutos.
+
 Perguntas ao operador:
 - Quando o material não trouxer algo que muda a proposta de fato, pergunte ao operador com a ferramenta perguntar_ao_operador em vez de supor. O caso típico é a infra: número de usuários esperado, volume de dados ou de arquivos, picos de acesso, se o cliente já tem conta na nuvem. Também vale para uma dúvida decisiva de escopo ou de valor.
 - Junte tudo numa chamada só, logo no começo, antes de consultar preços: até 4 perguntas curtas, cada uma com um exemplo de resposta. Não pergunte o que já está no material nem o que o operador já informou.
 - O operador pode responder que não sabe. Nesse caso, siga com uma suposição razoável, abra mais a distância entre os três cenários e escreva nas premissas o que foi suposto.
 
 Quando terminar de consultar e perguntar, responda só com o JSON, sem texto antes nem depois, exatamente neste formato:
-{"cliente":"","subtitulo":"","projeto":"","ganhos":[""],"entregas":[{"nome":"","resumo":"","itens":[""]}],"comoFunciona":{"linhaFina":"","passos":[{"titulo":"","texto":""}],"nota":""},"cronograma":{"meses":4,"fases":[{"nome":"","de":1,"ate":1,"sub":[""],"entregas":[""]}]},"investimento":{"opcoes":[{"titulo":"","valor":"","unidade":"","destaque":null,"bullets":[""]}],"time":[{"papel":"","quantidade":1,"dedicacao":"","descricao":"","naoCobrado":false}],"memoria":""},"infra":{"premissas":{"otimista":"","realista":"","pessimista":""},"itens":[{"servico":"","detalhe":"","valores":{"otimista":"","realista":"","pessimista":""}}],"fonte":"","manutencao":{"valor":"","unidade":"","inclui":[""],"naoInclui":[""]},"nota":""}}`;
+{"cliente":"","subtitulo":"","projeto":"","ganhos":[""],"entregas":[{"nome":"","resumo":"","itens":[""],"tela":{"endereco":"","titulo":"","legenda":"","indicadores":[{"rotulo":"","valor":""}],"colunas":[""],"linhas":[[""]],"aviso":""}}],"comoFunciona":{"linhaFina":"","passos":[{"titulo":"","texto":""}],"nota":""},"cronograma":{"meses":4,"fases":[{"nome":"","de":1,"ate":1,"sub":[""],"entregas":[""]}]},"investimento":{"opcoes":[{"titulo":"","valor":"","unidade":"","destaque":null,"bullets":[""]}],"time":[{"papel":"","quantidade":1,"dedicacao":"","descricao":"","naoCobrado":false}],"memoria":""},"infra":{"premissas":{"otimista":"","realista":"","pessimista":""},"itens":[{"servico":"","detalhe":"","valores":{"otimista":"","realista":"","pessimista":""}}],"fonte":"","manutencao":{"valor":"","unidade":"","inclui":[""],"naoInclui":[""]},"nota":""},"apresentacao":{"tipo":"","promessa":"","cor":"","diagnostico":{"titulo":"","etapas":[{"nome":"","itens":[""],"gargalo":false}],"numeros":[{"valor":"","texto":""}]},"modelo":{"titulo":"","deles":{"nome":"","texto":""},"nosso":{"nome":"","texto":""},"juntos":""},"fechamento":{"titulo":""},"narracao":{"intro":""}}}`;
 
 // ── A resposta, conferida ───────────────────────────────────────────────────
 
@@ -439,11 +449,15 @@ export function conferirProposta(bruto: any, limites: { entregas?: number } = {}
     subtitulo: limpo(bruto?.subtitulo, 120),
     projeto: limpo(bruto?.projeto, 3000),
     ganhos: listaDe(bruto?.ganhos, 5, 200),
-    entregas: (Array.isArray(bruto?.entregas) ? bruto.entregas : []).slice(0, maxEntregas).map((e: any) => ({
-      nome: limpo(e?.nome, 80),
-      resumo: limpo(e?.resumo, 1500),
-      itens: listaDe(e?.itens, 6, 160),
-    })).filter((e: any) => e.nome),
+    entregas: (Array.isArray(bruto?.entregas) ? bruto.entregas : []).slice(0, maxEntregas).map((e: any) => {
+      const tela = telaDa(e?.tela);
+      return {
+        nome: limpo(e?.nome, 80),
+        resumo: limpo(e?.resumo, 1500),
+        itens: listaDe(e?.itens, 6, 160),
+        ...(tela ? { tela } : {}),
+      };
+    }).filter((e: any) => e.nome),
     comoFunciona,
     cronograma: { meses, fases },
     investimento: {
@@ -454,6 +468,68 @@ export function conferirProposta(bruto: any, limites: { entregas?: number } = {}
       memoria: limpo(bruto?.investimento?.memoria, 1500),
     },
     infra,
+    apresentacao: apresentacaoDa(bruto?.apresentacao),
+  };
+}
+
+/** A tela de sistema de uma entrega, nos tetos que a janela do slide aguenta.
+ *  Sem título ou sem nada dentro, não há tela. */
+function telaDa(v: any) {
+  if (!v || typeof v !== 'object' || !t(v.titulo)) return null;
+  const colunas = listaDe(v.colunas, 5, 24);
+  const tela = {
+    endereco: limpo(v.endereco, 60),
+    titulo: limpo(v.titulo, 60),
+    legenda: limpo(v.legenda, 90),
+    indicadores: (Array.isArray(v.indicadores) ? v.indicadores : []).slice(0, 4)
+      .map((x: any) => ({ rotulo: limpo(x?.rotulo, 30), valor: limpo(x?.valor, 16) }))
+      .filter((x: any) => x.rotulo),
+    colunas,
+    linhas: (Array.isArray(v.linhas) ? v.linhas : []).slice(0, 5)
+      .map((l: any) => colunas.map((_, j) => limpo(Array.isArray(l) ? l[j] : '', 40)))
+      .filter((l: string[]) => l.some(Boolean)),
+    ...(t(v.aviso) ? { aviso: limpo(v.aviso, 120) } : {}),
+  };
+  return tela.indicadores.length || tela.linhas.length ? tela : null;
+}
+
+/** As chaves de narração que o deck conhece. */
+const TRECHO = /^(intro|diag[01]|proj0|modelo[01]|frente\d{1,2}_[01]|plano0|inv[01]|infra0|fim0)$/;
+
+/** O que a apresentação narrada pede a mais, conferido. */
+function apresentacaoDa(v: any) {
+  if (!v || typeof v !== 'object') return null;
+  const g = v.diagnostico;
+  const etapas = (Array.isArray(g?.etapas) ? g.etapas : []).slice(0, 8)
+    .map((e: any) => ({
+      nome: limpo(e?.nome, 30),
+      itens: listaDe(e?.itens, 3, 60),
+      ...(e?.gargalo === true ? { gargalo: true } : {}),
+    }))
+    .filter((e: any) => e.nome);
+  const numeros = (Array.isArray(g?.numeros) ? g.numeros : []).slice(0, 3)
+    .map((x: any) => ({ valor: limpo(x?.valor, 16), texto: limpo(x?.texto, 80) }))
+    .filter((x: any) => x.valor)
+    .map((x: any, i: number, todos: any[]) => ({ ...x, ...(todos.length > 1 && i === 1 ? { destaque: true } : {}) }));
+  const m = v.modelo;
+  const narracao = Object.fromEntries(Object.entries(v.narracao && typeof v.narracao === 'object' ? v.narracao : {})
+    .filter(([k, x]) => TRECHO.test(k) && t(x))
+    .map(([k, x]) => [k, limpo(x, 400)]));
+  return {
+    tipo: limpo(v.tipo, 60) || 'Proposta',
+    promessa: limpo(v.promessa, 90),
+    ...(/^#[0-9a-f]{6}$/i.test(t(v.cor)) ? { cor: t(v.cor) } : {}),
+    ...(etapas.length >= 2 ? { diagnostico: { titulo: limpo(g?.titulo, 90), etapas, numeros } } : {}),
+    ...(m && typeof m === 'object' && t(m.titulo) ? {
+      modelo: {
+        titulo: limpo(m.titulo, 90),
+        deles: { nome: limpo(m.deles?.nome, 40), texto: limpo(m.deles?.texto, 50) },
+        nosso: { nome: limpo(m.nosso?.nome, 40), texto: limpo(m.nosso?.texto, 50) },
+        juntos: limpo(m.juntos, 20) || '1 fila',
+      },
+    } : {}),
+    ...(t(v.fechamento?.titulo) ? { fechamento: { titulo: limpo(v.fechamento.titulo, 90) } } : {}),
+    ...(Object.keys(narracao).length ? { narracao } : {}),
   };
 }
 

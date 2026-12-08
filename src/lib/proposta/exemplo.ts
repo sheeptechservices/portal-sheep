@@ -19,6 +19,11 @@ export function propostaEmBranco(): DadosProposta {
     apresentadoPor: APRESENTADO_POR,
     validadeDias: VALIDADE_DIAS,
 
+    // A proposta nova nasce no padrão narrado da casa. As gravadas antes dele
+    // continuam no deck antigo (sem `formato`).
+    formato: 'apresentacao',
+    apresentacao: { tipo: 'Proposta', promessa: '' },
+
     projeto: '',
     ganhos: ['', '', ''],
 

@@ -54,9 +54,14 @@ import { EnvioDeProposta, type OrigemDoEnvio, type PedidoDeEnvio } from './Envio
 import { instante, tempoRelativo } from '../lib/datas';
 import { TEMPLATES, type TemplateDeProposta } from '../lib/proposta/templates';
 import { useSubpagina } from '../lib/subpagina';
+import {
+  conferirApresentacao, lerBaseDaApresentacao, montarApresentacao, type BaseDaApresentacao,
+} from '../lib/proposta/apresentacao/montar';
+import { slidesDaApresentacao } from '../lib/proposta/apresentacao/slides';
+import { duracoes, trechosComChave } from '../lib/proposta/apresentacao/narracao';
 import type {
-  DadosProposta, Entrega, FaixaDeInfra, FaixaDeVolume, Fase, InfraManutencao, ItemDeInfra,
-  ModeloDeInfra, OpcaoInvestimento,
+  Apresentacao, DadosProposta, Entrega, FaixaDeInfra, FaixaDeVolume, Fase, InfraManutencao, ItemDeInfra,
+  ModeloDeInfra, OpcaoInvestimento, TelaDaFrente,
 } from '../lib/proposta/tipos';
 import { CENARIOS, NOME_DO_CENARIO, manutencaoSugerida, numeroBr, reaisBr } from '../lib/proposta/tipos';
 
@@ -95,6 +100,10 @@ interface PropostaGerada {
   arquivo?: ArquivoDaProposta | null;
   /** A linha que acabou de nascer e ainda está subindo o arquivo. */
   enviando?: boolean;
+  /** A proposta é a apresentação narrada, que pode ir para o hub. */
+  narrada?: boolean;
+  /** O endereço dela no hub, quando já foi publicada. */
+  hub_url?: string | null;
 }
 
 /** O endereço que o cliente abre para ver a apresentação. */
@@ -108,18 +117,36 @@ function nomeDoArquivoDe(cliente: string, data = new Date().toISOString()) {
 }
 
 /** Os passos, e qual slide a prévia mostra em cada um. */
-type PassoId = 'capa' | 'projeto' | 'entregas' | 'operacao' | 'cronograma' | 'investimento' | 'infra' | 'fim';
+type PassoId = 'capa' | 'apresentacao' | 'projeto' | 'entregas' | 'operacao' | 'cronograma' | 'investimento'
+  | 'infra' | 'narracao' | 'fim';
 
-const PASSOS: { id: PassoId; titulo: string; secao: string | null }[] = [
-  { id: 'capa', titulo: 'A proposta', secao: null },
-  { id: 'projeto', titulo: 'O projeto', secao: 'O projeto' },
-  { id: 'entregas', titulo: 'Entregas', secao: null },
-  { id: 'operacao', titulo: 'Como funciona', secao: 'Como funciona' },
-  { id: 'cronograma', titulo: 'Cronograma', secao: 'Cronograma' },
-  { id: 'investimento', titulo: 'Investimento', secao: 'Investimento' },
-  { id: 'infra', titulo: 'Infra', secao: 'Infra e manutenção' },
-  { id: 'fim', titulo: 'Gerar', secao: null },
+interface Passo {
+  id: PassoId;
+  titulo: string;
+  /** O slide do passo no deck antigo (`data-secao`). */
+  secao: string | null;
+  /** O slide do passo na apresentação narrada (`data-title`). */
+  slide: string | null;
+}
+
+const TODOS_OS_PASSOS: Passo[] = [
+  { id: 'capa', titulo: 'A proposta', secao: null, slide: 'Capa' },
+  { id: 'apresentacao', titulo: 'Apresentação', secao: null, slide: 'O que vimos' },
+  { id: 'projeto', titulo: 'O projeto', secao: 'O projeto', slide: 'O projeto' },
+  { id: 'entregas', titulo: 'Entregas', secao: null, slide: null },
+  { id: 'operacao', titulo: 'Como funciona', secao: 'Como funciona', slide: 'Modelo' },
+  { id: 'cronograma', titulo: 'Cronograma', secao: 'Cronograma', slide: 'Cronograma' },
+  { id: 'investimento', titulo: 'Investimento', secao: 'Investimento', slide: 'Investimento' },
+  { id: 'infra', titulo: 'Infra', secao: 'Infra e manutenção', slide: 'Infra e manutenção' },
+  { id: 'narracao', titulo: 'Narração', secao: null, slide: 'Capa' },
+  { id: 'fim', titulo: 'Gerar', secao: null, slide: null },
 ];
+
+/** Os passos do desenho da proposta: o deck antigo não tem os campos da
+ *  apresentação nem a narração. */
+const passosDe = (formato: DadosProposta['formato']) => TODOS_OS_PASSOS
+  .filter(p => formato === 'apresentacao' || (p.id !== 'apresentacao' && p.id !== 'narracao'));
+
 
 // ── Travessões: onde estão, e a troca de todos ──────────────────────────────
 
@@ -156,6 +183,36 @@ function ondeHaTravessao(d: DadosProposta): Travessao[] {
   };
   ver('capa', 'Cliente', d.cliente);
   ver('capa', 'Subtítulo', d.subtitulo);
+  const a = d.formato === 'apresentacao' ? d.apresentacao : undefined;
+  if (a) {
+    ver('apresentacao', 'Etiqueta', a.tipo);
+    ver('apresentacao', 'Promessa', a.promessa);
+    if (a.diagnostico) {
+      ver('apresentacao', 'O que vimos · Título', a.diagnostico.titulo);
+      a.diagnostico.etapas.forEach((e, i) => {
+        ver('apresentacao', `Etapa ${i + 1} · Nome`, e.nome);
+        e.itens.forEach((x, k) => ver('apresentacao', `Etapa ${i + 1} · Ponto ${k + 1}`, x));
+      });
+      a.diagnostico.numeros.forEach((x, i) => {
+        ver('apresentacao', `Número ${i + 1}`, x.valor);
+        ver('apresentacao', `Número ${i + 1} · Texto`, x.texto);
+      });
+    }
+    if (a.modelo) {
+      ver('apresentacao', 'O modelo · Título', a.modelo.titulo);
+      ver('apresentacao', 'O modelo · Time do cliente', `${a.modelo.deles.nome} ${a.modelo.deles.texto}`);
+      ver('apresentacao', 'O modelo · Time da Sheep', `${a.modelo.nosso.nome} ${a.modelo.nosso.texto}`);
+      ver('apresentacao', 'O modelo · O que sai dos dois', a.modelo.juntos);
+    }
+    ver('apresentacao', 'Pergunta final', a.fechamento?.titulo);
+    Object.entries(a.narracao ?? {}).forEach(([k, v]) => ver('narracao', rotuloDoTrecho(k), v));
+    d.entregas.forEach((e, i) => {
+      if (!e.tela) return;
+      const t = e.tela;
+      [t.endereco, t.titulo, t.legenda, t.aviso, ...t.colunas, ...t.indicadores.flatMap(x => [x.rotulo, x.valor]),
+        ...t.linhas.flat()].forEach(x => ver('entregas', `Entrega ${i + 1} · Tela`, x));
+    });
+  }
   ver('projeto', 'A situação', d.projeto);
   d.ganhos.forEach((g, i) => ver('projeto', `Ganho ${i + 1}`, g));
   d.entregas.forEach((e, i) => {
@@ -583,13 +640,15 @@ function PassoDeInfra({ inf, sugestao, onChange }: {
   );
 }
 
-function CardDeEntrega({ e, i, total, onChange, onRemover, onFoco }: {
+function CardDeEntrega({ e, i, total, onChange, onRemover, onFoco, narrada }: {
   e: Entrega;
   i: number;
   total: number;
   onChange: (v: Entrega) => void;
   onRemover: () => void;
   onFoco: () => void;
+  /** A proposta é a apresentação narrada: a entrega pode ganhar uma tela. */
+  narrada?: boolean;
 }) {
   const entrada = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
@@ -623,7 +682,9 @@ function CardDeEntrega({ e, i, total, onChange, onRemover, onFoco }: {
       <div className="gp-grade">
         <Campo rotulo="Nome" valor={e.nome} onChange={v => onChange({ ...e, nome: v })}
           placeholder="Pacote de BIs"
-          dica={`Vira "Entrega ${i + 1} · ${e.nome || 'nome'}" no slide e na agenda.`} />
+          dica={narrada
+            ? `Vira o título do slide "Frente ${i + 1}". Um trecho entre colchetes sai destacado; sem colchetes, o nome inteiro.`
+            : `Vira "Entrega ${i + 1} · ${e.nome || 'nome'}" no slide e na agenda.`} />
         <Texto rotulo="Resumo" valor={e.resumo} onChange={v => onChange({ ...e, resumo: v })}
           linhas={3} placeholder="O que essa entrega resolve, em duas ou três frases." />
         {!e.prototipo && (
@@ -651,9 +712,357 @@ function CardDeEntrega({ e, i, total, onChange, onRemover, onFoco }: {
             O arquivo entra inteiro no slide, então a proposta continua sendo um arquivo só.
           </span>
         </div>
+        {/* Com protótipo, é ele que ocupa o lado da tela no slide. */}
+        {narrada && !e.prototipo && (
+          <EditorDaTela tela={e.tela} nome={e.nome} onChange={t => onChange({ ...e, tela: t })} />
+        )}
       </div>
     </div>
   );
+}
+
+// ── Campos da apresentação narrada ──────────────────────────────────────────
+
+/** A tela de sistema que ilustra uma entrega na apresentação. */
+const TELA_EM_BRANCO = (nome: string): TelaDaFrente => ({
+  endereco: '', titulo: nome, legenda: '',
+  indicadores: [{ rotulo: '', valor: '' }, { rotulo: '', valor: '' }, { rotulo: '', valor: '' }],
+  colunas: ['', '', ''],
+  linhas: [['', '', ''], ['', '', '']],
+});
+
+/** Linhas de campos curtos lado a lado, com a lixeira na ponta: os
+ *  indicadores da tela, as linhas da tabela, os números do diagnóstico. */
+function LinhasDeCampos({ rotulo, linhas, colunas, onChange, nova, dica, fixo }: {
+  rotulo: string;
+  linhas: string[][];
+  /** O texto de exemplo de cada coluna, que diz também quantas são. */
+  colunas: string[];
+  onChange: (v: string[][]) => void;
+  nova: string;
+  dica?: string;
+  /** Quantas linhas são não se escolhe: sem lixeira e sem "mais uma". */
+  fixo?: boolean;
+}) {
+  return (
+    <div className="gp-campo">
+      <span className="form-label">{rotulo}</span>
+      {linhas.map((l, i) => (
+        <div key={i} className="gp-linha">
+          {colunas.map((exemplo, j) => (
+            <input key={j} className="form-input" value={l[j] ?? ''} placeholder={exemplo}
+              aria-label={`${rotulo}, linha ${i + 1}, ${exemplo}`}
+              onChange={e => onChange(linhas.map((x, k) => (k === i
+                ? colunas.map((_, c) => (c === j ? e.target.value : x[c] ?? '')) : x)))} />
+          ))}
+          {!fixo && (
+            <button type="button" className="gp-x" aria-label="Remover"
+              onClick={() => onChange(linhas.filter((_, k) => k !== i))}>
+              <IconTrash size={13} />
+            </button>
+          )}
+        </div>
+      ))}
+      {!fixo && (
+        <button type="button" className="gp-mais"
+          onClick={() => onChange([...linhas, colunas.map(() => '')])}>
+          <IconPlus size={12} /> {nova}
+        </button>
+      )}
+      {dica && <span className="gp-dica">{dica}</span>}
+    </div>
+  );
+}
+
+/** A tela da entrega: só a apresentação narrada a desenha, ao lado dos
+ *  pontos, como as telas das frentes da M Perícias. */
+function EditorDaTela({ tela, nome, onChange }: {
+  tela?: TelaDaFrente;
+  nome: string;
+  onChange: (t: TelaDaFrente | undefined) => void;
+}) {
+  if (!tela) {
+    return (
+      <div className="gp-campo">
+        <span className="form-label">Tela da frente</span>
+        <button type="button" className="gp-anexar" onClick={() => onChange(TELA_EM_BRANCO(nome))}>
+          <IconPlus size={13} /> Incluir uma tela de sistema
+        </button>
+        <span className="gp-dica">
+          Uma janela com números e uma tabela, com dados ilustrativos. Sem ela, o slide mostra o resumo.
+        </span>
+      </div>
+    );
+  }
+  const colunas = tela.colunas.length ? tela.colunas : [''];
+  return (
+    <>
+      <div className="gp-campo">
+        <span className="form-label">
+          Tela da frente
+          <button type="button" className="gp-ligar" onClick={() => onChange(undefined)}>Tirar a tela</button>
+        </span>
+      </div>
+      <Campo rotulo="Endereço na barra" valor={tela.endereco} onChange={v => onChange({ ...tela, endereco: v })}
+        placeholder="radar.cliente.com.br" />
+      <Campo rotulo="Título da tela" valor={tela.titulo} onChange={v => onChange({ ...tela, titulo: v })}
+        placeholder="Radar de nomeações" />
+      <Campo rotulo="Legenda" valor={tela.legenda} onChange={v => onChange({ ...tela, legenda: v })}
+        placeholder="Varredura de hoje, em todos os tribunais" />
+      <LinhasDeCampos rotulo="Indicadores" colunas={['Rótulo', 'Valor']} nova="Mais um indicador"
+        linhas={tela.indicadores.map(x => [x.rotulo, x.valor])}
+        onChange={v => onChange({ ...tela, indicadores: v.slice(0, 4).map(([rotulo, valor]) => ({ rotulo, valor })) })}
+        dica="De dois a quatro. O primeiro sai em destaque." />
+      <Lista rotulo="Colunas da tabela" itens={tela.colunas}
+        onChange={v => onChange({ ...tela, colunas: v.slice(0, 5), linhas: tela.linhas.map(l => v.map((_, j) => l[j] ?? '')) })}
+        placeholder="Uma coluna por linha" />
+      <LinhasDeCampos rotulo="Linhas da tabela" colunas={colunas.map((c, j) => c || `Coluna ${j + 1}`)}
+        nova="Mais uma linha" linhas={tela.linhas} onChange={v => onChange({ ...tela, linhas: v.slice(0, 5) })}
+        dica="Dados plausíveis. A tela avisa embaixo que são ilustrativos." />
+      <Campo rotulo="Aviso sob a tabela" valor={tela.aviso ?? ''} onChange={v => onChange({ ...tela, aviso: v })}
+        placeholder="Três pedidos vencem hoje. O time já foi avisado." />
+    </>
+  );
+}
+
+/** O passo da apresentação: o que só o padrão narrado pede. */
+function PassoDaApresentacao({ d, onChange }: {
+  d: DadosProposta;
+  onChange: (a: Apresentacao) => void;
+}) {
+  const a: Apresentacao = d.apresentacao ?? { tipo: 'Proposta', promessa: '' };
+  const muda = (parte: Partial<Apresentacao>) => onChange({ ...a, ...parte });
+  const g = a.diagnostico ?? { titulo: '', etapas: [], numeros: [] };
+  const mudaDiag = (parte: Partial<NonNullable<Apresentacao['diagnostico']>>) => muda({ diagnostico: { ...g, ...parte } });
+  const m = a.modelo;
+  const corValida = /^#[0-9a-f]{6}$/i.test(a.cor ?? '');
+  return (
+    <>
+      <p className="gp-secao">A capa</p>
+      <div className="gp-grade">
+        <Campo rotulo="Etiqueta" valor={a.tipo} onChange={v => muda({ tipo: v })}
+          placeholder="Proposta · Alocação de time" />
+        <Campo rotulo="Promessa" valor={a.promessa} onChange={v => muda({ promessa: v })}
+          placeholder="Um time de tecnologia [dedicado] a vocês"
+          dica="Uma linha. O trecho entre colchetes sai destacado em verde-limão." />
+        <label className="gp-campo">
+          <span className="form-label">Cor do cliente</span>
+          <span className="gp-linha">
+            <span aria-hidden="true" style={{
+              width: 30, height: 30, flex: 'none', borderRadius: 'var(--radius-sm)',
+              border: '1px solid var(--gray3)', background: corValida ? a.cor : 'transparent',
+            }} />
+            <input className="form-input" value={a.cor ?? ''} placeholder="#027B3E"
+              onChange={e => muda({ cor: e.target.value.trim() })} />
+          </span>
+          <span className="gp-dica">Pinta as telas e os detalhes. A identidade da Sheep continua a mesma.</span>
+        </label>
+      </div>
+
+      <p className="gp-secao">
+        O que vimos
+        <button type="button" className="gp-ligar"
+          onClick={() => muda({ diagnostico: a.diagnostico ? undefined : { titulo: '', etapas: [{ nome: '', itens: [''] }], numeros: [{ valor: '', texto: '' }] } })}>
+          {a.diagnostico ? 'Usar o texto do projeto' : 'Escrever o diagnóstico'}
+        </button>
+      </p>
+      {a.diagnostico ? (
+        <div className="gp-grade">
+          <Campo rotulo="Título" valor={g.titulo} onChange={v => mudaDiag({ titulo: v })}
+            placeholder="Uma operação que já [funciona como fábrica.]" />
+          {g.etapas.map((e, i) => (
+            <div key={i} className="gp-entrega">
+              <div className="gp-entrega-topo">
+                <span className="gp-entrega-num">Etapa {i + 1}</span>
+                <Chave ligada={!!e.gargalo} rotulo="Gargalo"
+                  onChange={v => mudaDiag({ etapas: g.etapas.map((x, k) => (k === i ? { ...x, gargalo: v || undefined } : x)) })} />
+                <button type="button" className="gp-x" aria-label="Remover etapa"
+                  onClick={() => mudaDiag({ etapas: g.etapas.filter((_, k) => k !== i) })}>
+                  <IconTrash size={13} />
+                </button>
+              </div>
+              <div className="gp-grade">
+                <Campo rotulo="Nome" valor={e.nome} placeholder="Controladoria"
+                  onChange={v => mudaDiag({ etapas: g.etapas.map((x, k) => (k === i ? { ...x, nome: v } : x)) })} />
+                <Lista rotulo="O que acontece nela" itens={e.itens} placeholder="Um ponto por linha, até três"
+                  onChange={v => mudaDiag({ etapas: g.etapas.map((x, k) => (k === i ? { ...x, itens: v.slice(0, 3) } : x)) })} />
+              </div>
+            </div>
+          ))}
+          {g.etapas.length < 8 && (
+            <button type="button" className="gp-mais"
+              onClick={() => mudaDiag({ etapas: [...g.etapas, { nome: '', itens: [''] }] })}>
+              <IconPlus size={12} /> Mais uma etapa
+            </button>
+          )}
+          <LinhasDeCampos rotulo="Números" colunas={['~3.600', 'processos por mês chegando']} nova="Mais um número"
+            linhas={g.numeros.map(x => [x.valor, x.texto])}
+            onChange={v => mudaDiag({
+              numeros: v.slice(0, 3).map(([valor, texto], i, todos) => ({
+                valor, texto, ...(todos.length > 1 && i === 1 ? { destaque: true } : {}),
+              })),
+            })}
+            dica="Até três. O segundo sai em destaque, em preto, como o número que mais pesa." />
+        </div>
+      ) : (
+        <p className="gp-dica">Sem diagnóstico, o segundo slide conta o projeto e os ganhos, do passo "O projeto".</p>
+      )}
+
+      <p className="gp-secao">
+        O modelo
+        <button type="button" className="gp-ligar"
+          onClick={() => muda({
+            modelo: m ? undefined : {
+              titulo: 'Um time [só para vocês.]',
+              deles: { nome: `Time ${d.cliente || 'do cliente'}`, texto: 'conhece o negócio' },
+              nosso: { nome: 'Time Sheep', texto: 'mais braço e método' },
+              juntos: '1 fila',
+            },
+          })}>
+          {m ? 'Tirar' : 'Escrever o modelo'}
+        </button>
+      </p>
+      {m ? (
+        <div className="gp-grade">
+          <Campo rotulo="Título" valor={m.titulo} onChange={v => muda({ modelo: { ...m, titulo: v } })} />
+          <LinhasDeCampos rotulo="Os dois times" colunas={['Nome', 'O que traz']} nova="" fixo
+            linhas={[[m.deles.nome, m.deles.texto], [m.nosso.nome, m.nosso.texto]]}
+            onChange={v => muda({
+              modelo: {
+                ...m,
+                deles: { nome: v[0]?.[0] ?? '', texto: v[0]?.[1] ?? '' },
+                nosso: { nome: v[1]?.[0] ?? '', texto: v[1]?.[1] ?? '' },
+              },
+            })}
+            dica="O primeiro é o time do cliente; o segundo, o da Sheep." />
+          <Campo rotulo="O que sai dos dois" valor={m.juntos} onChange={v => muda({ modelo: { ...m, juntos: v } })}
+            placeholder="1 fila" />
+        </div>
+      ) : (
+        <p className="gp-dica">
+          {d.comoFunciona?.passos.length
+            ? 'Sem o modelo escrito, o slide sai com os dois times padrão e os passos de "Como funciona".'
+            : 'Sem o modelo e sem "Como funciona", o slide do modelo fica de fora.'}
+        </p>
+      )}
+
+      <p className="gp-secao">O fecho</p>
+      <div className="gp-grade">
+        <Campo rotulo="Pergunta final" valor={a.fechamento?.titulo ?? ''}
+          onChange={v => muda({ fechamento: { titulo: v } })}
+          placeholder={`Vamos acelerar a ${d.cliente || 'operação'} [juntos?]`} />
+      </div>
+    </>
+  );
+}
+
+/** O roteiro da narração, trecho a trecho. O que fica em branco sai do texto
+ *  padrão, que aparece como sugestão no próprio campo. */
+function PassoDaNarracao({ d, onChange, api }: {
+  d: DadosProposta;
+  onChange: (narracao: Record<string, string>) => void;
+  /** O pedido ao servidor, com a sessão: gerar a voz custa e pede login. */
+  api: (path: string, method?: string, body?: unknown) => Promise<any>;
+}) {
+  const { toast } = useToast();
+  const escrito = d.apresentacao?.narracao ?? {};
+  // Os trechos da proposta como ela vai sair, sem as linhas em branco do formulário.
+  const padrao = useMemo(() => slidesDaApresentacao(limpar(d, true)).flatMap(s => s.trechos), [d]);
+
+  // A voz é gravada pelo texto final de cada trecho: o que a proposta grava é
+  // `limpar(d, false)`, e é dele que saem as chaves.
+  const [trechos, setTrechos] = useState<{ trecho: string; texto: string; chave: string }[]>([]);
+  const [gravadas, setGravadas] = useState<Record<string, number>>({});
+  const [gerando, setGerando] = useState<{ feitos: number; total: number } | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    // Um respiro depois da digitação: cada letra mudaria a chave de um trecho.
+    const t = setTimeout(async () => {
+      const lista = await trechosComChave(limpar(d, false));
+      const ja = await duracoes([...new Set(lista.map(x => x.chave))]);
+      if (!vivo) return;
+      setTrechos(lista);
+      setGravadas(g => ({ ...g, ...ja }));
+    }, 600);
+    return () => { vivo = false; clearTimeout(t); };
+  }, [d]);
+
+  const faltam = trechos.filter(t => !gravadas[t.chave]);
+  const comVoz = trechos.length - faltam.length;
+
+  async function gerarVoz() {
+    if (gerando || !faltam.length) return;
+    // Trechos iguais (o mesmo texto em dois lugares) saem numa ida só.
+    const pendentes = [...new Map(faltam.map(t => [t.chave, t])).values()];
+    setGerando({ feitos: 0, total: pendentes.length });
+    const erros: string[] = [];
+    let feitos = 0;
+    // Três de cada vez: em paralelo, sem passar do que a Cartesia aceita de
+    // uma conta só ao mesmo tempo.
+    const fila = [...pendentes];
+    const trabalhar = async () => {
+      for (let t = fila.shift(); t; t = fila.shift()) {
+        const r = await api('', 'POST', { action: 'narrar_trecho', texto: t.texto }).catch(() => null);
+        if (r?.chave) setGravadas(g => ({ ...g, [r.chave]: Number(r.duracao) }));
+        else erros.push(r?.error ?? 'A conexão caiu.');
+        feitos += 1;
+        setGerando({ feitos, total: pendentes.length });
+      }
+    };
+    await Promise.all([trabalhar(), trabalhar(), trabalhar()]);
+    setGerando(null);
+    if (erros.length) {
+      toast('error', `${erros.length} ${erros.length === 1 ? 'trecho ficou' : 'trechos ficaram'} sem voz`, erros[0]);
+    } else {
+      toast('success', 'Narração gravada', 'O modo apresentação toca a voz no portal e no link do cliente.');
+    }
+  }
+
+  const situacao = (k: string) => {
+    const t = trechos.find(x => x.trecho === k);
+    if (!t) return undefined;
+    return gravadas[t.chave] ? `Com voz, ${gravadas[t.chave].toFixed(1).replace('.', ',')} s` : 'Sem voz ainda';
+  };
+
+  return (
+    <>
+      <p className="gp-secao">
+        Narração
+        <button type="button" className="gp-ligar" onClick={() => void gerarVoz()}
+          disabled={!!gerando || !trechos.length || !faltam.length}>
+          {gerando
+            ? <><IconSpinner size={12} /> Gerando {gerando.feitos} de {gerando.total}</>
+            : faltam.length ? `Gerar a voz (${faltam.length})` : 'Voz em dia'}
+        </button>
+      </p>
+      <p className="gp-dica">
+        A voz conta a história pelos destaques, sem ler a tela: de uma a três frases por trecho, números por
+        extenso. Em branco, o trecho usa a sugestão do campo.
+        {trechos.length > 0 && ` ${comVoz} de ${trechos.length} trechos com voz.`}
+        {' '}Mudou um texto, só aquele trecho é gerado de novo.
+      </p>
+      <div className="gp-grade">
+        {padrao.map(([k, sugestao]) => (
+          <Texto key={k} rotulo={rotuloDoTrecho(k)} valor={escrito[k] ?? ''} linhas={2}
+            placeholder={sugestao} dica={situacao(k)}
+            onChange={v => onChange({ ...escrito, [k]: v })} />
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** O nome de um trecho de narração para quem edita: `frente2_1` vira "Frente
+ *  2, parte 2". */
+function rotuloDoTrecho(k: string): string {
+  const fixos: Record<string, string> = {
+    intro: 'Capa', diag0: 'O que vimos', diag1: 'O que vimos, os números', proj0: 'O projeto',
+    modelo0: 'O modelo', modelo1: 'O modelo, os passos', plano0: 'Cronograma',
+    inv0: 'Investimento', inv1: 'Investimento, as outras opções', infra0: 'Infra e manutenção', fim0: 'Próximos passos',
+  };
+  if (fixos[k]) return fixos[k];
+  const f = /^frente(\d+)_(\d+)$/.exec(k);
+  return f ? `Frente ${f[1]}${f[2] === '0' ? '' : ', a tela'}` : k;
 }
 
 function LinhaDeFase({ f, meses, onChange }: {
@@ -806,6 +1215,16 @@ function Previa({ html, secao }: { html: string | null; secao: string | null }) 
   const irParaOSlide = () => {
     const doc = quadro.current?.contentDocument;
     if (!doc) return;
+    // A apresentação narrada navega pelo próprio motor (`go`), que cuida da
+    // transição e do contador; o alvo é o `data-title` do slide.
+    const narrados = [...doc.querySelectorAll('section.slide')];
+    if (narrados.length) {
+      const i = Math.max(0, narrados.findIndex(s => s.getAttribute('data-title') === secao));
+      const janela = quadro.current?.contentWindow as (Window & { go?: (n: number) => void; hideHint?: () => void }) | null;
+      try { janela?.go?.(i); janela?.hideHint?.(); } catch { /* o quadro ainda carregando */ }
+      setMostrando(narrados[i]?.getAttribute('data-title') ?? 'Capa');
+      return;
+    }
     const slides = [...doc.querySelectorAll('.slide')];
     if (!slides.length) return;
     const alvo = (secao
@@ -890,7 +1309,7 @@ function familiasDoHistorico(lista: PropostaGerada[]): FamiliaDeProposta[] {
 function HistoricoPropostas({
   lista, onVer, onEditar, abrindo, editando, baixando, onBaixar, onAbrirLead,
   onNovaVersao, versionando, onExcluir, onRenomear, compartilhando, onCompartilhar,
-  onConverter, convertendo, iaOcupada,
+  onConverter, convertendo, iaOcupada, publicando, onPublicar,
 }: {
   /** `null` enquanto a lista não chegou. */
   lista: PropostaGerada[] | null;
@@ -923,6 +1342,10 @@ function HistoricoPropostas({
   convertendo: number | null;
   /** Há um preenchimento por IA em curso: a IA faz um trabalho por vez. */
   iaOcupada: boolean;
+  /** A que está sendo publicada no hub agora, para o botão dela girar. */
+  publicando: number | null;
+  /** Publica a apresentação narrada no hub da casa. */
+  onPublicar: (p: PropostaGerada) => void;
 }) {
   /** As famílias abertas, pelo id da principal. Recolhidas por padrão: o
    *  histórico é a lista das propostas, e a evolução de cada uma se abre para
@@ -1101,6 +1524,18 @@ function HistoricoPropostas({
           onClick={() => onCompartilhar(p)}>
           {compartilhando === p.id ? <IconSpinner size={13} /> : <IconLink size={13} />} Compartilhar
         </button>
+        {/* Só a apresentação narrada vai para o hub: é o mesmo arquivo que a
+            skill publica, com a voz embutida. */}
+        {p.narrada && (
+          <button type="button" className="btn btn-secondary btn-sm"
+            disabled={publicando === p.id || p.id < 0 || p.rascunho}
+            title={p.rascunho ? 'Gere o PDF antes: rascunho não vai para o hub'
+              : p.hub_url ? 'Publicar de novo no hub, no mesmo endereço' : 'Publicar no hub de apresentações'}
+            onClick={() => onPublicar(p)}>
+            {publicando === p.id ? <IconSpinner size={13} /> : <IconUpload size={13} />}
+            {p.hub_url ? 'Atualizar no hub' : 'Publicar no hub'}
+          </button>
+        )}
         {/* A de fora baixa como subiu, no formato dela: convertê-la em PDF
             seria entregar outro documento. */}
         <button type="button" className="btn btn-secondary btn-sm" onClick={() => onBaixar(p)}
@@ -1310,6 +1745,13 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
 
   useEffect(() => { void lerTemplate().then(setTemplate); }, []);
 
+  /** O motor da apresentação narrada, buscado só quando a proposta é dela:
+   *  quem edita uma proposta no deck antigo não paga pelos 2,4 MB de sons. */
+  const [baseAp, setBaseAp] = useState<BaseDaApresentacao | null>(null);
+  useEffect(() => {
+    if (d.formato === 'apresentacao' && !baseAp) void lerBaseDaApresentacao().then(setBaseAp);
+  }, [d.formato, baseAp]);
+
   // Os leads chegam com a tela: o seletor é o primeiro campo do primeiro passo.
   useEffect(() => {
     let vivo = true;
@@ -1333,10 +1775,10 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
   }, [aba, historico, api]);
 
   /** Os campos de uma proposta já registrada, montados de novo em HTML. */
-  const htmlDoHistorico = useCallback(async (p: PropostaGerada) => {
+  const htmlDoHistorico = useCallback(async (p: PropostaGerada, { leve = false } = {}) => {
     const r = await api(`?action=proposta_dados&id=${p.id}`);
     if (!r?.dados) throw new Error(r?.error ?? 'A proposta não veio.');
-    const html = await htmlDaProposta(r.dados as DadosProposta);
+    const html = await htmlDaProposta(r.dados as DadosProposta, { leve });
     if (!html) throw new Error('O modelo da proposta não carregou.');
     return html;
   }, [api]);
@@ -1399,7 +1841,10 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
    *  fica: a oportunidade escolhida, o cliente já digitado e quem prepara. */
   function usarTemplate(t: TemplateDeProposta) {
     const novo = t.dados();
-    setD(a => ({ ...novo, cliente: a.cliente || novo.cliente, preparadoPor: usuario?.nome ?? a.preparadoPor }));
+    setD(a => ({
+      ...novo, cliente: a.cliente || novo.cliente, preparadoPor: usuario?.nome ?? a.preparadoPor,
+      formato: a.formato, apresentacao: a.apresentacao,
+    }));
     setAntesDaIa(null);
     setConferencia(null);
     setPasso(0);
@@ -1417,10 +1862,13 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
 
   /** O deck do template como sairia, com o nome do cliente em aberto. */
   const htmlDoTemplate = useCallback(async (t: TemplateDeProposta) => {
-    const html = await htmlDaProposta({ ...t.dados(), cliente: 'Nome do cliente', preparadoPor: usuario?.nome ?? '' });
+    const html = await htmlDaProposta({
+      ...t.dados(), cliente: 'Nome do cliente', preparadoPor: usuario?.nome ?? '',
+      formato: d.formato, apresentacao: d.apresentacao,
+    });
     if (!html) throw new Error('O modelo da proposta não carregou.');
     return html;
-  }, [usuario?.nome]);
+  }, [usuario?.nome, d.formato, d.apresentacao]);
 
   async function baixarHtmlDoTemplate(t: TemplateDeProposta) {
     const html = await htmlDoTemplate(t).catch(() => null);
@@ -1475,6 +1923,12 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
         time: nova.investimento.time.length ? nova.investimento.time : a.investimento.time,
       },
       infra: nova.infra ?? undefined,
+      // A apresentação só entra na proposta narrada; no deck antigo ela não
+      // aparece, e guardá-la à toa só confundiria quem trocar de desenho depois.
+      // A cor que a IA não achou não apaga a que o operador já escolheu.
+      ...(a.formato === 'apresentacao' && nova.apresentacao
+        ? { apresentacao: { ...nova.apresentacao, cor: nova.apresentacao.cor || a.apresentacao?.cor } }
+        : {}),
     }));
     setEntregaEmFoco(0);
     const leu = r.reunioes
@@ -1490,17 +1944,46 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
       : `${leu}${precos}. Os campos estão no gerador, esperando a sua conferida.`);
   }
 
+  const narrada = d.formato === 'apresentacao';
+  // A prévia da apresentação sai leve, sem som: o quadro é remontado a cada
+  // pausa da digitação, e a música sozinha tem mais de 2 MB.
   const htmlDaPrevia = useMemo(
-    () => (template ? montarPrevia(template, limpar(dParaPrevia, true)) : null),
-    [template, dParaPrevia],
+    () => (dParaPrevia.formato === 'apresentacao'
+      ? (baseAp ? montarApresentacao(baseAp, limpar(dParaPrevia, true), {}, { leve: true }) : null)
+      : (template ? montarPrevia(template, limpar(dParaPrevia, true)) : null)),
+    [template, baseAp, dParaPrevia],
   );
 
-  const atual = PASSOS[passo];
+  const passos = passosDe(d.formato);
+  // Trocar de formato pode encolher a lista: o passo aberto fica no último que existe.
+  const atual = passos[Math.min(passo, passos.length - 1)];
   // No passo das entregas a prévia segue a entrega em que se está digitando. O
   // alvo é montado igual ao `data-secao` do slide, senão não é achado lá dentro.
-  const secaoDaPrevia = atual.id === 'entregas'
-    ? `Entrega ${entregaEmFoco + 1} · ${dParaPrevia.entregas[entregaEmFoco]?.nome ?? ''}`
-    : atual.secao;
+  // Na apresentação, o alvo é o `data-title` do slide.
+  const secaoDaPrevia = narrada
+    ? (atual.id === 'entregas' ? `Frente ${entregaEmFoco + 1}`
+      : atual.id === 'projeto' && d.apresentacao?.diagnostico ? 'O que vimos'
+        : atual.slide)
+    : atual.id === 'entregas'
+      ? `Entrega ${entregaEmFoco + 1} · ${dParaPrevia.entregas[entregaEmFoco]?.nome ?? ''}`
+      : atual.secao;
+
+  /** A proposta final montada no desenho dela, com a conferência: o deck antigo
+   *  pelo montador dele, a apresentação pelo motor novo. O HTML da apresentação
+   *  é o leve, que é o que vai para o PDF. Nulo enquanto o modelo não chegou. */
+  function montarFinal(final: DadosProposta): { ok: boolean; html: string; conferencia: Conferencia } | null {
+    if (final.formato === 'apresentacao') {
+      if (!baseAp) return null;
+      const html = montarApresentacao(baseAp, final, {}, { leve: true });
+      const conferencia = conferirApresentacao(html);
+      return { ok: !conferencia.problemas.length, html, conferencia };
+    }
+    if (!template) return null;
+    const r = montarProposta(template, final);
+    return r.ok ? r : { ok: false, html: '', conferencia: r.conferencia };
+  }
+  /** O modelo do desenho atual já chegou. */
+  const modeloPronto = narrada ? !!baseAp : !!template;
 
   const nomeDoArquivo = useMemo(() => nomeDoArquivoDe(d.cliente), [d.cliente]);
   // A manutenção que a casa sugere, a partir do investimento: muda quando o
@@ -1537,9 +2020,10 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
   const semQuemPrepara = !d.preparadoPor.trim();
 
   async function baixar() {
-    if (!template || !leadId || gerandoPdf) return;
+    if (!modeloPronto || !leadId || gerandoPdf) return;
     const final = limpar(d, false);
-    const r = montarProposta(template, final);
+    const r = montarFinal(final);
+    if (!r) return;
     setConferencia(r.conferencia);
     if (!r.ok) {
       toast('error', 'A proposta não passou na conferência', r.conferencia.problemas[0]);
@@ -1587,7 +2071,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     const linha: PropostaGerada = {
       id: Number(r.id), oportunidade_id: leadId, lead_empresa: lead?.empresa ?? null,
       cliente: final.cliente, subtitulo: final.subtitulo, slides, rascunho,
-      origem_id: null, versao: 1,
+      origem_id: null, versao: 1, narrada: final.formato === 'apresentacao',
       autor_nome: usuario?.nome ?? 'você', criado_em: r.criado_em, atualizado_em: r.atualizado_em,
     };
     // Pelo id: refazer a mesma proposta atualiza a linha dela, e aqui ela sobe
@@ -1618,7 +2102,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     const final = limpar(d, false);
     // Os slides só se contam quando a proposta monta; no rascunho ela pode nem
     // montar ainda, e aí a contagem fica para quando o PDF sair.
-    const conferida = template ? montarProposta(template, final) : null;
+    const conferida = montarFinal(final);
     const slides = conferida?.ok ? conferida.conferencia.slides : 0;
     if (editando) {
       await gravarEdicao('sobrescrever', { final, slides }, true);
@@ -1657,7 +2141,12 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     // Só a primeira edição guarda o formulário: trocar de uma proposta aberta
     // para outra não pode perder a proposta nova que ficou pela metade.
     if (!editando) guardado.current = { d, leadId };
-    const carregado: DadosProposta = { ...propostaEmBranco(), ...(r.dados as DadosProposta) };
+    // O desenho vem da proposta, e não da de partida: uma gravada antes da
+    // apresentação narrada não tem `formato`, e continua no deck antigo.
+    const gravada = r.dados as DadosProposta;
+    const carregado: DadosProposta = {
+      ...propostaEmBranco(), ...gravada, formato: gravada.formato, apresentacao: gravada.apresentacao,
+    };
     setD(carregado);
     setLeadId(p.oportunidade_id);
     setEditando({ id: p.id, linha: p, original: JSON.stringify({ d: carregado, leadId: p.oportunidade_id }) });
@@ -1691,18 +2180,19 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
    * não vai poder ser salvo.
    */
   function conferirParaSalvar(slidesJaConferidos?: number): { final: DadosProposta; slides: number } | null {
-    if (!editando || !template) return null;
+    if (!editando || !modeloPronto) return null;
     if (faltando.length) {
       toast('error', 'Falta preencher', faltando.join(', '));
       return null;
     }
     const final = limpar(d, false);
     if (slidesJaConferidos != null) return { final, slides: slidesJaConferidos };
-    const r = montarProposta(template, final);
+    const r = montarFinal(final);
+    if (!r) return null;
     setConferencia(r.conferencia);
     if (!r.ok) {
       toast('error', 'A proposta não passou na conferência', r.conferencia.problemas[0]);
-      setPasso(PASSOS.length - 1);
+      setPasso(passosDe(final.formato).length - 1);
       return null;
     }
     return { final, slides: r.conferencia.slides };
@@ -1747,6 +2237,9 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
       lead_empresa: lead?.empresa ?? alvo.linha.lead_empresa,
       cliente: final.cliente,
       subtitulo: final.subtitulo,
+      narrada: final.formato === 'apresentacao',
+      // Salva como nova, a cópia ainda não está no hub.
+      ...(modo === 'nova' ? { hub_url: null } : {}),
       slides,
       rascunho,
       autor_nome: usuario?.nome ?? alvo.linha.autor_nome,
@@ -1809,7 +2302,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     }
     try {
       const pdf = await baixarPdfDaProposta(
-        await htmlDoHistorico(p), nomeDoArquivoDe(p.cliente, p.atualizado_em), token);
+        await htmlDoHistorico(p, { leve: true }), nomeDoArquivoDe(p.cliente, p.atualizado_em), token);
       if (!pdf.ok) { toast('error', 'O PDF não saiu', pdf.erro); return; }
       // O rascunho que virou PDF deixa de ser rascunho: a marca diz que a
       // proposta ainda não saiu, e agora ela saiu.
@@ -1858,6 +2351,36 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     await copiar(tokenPublico);
   }
 
+  /** A proposta do histórico que está indo para o hub. */
+  const [publicando, setPublicando] = useState<number | null>(null);
+
+  /**
+   * Publica a apresentação narrada no hub da casa e copia o endereço.
+   *
+   * É um commit no repositório do hub, e o endereço entra no ar quando o
+   * Cloudflare termina de publicar, cerca de um minuto depois. Publicar de novo
+   * reescreve o mesmo endereço.
+   */
+  async function publicarDoHistorico(p: PropostaGerada) {
+    if (publicando != null) return;
+    setPublicando(p.id);
+    const r = await api('', 'POST', { action: 'publicar_no_hub', id: p.id }).catch(() => null);
+    setPublicando(null);
+    if (!r?.ok || !r.url) {
+      toast('error', 'A apresentação não foi para o hub', r?.error ?? 'A conexão caiu. Tente de novo.');
+      return;
+    }
+    const url = String(r.url);
+    setHistorico(h => (h == null ? h : h.map(x => (x.id === p.id ? { ...x, hub_url: url } : x))));
+    const voz = Number(r.trechos) ? ` ${r.com_voz} de ${r.trechos} trechos com voz.` : '';
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('success', 'Publicada no hub, endereço copiado', `No ar em cerca de um minuto.${voz}`);
+    } catch {
+      toast('success', 'Publicada no hub', `${url}${voz}`);
+    }
+  }
+
   // ── Versões de uma proposta ──
 
   /**
@@ -1892,6 +2415,8 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
       // Id provisório, negativo, até o de verdade chegar.
       id: -Date.now(),
       origem_id: raiz,
+      // A versão nova é outra apresentação: não herda o endereço do hub.
+      hub_url: null,
       versao: 1 + (historico ?? [])
         .filter(x => x.id === raiz || x.origem_id === raiz)
         .reduce((maior, x) => Math.max(maior, x.versao), 1),
@@ -2200,7 +2725,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
           tranca ninguém andando para frente. */}
       {aba === 'gerador' && (
         <nav className="gp-passos surge" aria-label="Passos da proposta">
-          {PASSOS.map((p, i) => {
+          {passos.map((p, i) => {
             const pronto = passoPronto(p.id);
             return (
               <button key={p.id} type="button"
@@ -2236,6 +2761,8 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
             onConverter={p => { void converterProposta(p); }}
             convertendo={convertendo}
             iaOcupada={!!ia.andamento}
+            publicando={publicando}
+            onPublicar={p => { void publicarDoHistorico(p); }}
             onAbrirLead={onAbrirOportunidade} />
         </div>
       )}
@@ -2352,7 +2879,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
             Descartar alterações
           </button>
           <button type="button" className="btn btn-primary btn-sm"
-            disabled={!mudou || !template}
+            disabled={!mudou || !modeloPronto}
             title={mudou ? undefined : 'Nada mudou desde que a proposta foi aberta'}
             onClick={() => pedirComoSalvar()}>
             Salvar alterações
@@ -2509,10 +3036,39 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
                   placeholder="Laticínios Porto Alegre" />
                 <Campo rotulo="Subtítulo" valor={d.subtitulo} onChange={v => editar({ subtitulo: v })}
                   placeholder="Painéis de gestão em Power BI" />
+                {/* O desenho da proposta. A nova nasce narrada; a gravada antes
+                    disso abre no deck dela, e pode ser passada para o novo. Os
+                    campos da apresentação ficam guardados ao voltar. */}
+                <div className="gp-campo">
+                  <span className="form-label">Desenho</span>
+                  <SegSwitch<'apresentacao' | 'deck'>
+                    valor={narrada ? 'apresentacao' : 'deck'}
+                    onChange={v => editar(v === 'apresentacao'
+                      ? { formato: 'apresentacao', apresentacao: d.apresentacao ?? { tipo: 'Proposta', promessa: '' } }
+                      : { formato: undefined })}
+                    opcoes={[
+                      { valor: 'apresentacao', label: 'Apresentação narrada' },
+                      { valor: 'deck', label: 'Deck de slides antigo' },
+                    ]} />
+                  <span className="gp-dica">
+                    {narrada
+                      ? 'O padrão da casa: palco, transições e modo apresentação com voz.'
+                      : 'O formato das propostas até 12/2026. Use para manter uma proposta já enviada igual.'}
+                  </span>
+                </div>
               </div>
               {/* Quem prepara, quem apresenta e a validade não aparecem aqui:
                   não se perguntam, e a prévia ao lado já mostra os três na capa. */}
             </>
+          )}
+
+          {atual.id === 'apresentacao' && (
+            <PassoDaApresentacao d={d} onChange={a => editar({ apresentacao: a })} />
+          )}
+
+          {atual.id === 'narracao' && (
+            <PassoDaNarracao d={d} api={api}
+              onChange={narracao => editar({ apresentacao: { ...(d.apresentacao ?? { tipo: 'Proposta', promessa: '' }), narracao } })} />
           )}
 
           {atual.id === 'projeto' && (
@@ -2534,7 +3090,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
               <p className="gp-secao">Entregas</p>
               <p className="gp-dica">Uma entrega por slide, na ordem em que aparecem aqui.</p>
               {d.entregas.map((e, i) => (
-                <CardDeEntrega key={i} e={e} i={i} total={d.entregas.length}
+                <CardDeEntrega key={i} e={e} i={i} total={d.entregas.length} narrada={narrada}
                   onFoco={() => setEntregaEmFoco(i)}
                   onChange={v => {
                     setEntregaEmFoco(i);
@@ -2811,13 +3367,13 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
                     {travessoes.map((x, i) => (
                       <li key={i}>
                         <span className="gp-trav-onde">
-                          {PASSOS.find(p => p.id === x.passo)?.titulo} · {x.campo}
+                          {TODOS_OS_PASSOS.find(p => p.id === x.passo)?.titulo} · {x.campo}
                         </span>
                         <span className="gp-trav-trecho">
                           {x.antes}<mark>{x.traco}</mark>{x.depois}
                         </span>
                         <button type="button" className="gp-trav-ir"
-                          onClick={() => setPasso(PASSOS.findIndex(p => p.id === x.passo))}>
+                          onClick={() => setPasso(passos.findIndex(p => p.id === x.passo))}>
                           Ir <IconArrowRight size={11} />
                         </button>
                       </li>
@@ -2852,11 +3408,11 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
 
               <div className="gp-rodape">
                 <button type="button" className="btn btn-primary" onClick={() => void baixar()}
-                  disabled={faltando.length > 0 || semQuemPrepara || !template || gerandoPdf}>
+                  disabled={faltando.length > 0 || semQuemPrepara || !modeloPronto || gerandoPdf}>
                   {gerandoPdf ? <IconSpinner size={14} /> : <IconDownload size={14} />}
                   {' '}{gerandoPdf ? 'Gerando o PDF' : editando ? 'Salvar e baixar o PDF' : 'Baixar em PDF'}
                 </button>
-                {!template && <span className="dux-spinner sm" />}
+                {!modeloPronto && <span className="dux-spinner sm" />}
               </div>
             </>
           )}
@@ -2871,10 +3427,10 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
                 <IconArrowLeft size={12} /> Voltar
               </button>
             )}
-            {passo < PASSOS.length - 1 && (
+            {passo < passos.length - 1 && (
               <button type="button" className="btn btn-secondary"
-                onClick={() => setPasso(p => Math.min(PASSOS.length - 1, p + 1))}>
-                {PASSOS[passo + 1].titulo} <IconArrowRight size={12} />
+                onClick={() => setPasso(p => Math.min(passos.length - 1, p + 1))}>
+                {passos[passo + 1].titulo} <IconArrowRight size={12} />
               </button>
             )}
           </div>
@@ -2896,12 +3452,36 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
  */
 function limpar(d: DadosProposta, previa: boolean): DadosProposta {
   const semVazios = (l: string[]) => l.map(x => x.trim()).filter(Boolean);
+  const a = d.apresentacao;
+  const narracao = Object.fromEntries(Object.entries(a?.narracao ?? {})
+    .map(([k, v]) => [k, v.trim()] as [string, string]).filter(([, v]) => v));
   return {
     ...d,
     ganhos: semVazios(d.ganhos),
     entregas: d.entregas
       .filter(e => previa || e.nome.trim())
-      .map(e => ({ ...e, itens: semVazios(e.itens) })),
+      .map(e => ({
+        ...e,
+        itens: semVazios(e.itens),
+        tela: e.tela && {
+          ...e.tela,
+          indicadores: e.tela.indicadores.filter(x => x.rotulo.trim() || x.valor.trim()),
+          colunas: e.tela.colunas.map(c => c.trim()),
+          linhas: e.tela.linhas.filter(l => l.some(c => c.trim())),
+          aviso: e.tela.aviso?.trim() || undefined,
+        },
+      })),
+    apresentacao: a && {
+      ...a,
+      diagnostico: a.diagnostico && {
+        ...a.diagnostico,
+        etapas: a.diagnostico.etapas
+          .filter(e => previa || e.nome.trim())
+          .map(e => ({ ...e, itens: semVazios(e.itens) })),
+        numeros: a.diagnostico.numeros.filter(x => x.valor.trim() || x.texto.trim()),
+      },
+      narracao: Object.keys(narracao).length ? narracao : undefined,
+    },
     comoFunciona: d.comoFunciona && {
       ...d.comoFunciona,
       passos: d.comoFunciona.passos.filter(p => p.titulo.trim() || p.texto.trim()),
