@@ -20,6 +20,7 @@ import {
   casaComOFiltro, compararTarefas, etapasDoArquivo, type FiltroDeTarefas,
 } from '../src/lib/filtroDeTarefas.js';
 import { narrarTrecho, validarChaveCartesia } from './_narracao.js';
+import { GITHUB_HUB_KEY, publicarNoHub, validarTokenDoHub } from './_hub-apresentacoes.js';
 import { validarChaveAws } from './_aws-precos.js';
 import { lerCurriculo } from './_leitura-curriculo.js';
 import { lerTituloDoArquivo } from './_proposta-fonte.js';
@@ -6445,6 +6446,20 @@ async function despacharAdminData(
       return { status: 200, body: { estado: estado.estado, numero: perfil.numero, perfil: perfil.nome } };
     }
 
+    // ── GitHub: o hub de apresentações ────────────────────────────────────────
+    if (action === 'github_hub_config') {
+      const cred = await getIntegrationCredential(db, GITHUB_HUB_KEY);
+      if (!cred?.value) return { status: 200, body: { has_key: false, connected: false, updated_at: null } };
+      const teste = await validarTokenDoHub(cred.value);
+      return {
+        status: 200,
+        body: {
+          has_key: true, connected: teste.ok, error: teste.ok ? null : (teste.error ?? 'Conexão inválida.'),
+          updated_at: cred.updatedAt ?? null,
+        },
+      };
+    }
+
     // ── Cartesia: a voz das apresentações narradas ───────────────────────────
     if (action === 'cartesia_config') {
       const cred = await getIntegrationCredential(db, CARTESIA_KEY);
@@ -7695,16 +7710,25 @@ async function despacharAdminData(
         SELECT p.id, p.oportunidade_id, p.cliente, p.subtitulo, p.slides, p.autor_nome,
                p.rascunho, p.origem_id, p.versao, p.criado_em, p.atualizado_em, p.token_publico,
                p.externa, p.arquivo_nome, p.arquivo_tipo, p.arquivo_tamanho, p.arquivo_partes,
+               json_extract(p.dados, '$.formato') AS formato,
                s.empresa AS lead_empresa
         FROM propostas_geradas p
         LEFT JOIN oportunidades s ON s.id = p.oportunidade_id
         ORDER BY p.atualizado_em DESC
         LIMIT 300
       `);
+      // O endereço no hub das que já foram publicadas. A tabela nasce na
+      // primeira publicação: antes dela, nenhuma tem endereço.
+      const noHub = await db.execute('SELECT proposta_id, url FROM proposta_hub')
+        .then(h => new Map(h.rows.map(x => [Number(x.proposta_id), String(x.url)])))
+        .catch(() => new Map<number, string>());
       return {
         status: 200,
         body: {
           propostas: r.rows.map(x => ({
+            // A apresentação narrada é a que vai para o hub.
+            narrada: x.formato === 'apresentacao',
+            hub_url: noHub.get(Number(x.id)) ?? null,
             id: Number(x.id),
             oportunidade_id: String(x.oportunidade_id),
             lead_empresa: x.lead_empresa == null ? null : String(x.lead_empresa),
@@ -12501,6 +12525,44 @@ function faltaEmProjeto(p: any): string | null {
     if (action === 'remove_aws_key') {
       await removeIntegrationCredential(db, AWS_PRECOS_KEY);
       return { status: 200, body: { ok: true } };
+    }
+
+    // ── GitHub: o hub de apresentações ────────────────────────────────────────
+    if (action === 'save_github_hub_key') {
+      const key = String(body?.key ?? '').trim();
+      if (!key) return { status: 400, body: { error: 'Informe o token.' } };
+      const teste = await validarTokenDoHub(key);
+      if (!teste.ok) return { status: 400, body: { error: teste.error ?? 'Token inválido.' } };
+      await saveIntegrationCredential(db, GITHUB_HUB_KEY, key, { validated_at: new Date().toISOString() });
+      return { status: 200, body: { ok: true, connected: true } };
+    }
+
+    if (action === 'remove_github_hub_key') {
+      await removeIntegrationCredential(db, GITHUB_HUB_KEY);
+      return { status: 200, body: { ok: true } };
+    }
+
+    /**
+     * Publica a apresentação narrada de uma proposta no hub da casa.
+     *
+     * É um commit no repositório do hub, e o Cloudflare publica sozinho em
+     * cerca de um minuto. Publicar de novo reescreve o mesmo endereço.
+     */
+    if (action === 'publicar_no_hub') {
+      const id = Number(body?.id);
+      if (!Number.isFinite(id) || id <= 0) return { status: 400, body: { error: 'id inválido.' } };
+      const cred = await getIntegrationCredential(db, GITHUB_HUB_KEY).catch(() => null);
+      if (!cred?.value) {
+        return { status: 400, body: { error: 'Conecte o GitHub do hub em Configurações > Integrações para publicar.' } };
+      }
+      try {
+        const r = await publicarNoHub(db, cred.value, id);
+        if (!r.ok) return { status: r.status, body: { error: r.erro } };
+        return { status: 200, body: { ok: true, url: r.url, com_voz: r.comVoz, trechos: r.trechos } };
+      } catch (e: any) {
+        console.error('[publicar_no_hub]', e?.message ?? e);
+        return { status: 502, body: { error: 'O GitHub recusou a publicação. Confira o token em Configurações > Integrações.' } };
+      }
     }
 
     if (action === 'save_cartesia_key') {

@@ -10,7 +10,7 @@ import { ancorarCaixa } from '../lib/ancorar';
 import {
   IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo,
   IconClipboard, IconEntrada, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
-  IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
+  IconLink, IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { Chave } from '../components/Chave';
 import { Dialogo } from '../components/Dialogo';
@@ -1226,12 +1226,33 @@ const CARTESIA: ChaveSimples = {
   removerTexto: 'A chave sai do cofre. As narrações já gravadas continuam tocando; só não dá para gerar voz nova.',
 };
 
+const GITHUB_HUB: ChaveSimples = {
+  servico: 'GitHub do hub',
+  acaoSalvar: 'save_github_hub_key',
+  acaoRemover: 'remove_github_hub_key',
+  placeholder: 'Cole o token (github_pat_...)',
+  dica: <>Um <strong>fine-grained token</strong> com acesso só ao repositório
+    <strong> sheeptechservices/sheep-presentations</strong> e permissão Contents: Read and write. Fica
+    criptografado no banco, como as demais.</>,
+  detalhe: 'sheep-presentations',
+  conectadaTexto: 'As apresentações já podem ser publicadas no hub.',
+  removerTexto: 'O token sai do cofre. O que já foi publicado continua no ar; só não dá para publicar de novo daqui.',
+};
+
 function CartesiaIntegrationCard(props: {
   api: ReturnType<typeof useApi>;
   inicial: EstadoIntegracao;
   onEstado: (e: EstadoIntegracao) => void;
 }) {
   return <ChaveSimplesCard {...props} c={CARTESIA} />;
+}
+
+function GithubHubIntegrationCard(props: {
+  api: ReturnType<typeof useApi>;
+  inicial: EstadoIntegracao;
+  onEstado: (e: EstadoIntegracao) => void;
+}) {
+  return <ChaveSimplesCard {...props} c={GITHUB_HUB} />;
 }
 
 function ChaveSimplesCard({ api, inicial, onEstado, c }: {
@@ -2376,6 +2397,16 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
       setEvolution(d);
       setEstados(m => ({ ...m, evolution: estadoDaEvolution(d) }));
     }).catch(() => {});
+    api('?action=github_hub_config').then(d => {
+      if (!vivo || !d) return;
+      setEstados(m => ({ ...m, github_hub: {
+        temChave: !!d.has_key,
+        conectada: !!d.connected,
+        detalhe: d.has_key ? 'sheep-presentations' : null,
+        em: d.updated_at ?? null,
+        carregando: false,
+      } }));
+    }).catch(() => {});
     api('?action=cartesia_config').then(d => {
       if (!vivo || !d) return;
       setEstados(m => ({ ...m, cartesia: {
@@ -2458,6 +2489,18 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
             onAlternar={() => alternar('cartesia')}>
             <CartesiaIntegrationCard api={api} inicial={estadoDe('cartesia')}
               onEstado={e => anotar('cartesia', e)} />
+          </LinhaIntegracao>
+
+          <LinhaIntegracao
+            nome="GitHub do hub"
+            categoria="Apresentações"
+            descricao="Publica as apresentações narradas em apresentacoes.sheeptechnology.com.br."
+            logo={<span className="integracao-logo" style={{ background: 'var(--gray4)', border: '1px solid var(--gray3)', color: 'var(--black)' }}><IconLink size={17} /></span>}
+            estado={estadoDe('github_hub')}
+            aberta={aberta === 'github_hub'}
+            onAlternar={() => alternar('github_hub')}>
+            <GithubHubIntegrationCard api={api} inicial={estadoDe('github_hub')}
+              onEstado={e => anotar('github_hub', e)} />
           </LinhaIntegracao>
 
           <LinhaIntegracao
