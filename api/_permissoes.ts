@@ -359,6 +359,8 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   propostas_leads: 'propostas:ver',
   propostas_geradas: 'propostas:ver',
   registrar_proposta: 'propostas:ver',
+  // A voz da apresentação narrada: quem monta a proposta gera a narração dela.
+  narrar_trecho: 'propostas:ver',
   // Tirar a marca de rascunho é parte de gerar a proposta, e mora na mesma porta.
   proposta_deixa_de_ser_rascunho: 'propostas:ver',
   // Editar uma proposta do historico e a mesma porta de gera-la.
@@ -545,10 +547,12 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   anthropic_config: 'configuracoes:integracoes',
   anthropic_modelos: 'configuracoes:integracoes',
   fireflies_config: 'configuracoes:integracoes',
+  cartesia_config: 'configuracoes:integracoes',
   aws_config: 'configuracoes:integracoes',
   save_aws_key: 'configuracoes:integracoes',
   remove_aws_key: 'configuracoes:integracoes',
   save_fireflies_key: 'configuracoes:integracoes',
+  save_cartesia_key: 'configuracoes:integracoes',
   resend_config: 'configuracoes:integracoes',
   save_resend_key: 'configuracoes:integracoes',
   set_resend_remetente: 'configuracoes:integracoes',
@@ -556,6 +560,7 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   enviar_email_teste: 'configuracoes:integracoes',
   emails_enviados: 'configuracoes:integracoes',
   remove_fireflies_key: 'configuracoes:integracoes',
+  remove_cartesia_key: 'configuracoes:integracoes',
   // O grupo do WhatsApp de cada projeto: ver com o projeto, trocar com a
   // edição dele. A lista de grupos só serve a quem troca.
   projeto_whatsapp: 'projetos:ver',

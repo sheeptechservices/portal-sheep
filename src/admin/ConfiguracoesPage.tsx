@@ -10,7 +10,7 @@ import { ancorarCaixa } from '../lib/ancorar';
 import {
   IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo,
   IconClipboard, IconEntrada, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
-  IconSpinner, IconTrash, IconUser, IconX,
+  IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { Chave } from '../components/Chave';
 import { Dialogo } from '../components/Dialogo';
@@ -1194,6 +1194,152 @@ function AnthropicIntegrationCard({ api, inicial, onEstado }: {
   );
 }
 
+// ── Cartesia: a voz das apresentações ───────────────────────────────────────
+//
+// A narração das apresentações sai daqui: cada trecho do roteiro vira áudio na
+// voz da casa. A chave só gera voz quando alguém pede, no passo "Narração" do
+// gerador de propostas, e o que já foi gerado não é pago de novo.
+const CARTESIA_COR = '#0B0B0B';
+
+/** O que muda de uma integração de chave simples para outra: as ações no
+ *  servidor e o texto que orienta quem cola a chave. */
+interface ChaveSimples {
+  servico: string;
+  acaoSalvar: string;
+  acaoRemover: string;
+  placeholder: string;
+  dica: React.ReactNode;
+  detalhe: string;
+  conectadaTexto: string;
+  removerTexto: string;
+}
+
+const CARTESIA: ChaveSimples = {
+  servico: 'Cartesia',
+  acaoSalvar: 'save_cartesia_key',
+  acaoRemover: 'remove_cartesia_key',
+  placeholder: 'Cole a chave da Cartesia (sk_car_...)',
+  dica: <>Gere a chave em <strong>play.cartesia.ai</strong> › API Keys. A voz é a João, a mesma das
+    apresentações da skill. Fica criptografada no banco, como as demais.</>,
+  detalhe: 'Voz João',
+  conectadaTexto: 'A narração das apresentações já pode ser gerada.',
+  removerTexto: 'A chave sai do cofre. As narrações já gravadas continuam tocando; só não dá para gerar voz nova.',
+};
+
+function CartesiaIntegrationCard(props: {
+  api: ReturnType<typeof useApi>;
+  inicial: EstadoIntegracao;
+  onEstado: (e: EstadoIntegracao) => void;
+}) {
+  return <ChaveSimplesCard {...props} c={CARTESIA} />;
+}
+
+function ChaveSimplesCard({ api, inicial, onEstado, c }: {
+  api: ReturnType<typeof useApi>;
+  inicial: EstadoIntegracao;
+  onEstado: (e: EstadoIntegracao) => void;
+  c: ChaveSimples;
+}) {
+  const { toast } = useToast();
+  const [chave, setChave] = useState('');
+  const [temChave, setTemChave] = useState(inicial.temChave);
+  const [conectada, setConectada] = useState(inicial.conectada);
+  const [erro, setErro] = useState<string | null>(null);
+  const [verChave, setVerChave] = useState(false);
+  const [salvando, setSalvando] = useState(false);
+  const [removendo, setRemovendo] = useState(false);
+  const [salvo, setSalvo] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const carregando = inicial.carregando;
+
+  useEffect(() => {
+    setTemChave(inicial.temChave);
+    setConectada(inicial.conectada);
+  }, [inicial.temChave, inicial.conectada]);
+
+  async function salvar() {
+    if (!chave.trim()) return;
+    setSalvando(true);
+    const r = await api('', 'POST', { action: c.acaoSalvar, key: chave.trim() });
+    setSalvando(false);
+    if (r?.error) {
+      setConectada(false);
+      setErro(r.error);
+      toast('error', 'Não foi possível conectar', r.error);
+      return;
+    }
+    setTemChave(true);
+    setConectada(true);
+    setErro(null);
+    setChave('');
+    setSalvo(true);
+    setTimeout(() => setSalvo(false), 2500);
+    onEstado({ temChave: true, conectada: true, detalhe: c.detalhe, em: new Date().toISOString(), carregando: false });
+    toast('success', `${c.servico} conectado`, c.conectadaTexto);
+  }
+
+  async function remover() {
+    setConfirmando(false);
+    setRemovendo(true);
+    await api('', 'POST', { action: c.acaoRemover });
+    setTemChave(false);
+    setConectada(false);
+    setErro(null);
+    setRemovendo(false);
+    onEstado({ temChave: false, conectada: false, detalhe: null, em: null, carregando: false });
+  }
+
+  return (
+    <div className="integration-card expanded">
+      <div className="integration-form">
+        <div className="integration-form-group">
+          <label className="integration-label">Chave da API</label>
+          <div className="integration-input-wrap">
+            <input
+              className="integration-input"
+              type={verChave ? 'text' : 'password'}
+              placeholder={temChave ? '•••••••••••••••• (chave salva)' : c.placeholder}
+              value={chave}
+              onChange={e => setChave(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && salvar()}
+            />
+            <button className="integration-eye" type="button" onClick={() => setVerChave(v => !v)}
+              aria-label={verChave ? 'Ocultar a chave' : 'Mostrar a chave'}>
+              {verChave ? <IconEyeOff size={14} /> : <IconEye size={14} />}
+            </button>
+          </div>
+          <p className="integration-hint">{c.dica}</p>
+          {!carregando && temChave && !conectada && erro && (
+            <p className="integration-hint" style={{ color: 'var(--red)', fontWeight: 600 }}>
+              <IconAlert size={12} /> {erro}
+            </p>
+          )}
+        </div>
+        <div className="integration-form-actions">
+          <button className="integration-save-btn" style={{ background: CARTESIA_COR }}
+            onClick={salvar} disabled={salvando || !chave.trim()}>
+            {salvando ? <><IconSpinner size={12} /> Salvando</> : salvo ? <><IconCheck size={12} /> Salvo!</> : temChave ? 'Trocar a chave' : 'Salvar chave'}
+          </button>
+          {temChave && (
+            <button className="integration-remove-btn" onClick={() => setConfirmando(true)} disabled={removendo}>
+              {removendo ? <><IconSpinner size={12} /> Removendo</> : 'Remover integração'}
+            </button>
+          )}
+        </div>
+        {confirmando && (
+          <Dialogo
+            titulo={`Remover ${c.servico}?`}
+            descricao={c.removerTexto}
+            rotuloOk="Remover"
+            onConfirmar={() => void remover()}
+            onFechar={() => setConfirmando(false)} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+
 // ── Fireflies (reuniões) ─────────────────────────────
 // A chave da API fica criptografada no banco, como a da Anthropic, e vale contra
 // a API GraphQL deles. O que a integração destrava e' a conversa gravada: hoje
@@ -2230,6 +2376,16 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
       setEvolution(d);
       setEstados(m => ({ ...m, evolution: estadoDaEvolution(d) }));
     }).catch(() => {});
+    api('?action=cartesia_config').then(d => {
+      if (!vivo || !d) return;
+      setEstados(m => ({ ...m, cartesia: {
+        temChave: !!d.has_key,
+        conectada: !!d.connected,
+        detalhe: d.has_key ? 'Voz João' : null,
+        em: d.updated_at ?? null,
+        carregando: false,
+      } }));
+    }).catch(() => {});
     api('?action=fireflies_config').then(d => {
       if (!vivo || !d) return;
       setEstados(m => ({ ...m, fireflies: {
@@ -2290,6 +2446,18 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
             onAlternar={() => alternar('fireflies')}>
             <FirefliesIntegrationCard api={api} inicial={estadoDe('fireflies')}
               onEstado={e => anotar('fireflies', e)} />
+          </LinhaIntegracao>
+
+          <LinhaIntegracao
+            nome="Cartesia"
+            categoria="Voz"
+            descricao="A voz que narra o modo apresentação das propostas."
+            logo={<span className="integracao-logo" style={{ background: 'var(--gray4)', border: '1px solid var(--gray3)', color: 'var(--black)' }}><IconMicrofone size={17} /></span>}
+            estado={estadoDe('cartesia')}
+            aberta={aberta === 'cartesia'}
+            onAlternar={() => alternar('cartesia')}>
+            <CartesiaIntegrationCard api={api} inicial={estadoDe('cartesia')}
+              onEstado={e => anotar('cartesia', e)} />
           </LinhaIntegracao>
 
           <LinhaIntegracao

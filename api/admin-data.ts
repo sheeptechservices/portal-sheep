@@ -8,6 +8,7 @@ import {
 } from './_admin-handler.js';
 import { getQuery } from './_query.js';
 import { partePublica, propostaPublica } from './_proposta-publica.js';
+import { audioDoTrecho, duracoesDosTrechos } from './_narracao.js';
 import { configGoogle, trocarCodigoGoogle, verificarIdTokenGoogle } from './_google-auth.js';
 
 function getDb() {
@@ -121,6 +122,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).json({ token, usuario });
     } catch (err) {
       console.error('[admin-data] login-google error', err);
+      return res.status(500).json({ error: 'Erro interno.' });
+    }
+  }
+
+  // ── A voz das apresentações ──────────────────────────────────────────────
+  //
+  // Sem sessão: a apresentação toca a narração no link do cliente também. A
+  // chave de cada trecho é o hash do próprio texto, então ela só é conhecida
+  // por quem já tem a apresentação nas mãos, e o mesmo endereço nunca muda de
+  // áudio - por isso o cache é para sempre.
+  if (req.method === 'GET' && typeof req.query?.narracao === 'string') {
+    try {
+      const audio = await audioDoTrecho(db, req.query.narracao);
+      if (!audio) return res.status(404).end();
+      res.setHeader('Content-Type', 'audio/mpeg');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.status(200).send(audio);
+    } catch (err) {
+      console.error('[admin-data] narracao', err);
+      return res.status(500).end();
+    }
+  }
+  if (bodyAction === 'narracao-duracoes') {
+    try {
+      return res.status(200).json({ duracoes: await duracoesDosTrechos(db, req.body?.chaves) });
+    } catch (err) {
+      console.error('[admin-data] narracao-duracoes', err);
       return res.status(500).json({ error: 'Erro interno.' });
     }
   }

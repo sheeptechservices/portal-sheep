@@ -362,6 +362,22 @@ export default defineConfig(({ mode }) => {
                   return
                 }
 
+                // A voz das apresentações, sem sessão - espelha api/admin-data.ts.
+                if (req.method === 'GET' && qs.get('narracao')) {
+                  const { audioDoTrecho } = await import('./api/_narracao')
+                  const audio = await audioDoTrecho(db, qs.get('narracao') ?? '')
+                  if (!audio) { res.statusCode = 404; res.end(); return }
+                  res.setHeader('Content-Type', 'audio/mpeg')
+                  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
+                  res.end(audio)
+                  return
+                }
+                if (bodyAction === 'narracao-duracoes') {
+                  const { duracoesDosTrechos } = await import('./api/_narracao')
+                  res.end(JSON.stringify({ duracoes: await duracoesDosTrechos(db, parsed?.chaves) }))
+                  return
+                }
+
                 // A proposta aberta pelo link - espelha api/admin-data.ts.
                 if (bodyAction === 'proposta-publica') {
                   const { propostaPublica } = await import('./api/_proposta-publica')
