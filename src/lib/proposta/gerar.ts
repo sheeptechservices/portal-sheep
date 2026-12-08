@@ -6,6 +6,8 @@
 //  o histórico do gerador) pede os campos e monta aqui, com o mesmo template.
 // ─────────────────────────────────────────────────────────────────────────────
 import { MARCAS, type Marca } from '../marcas';
+import { lerBaseDaApresentacao, montarApresentacao, type Narracao } from './apresentacao/montar';
+import { narracaoDaProposta } from './apresentacao/narracao';
 import { montarPrevia, montarProposta } from './montar';
 import { esc } from './slides';
 import type { DadosProposta } from './tipos';
@@ -85,7 +87,18 @@ async function comAsMarcas(template: string): Promise<string> {
 /** A apresentação inteira, em HTML. Os campos guardados já passaram na
  *  conferência quando saíram; se o template mudou desde então e ela recusar, a
  *  prévia monta assim mesmo, para a proposta continuar podendo ser vista. */
-export async function htmlDaProposta(dados: DadosProposta): Promise<string | null> {
+export async function htmlDaProposta(dados: DadosProposta, { leve = false } = {}): Promise<string | null> {
+  // O padrão novo, narrado, tem motor próprio. As propostas gravadas antes
+  // dele continuam abrindo no deck antigo, do jeito que o cliente recebeu.
+  // `leve` é a versão do PDF: sem som, para caber no envio ao servidor. Fora
+  // dela, a narração gravada entra junto.
+  if (dados.formato === 'apresentacao') {
+    const [base, narracao] = await Promise.all([
+      lerBaseDaApresentacao(),
+      leve ? Promise.resolve({} as Narracao) : narracaoDaProposta(dados).catch(() => ({} as Narracao)),
+    ]);
+    return base ? montarApresentacao(base, dados, narracao, { leve }) : null;
+  }
   const template = await lerTemplate();
   if (!template) return null;
   const r = montarProposta(template, dados);

@@ -30,6 +30,64 @@ export interface Entrega {
    *  protótipo é a imagem, e lista ao lado dele rouba a tela. */
   itens: string[];
   prototipo?: Prototipo;
+  /** A tela da frente na apresentação: uma janela de sistema com dados
+   *  ilustrativos, ao lado dos pontos. Só a apresentação a desenha. */
+  tela?: TelaDaFrente;
+}
+
+/** A janela de sistema que ilustra uma frente na apresentação. Os dados são de
+ *  mentira, plausíveis, e a janela diz isso embaixo ("Dados ilustrativos"). */
+export interface TelaDaFrente {
+  /** O que aparece na barra de endereço: "radar.cliente.com.br". */
+  endereco: string;
+  titulo: string;
+  legenda: string;
+  /** De dois a quatro números no topo da tela. O primeiro vem em destaque. */
+  indicadores: { rotulo: string; valor: string }[];
+  /** O cabeçalho da tabela, de duas a cinco colunas. */
+  colunas: string[];
+  /** De duas a cinco linhas, cada uma com uma célula por coluna. */
+  linhas: string[][];
+  /** Uma faixa de aviso sob a tabela, quando a tela tem algo a contar. */
+  aviso?: string;
+}
+
+/**
+ * O que só a apresentação narrada usa (o padrão das apresentações da casa,
+ * com palco, transições e modo apresentação com voz).
+ *
+ * Os trechos marcados com colchetes saem destacados em verde-limão:
+ * "Um time de tecnologia [dedicado] a vocês".
+ */
+export interface Apresentacao {
+  /** A etiqueta da capa: "Proposta · Alocação de time". */
+  tipo: string;
+  /** A promessa da capa, em uma linha. */
+  promessa: string;
+  /** A cor principal do cliente, em hexadecimal. Pinta as telas e os
+   *  detalhes, sem tomar o lugar da identidade da Sheep. */
+  cor?: string;
+  /** O que vimos no discovery: o processo por etapas e os números. */
+  diagnostico?: {
+    titulo: string;
+    /** De três a oito etapas. As que concentram o problema vão marcadas. */
+    etapas: { nome: string; itens: string[]; gargalo?: boolean }[];
+    /** De um a três números, com o que cada um quer dizer. */
+    numeros: { valor: string; texto: string; destaque?: boolean }[];
+  };
+  /** Como a Sheep entra: o time do cliente, o da Sheep e o que sai dos dois. */
+  modelo?: {
+    titulo: string;
+    deles: { nome: string; texto: string };
+    nosso: { nome: string; texto: string };
+    /** O que fica no meio dos dois círculos: "1 fila". */
+    juntos: string;
+  };
+  /** O fecho: a pergunta final, com o trecho em destaque entre colchetes. */
+  fechamento?: { titulo: string };
+  /** O roteiro da narração, trecho a trecho. A chave é a do trecho
+   *  (`intro`, `diag0`, `frente1_0`...); o que faltar sai do texto da tela. */
+  narracao?: Record<string, string>;
 }
 
 /** Uma etapa do cronograma. As quatro numeradas mais a transversal, nesta ordem
@@ -223,6 +281,12 @@ export interface DadosProposta {
    *  como numa consultoria ou em painéis dentro do Power BI do próprio
    *  cliente. */
   infra?: InfraManutencao;
+
+  /** O desenho em que a proposta sai. Ausente é o deck de slides antigo, que é
+   *  como as propostas gravadas até 12/2026 continuam abrindo; `apresentacao`
+   *  é o padrão novo da casa, narrado. */
+  formato?: 'apresentacao';
+  apresentacao?: Apresentacao;
 }
 
 /** Um número escrito no formato brasileiro ("1.234,56", "21.600"), lido como
