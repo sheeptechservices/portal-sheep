@@ -12,8 +12,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import {
-  IconAgrupar, IconBandeiraFinal, IconBug, IconBuilding, IconCalendario, IconCheckCircle, IconCiclo, IconClipboard,
-  IconCodigo, IconFolder, IconMarcoBloqueado, IconMarcoValidado, IconRelogio,
+  IconBandeiraFinal, IconBug, IconCalendario, IconCheckCircle, IconCiclo, IconClipboard,
+  IconCodigo, IconMarcoBloqueado, IconMarcoValidado, IconRelogio,
 } from '../components/icons';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { ICONE_PRIORIDADE } from '../lib/prioridades';
@@ -64,13 +64,6 @@ const OUTROS = 'Outras entregas';
 type Rotulo = 'Empresa' | 'Área' | 'Frente' | 'Módulo';
 interface Agrupamento { agrupar: 'marcador' | 'submarcador'; rotulo: Rotulo }
 
-/** O ícone da aba conforme o que ela é: o prédio só para empresa. */
-const ICONE_DO_GRUPO: Record<Rotulo, (p: { size?: number }) => ReactNode> = {
-  'Empresa': IconBuilding,
-  'Área': IconFolder,
-  'Frente': IconBandeiraFinal,
-  'Módulo': IconAgrupar,
-};
 const PLURAL: Record<Rotulo, string> = { 'Empresa': 'Empresas', 'Área': 'Áreas', 'Frente': 'Frentes', 'Módulo': 'Módulos' };
 
 export function VisaoExecutiva({ token }: { token: string }) {
@@ -136,17 +129,19 @@ export function VisaoExecutiva({ token }: { token: string }) {
   // vai ser feita.
   const doStatus = (...st: string[]) => doGrupo.filter(e => st.includes(e.status)).length;
   const vivas = doGrupo.filter(e => e.status !== 'Cancelada');
-  const IconeDoGrupo = ICONE_DO_GRUPO[agrupamento?.rotulo ?? 'Frente'];
+  const quantasEm = (g: string) => entregas.filter(e => (e.grupo || OUTROS) === g).length;
 
   return (
     <div className="ve">
+      {/* As abas dividem a largura entre si, sem ícone: o mesmo desenho em
+          todas não dizia nada. O número ao lado é quantas entregas há ali. */}
       {grupos.length > 1 && (
         <div className="ve-grupos" role="tablist" aria-label={PLURAL[agrupamento?.rotulo ?? 'Frente']}>
           {grupos.map(g => (
             <button key={g} type="button" role="tab" aria-selected={g === grupo} title={g}
               className={`ve-grupo${g === grupo ? ' ativo' : ''}`} onClick={() => escolher(g)}>
-              <IconeDoGrupo size={18} />
-              <span>{g}</span>
+              <span className="ve-grupo-nome">{g}</span>
+              <span className="ve-grupo-conta">{quantasEm(g)}</span>
             </button>
           ))}
         </div>

@@ -26109,13 +26109,12 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
 .ve-erro { margin: 40px auto; color: var(--gray); font-size: 14px; text-align: center; }
 
-.ve-grupos {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 10px;
-}
+/* As abas repartem a linha inteira: cada uma cresce a partir de 150px, e com
+   muitas a fila quebra em outra linha, sempre cheia. */
+.ve-grupos { display: flex; flex-wrap: wrap; gap: 10px; }
 .ve-grupo {
-  display: flex; align-items: center; gap: 10px;
+  flex: 1 1 150px; min-width: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 14px 16px;
   border-radius: var(--radius-lg);
   border: 1px solid var(--sup-faixa-borda);
@@ -26126,10 +26125,17 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
   transition: transform var(--transition-spring), box-shadow var(--transition-spring),
     background var(--transition), color var(--transition), border-color var(--transition);
 }
-.ve-grupo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ve-grupo-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* O número herda a cor do texto: na aba acesa (o fundo invertido) ele
+   continua legível nos dois temas, sem regra própria. */
+.ve-grupo-conta {
+  flex: none; min-width: 24px; padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 12px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums;
+}
 .ve-grupo:hover { transform: translateY(-2px); box-shadow: var(--shadow-card-hover); color: var(--texto-forte); }
 .ve-grupo.ativo { background: var(--black); border-color: var(--black); color: var(--white); box-shadow: var(--shadow-card); }
-.ve-grupo.ativo svg { color: var(--yellow); }
 .ve-grupo:focus-visible { outline: none; border-color: var(--gray2); }
 
 .ve-cabeca { display: block; }
