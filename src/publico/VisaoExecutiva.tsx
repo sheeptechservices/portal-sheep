@@ -12,6 +12,8 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { IconCalendario, IconClipboard } from '../components/icons';
 import { ContaAnimada } from '../components/ContaAnimada';
+import { ThOrdem, type OrdemDaTabela } from '../components/ThOrdem';
+import { posicaoDaPrioridade } from '../lib/ordemDePrioridade';
 import { ICONE_PRIORIDADE } from '../lib/prioridades';
 import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
 import { dia } from '../lib/datas';
@@ -44,6 +46,12 @@ const STATUS_DA_LINHA: Record<string, { rotulo: string; marco: string }> = {
   'Bloqueada': { rotulo: 'Bloqueada', marco: 'Bloqueada' },
   'Cancelada': { rotulo: 'Cancelada', marco: 'Cancelada' },
 };
+
+/** As colunas que ordenam. `num` é a ordem da casa, a de partida. */
+type Coluna = 'num' | 'titulo' | 'descricao' | 'prioridade' | 'progresso' | 'status' | 'prazo';
+const ORDEM_PADRAO: OrdemDaTabela<Coluna> = { col: 'num', dir: 'asc' };
+/** O status na ordem do fluxo, e não do alfabeto. */
+const FLUXO = ['Triagem', 'Planejada', 'Em andamento', 'Bloqueada', 'Entregue', 'Validada', 'Cancelada'];
 
 /** A aba das entregas sem o campo que separa. */
 const OUTROS = 'Outras entregas';
@@ -79,6 +87,13 @@ export function VisaoExecutiva({ token }: { token: string }) {
       setErro('A conexão falhou. Tente recarregar a página.');
     }
   }, [token]);
+
+  const [ordem, setOrdem] = useState<OrdemDaTabela<Coluna>>(ORDEM_PADRAO);
+  /** A mesma coluna inverte; outra começa pelo lado que se procura primeiro
+   *  nela: o mais urgente, o mais adiantado, o prazo mais perto, de A a Z. */
+  const ordenarPor = (col: Coluna) => setOrdem(o => (o.col === col
+    ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' }
+    : { col, dir: col === 'progresso' ? 'desc' : 'asc' }));
 
   useEffect(() => { void carregar(); }, [carregar]);
   // O andamento muda por dentro: confere de tempo em tempo, com a aba à vista.
@@ -122,6 +137,29 @@ export function VisaoExecutiva({ token }: { token: string }) {
   // vai ser feita.
   const doStatus = (...st: string[]) => doGrupo.filter(e => st.includes(e.status)).length;
   const vivas = doGrupo.filter(e => e.status !== 'Cancelada');
+  // O número da linha é a posição na ordem da casa, e acompanha a entrega
+  // quando outra coluna manda: "3" continua sendo a terceira prioridade.
+  const posicao = new Map(vivas.map((e, i) => [e.id, i + 1]));
+  // A chave de cada coluna. Nulo é o que não existe (sem prazo, sem
+  // prioridade, sem descrição) e vai para o fim nos dois sentidos.
+  const chave: Record<Coluna, (e: Entrega) => string | number | null> = {
+    num: e => posicao.get(e.id) ?? 0,
+    titulo: e => e.titulo.toLocaleLowerCase('pt-BR'),
+    descricao: e => e.descricao ? e.descricao.toLocaleLowerCase('pt-BR') : null,
+    prioridade: e => e.prioridade ? posicaoDaPrioridade(e.prioridade) : null,
+    progresso: e => e.progresso,
+    status: e => { const i = FLUXO.indexOf(e.status); return i < 0 ? FLUXO.length : i; },
+    prazo: e => e.prazo,
+  };
+  const sinal = ordem.dir === 'asc' ? 1 : -1;
+  const ordenadas = [...vivas].sort((a, b) => {
+    const va = chave[ordem.col](a), vb = chave[ordem.col](b);
+    if ((va == null) !== (vb == null)) return va == null ? 1 : -1;
+    const comp = va == null || vb == null ? 0
+      : typeof va === 'number' && typeof vb === 'number' ? va - vb
+      : String(va).localeCompare(String(vb), 'pt-BR');
+    return comp * sinal || (posicao.get(a.id) ?? 0) - (posicao.get(b.id) ?? 0);
+  });
   const quantasEm = (g: string) => g === TODAS ? entregas.length : entregas.filter(e => (e.grupo || OUTROS) === g).length;
   // Em "Todas", as linhas se misturam: o nome do grupo vai sob o título, para
   // saber de quem é cada entrega.
@@ -165,24 +203,26 @@ export function VisaoExecutiva({ token }: { token: string }) {
           <table className="ve-tabela">
             <thead>
               <tr>
-                <th className="ve-col-num">#</th>
-                <th>Entrega</th>
-                <th>Descrição</th>
-                <th>Prioridade</th>
-                <th>Progresso</th>
-                <th>Status</th>
-                <th>Entrega prevista</th>
+                <ThOrdem col="num" ordem={ordem} onOrdenar={ordenarPor}>#</ThOrdem>
+                <ThOrdem col="titulo" ordem={ordem} onOrdenar={ordenarPor}>Entrega</ThOrdem>
+                <ThOrdem col="descricao" ordem={ordem} onOrdenar={ordenarPor}>Descrição</ThOrdem>
+                <ThOrdem col="prioridade" ordem={ordem} onOrdenar={ordenarPor}>Prioridade</ThOrdem>
+                <ThOrdem col="progresso" ordem={ordem} onOrdenar={ordenarPor}>Progresso</ThOrdem>
+                <ThOrdem col="status" ordem={ordem} onOrdenar={ordenarPor}>Status</ThOrdem>
+                <ThOrdem col="prazo" ordem={ordem} onOrdenar={ordenarPor}>Entrega prevista</ThOrdem>
               </tr>
             </thead>
-            <tbody className="lista-anima" key={vivas.map(e => e.id).join(',')}>
-              {vivas.map((e, i) => {
+            {/* A chave é a assinatura do resultado e da ordem: trocar de aba ou
+                de coluna remonta as linhas, e a entrada toca. */}
+            <tbody className="lista-anima" key={`${ordem.col}-${ordem.dir}|${ordenadas.map(e => e.id).join(',')}`}>
+              {ordenadas.map(e => {
                 const st = STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada'];
                 const Marco = ICONE_ENTREGA[st.marco];
                 const Pi = e.prioridade ? ICONE_PRIORIDADE[e.prioridade] : null;
                 const atrasada = !!e.prazo && !['Entregue', 'Validada'].includes(e.status) && e.prazo < new Date().toISOString().slice(0, 10);
                 return (
                   <tr key={e.id}>
-                    <td className="ve-col-num">{i + 1}</td>
+                    <td className="ve-col-num">{posicao.get(e.id)}</td>
                     <td className="ve-col-titulo">
                       <b>{e.titulo}</b>
                       {detalheDe(e) && <small>{detalheDe(e)}</small>}
