@@ -113,6 +113,9 @@ function capa(d: DadosProposta, a: Apresentacao, hoje: Date): SlideMontado {
       // `--w` é a largura final para a impressão, que não espera a animação.
       + `<div class="cvt-bar"><i data-w="${largura}" style="--w:${largura}%"></i></div></div><span class="cvt-st ${classe}">${rotulo}</span></div>`;
   }).join('\n      ');
+  // Com poucas frentes, o painel encolhe para o tamanho delas: na altura cheia,
+  // as linhas se espalhavam com um vão grande entre uma e outra.
+  const poucas = Math.min(d.entregas.length, cabem) < 4;
   const pessoas = d.investimento.time.reduce((s, p) => s + (p.quantidade ?? 1), 0);
   const indicadores = [
     ['Meses de projeto', d.cronograma.meses],
@@ -129,8 +132,8 @@ function capa(d: DadosProposta, a: Apresentacao, hoje: Date): SlideMontado {
       <p class="cv-sub rise d3">${esc(d.subtitulo)}</p>
       <button class="cv-play rise d4" id="b-play"><span class="pi" id="b-play-ic"></span><span><b>Iniciar modo apresentação</b><small>Automático e narrado, do início ao fim</small></span></button>
     </div>
-    <div class="cv-team" id="cv-team">
-      <div class="cvt-main">
+    <div class="cv-team" id="cv-team"${poucas ? ' style="height:auto"' : ''}>
+      <div class="cvt-main"${poucas ? ' style="justify-content:flex-start;gap:4px"' : ''}>
       <div class="cvt-h">${selo('layers', 58)}<div><b>Fila do time Sheep</b><small>Priorizada pela ${esc(d.cliente)}</small></div></div>
       ${linhas}
       </div>
