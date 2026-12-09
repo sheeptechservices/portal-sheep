@@ -4,25 +4,18 @@
 //  Pedida pelo cliente como leitura de diretoria: as entregas do projeto em
 //  uma tela, separadas em abas quando o projeto escolhe (por empresa, área,
 //  frente ou módulo, na ficha do projeto), com quanto já foi
-//  feito, a fase, a situação e quando chega, com os números por status
-//  em cima.
+//  feito, o status e quando chega, com os números por status em cima.
 //
 //  O servidor decide tudo (`api/_visao-executiva.ts`): estado e percentual
 //  saem da mesma regra do painel de dentro. Esta tela só agrupa e desenha.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import {
-  IconBandeiraFinal, IconBug, IconCalendario, IconCheckCircle, IconCiclo, IconClipboard,
-  IconCodigo, IconMarcoBloqueado, IconMarcoValidado, IconRelogio,
-} from '../components/icons';
+import { IconCalendario, IconClipboard } from '../components/icons';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { ICONE_PRIORIDADE } from '../lib/prioridades';
 import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
 import { dia } from '../lib/datas';
 import { buscarComSessao } from './HubDoCliente';
-
-type Fase = 'Planejamento' | 'Desenvolvimento' | 'Testes' | 'Homologação' | 'Entrega';
-type Situacao = 'concluida' | 'andamento' | 'testes' | 'bloqueada' | 'pendente';
 
 interface Entrega {
   id: number;
@@ -35,26 +28,21 @@ interface Entrega {
   status: string;
   prazo: string | null;
   progresso: number;
-  fase: Fase;
-  situacao: Situacao;
   prioridade: string | null;
   tarefas: { total: number; feitas: number };
 }
 
-const FASES: { nome: Fase; icone: (p: { size?: number }) => ReactNode }[] = [
-  { nome: 'Planejamento', icone: IconClipboard },
-  { nome: 'Desenvolvimento', icone: IconCodigo },
-  { nome: 'Testes', icone: IconBug },
-  { nome: 'Homologação', icone: IconMarcoValidado },
-  { nome: 'Entrega', icone: IconBandeiraFinal },
-];
-
-const SITUACAO: Record<Situacao, { rotulo: string; legenda: string; icone: (p: { size?: number }) => ReactNode }> = {
-  concluida: { rotulo: 'Concluída', legenda: 'Entregue ao cliente', icone: IconCheckCircle },
-  andamento: { rotulo: 'Em desenvolvimento', legenda: 'Em construção pelo time', icone: IconCiclo },
-  testes: { rotulo: 'Em testes', legenda: 'Ajustes e validações', icone: IconBug },
-  bloqueada: { rotulo: 'Bloqueada', legenda: 'Esperando algo para seguir', icone: IconMarcoBloqueado },
-  pendente: { rotulo: 'Pendente', legenda: 'Aguardando início ou definição', icone: IconRelogio },
+/** O status de cada linha, com o nome dos cartões de cima no singular. A
+ *  triagem conta como planejamento, como no cartão. Marco e cor vêm da lista
+ *  de entregas do portal (`etapasEntrega`). */
+const STATUS_DA_LINHA: Record<string, { rotulo: string; marco: string }> = {
+  'Triagem': { rotulo: 'Planejamento', marco: 'Planejada' },
+  'Planejada': { rotulo: 'Planejamento', marco: 'Planejada' },
+  'Em andamento': { rotulo: 'Fazendo', marco: 'Em andamento' },
+  'Entregue': { rotulo: 'Entregue', marco: 'Entregue' },
+  'Validada': { rotulo: 'Validada', marco: 'Validada' },
+  'Bloqueada': { rotulo: 'Bloqueada', marco: 'Bloqueada' },
+  'Cancelada': { rotulo: 'Cancelada', marco: 'Cancelada' },
 };
 
 /** A aba das entregas sem o campo que separa. */
@@ -182,18 +170,16 @@ export function VisaoExecutiva({ token }: { token: string }) {
                 <th>Descrição</th>
                 <th>Prioridade</th>
                 <th>Progresso</th>
-                <th>Fase atual</th>
-                <th>Situação</th>
+                <th>Status</th>
                 <th>Entrega prevista</th>
               </tr>
             </thead>
             <tbody className="lista-anima" key={vivas.map(e => e.id).join(',')}>
               {vivas.map((e, i) => {
-                const s = SITUACAO[e.situacao];
-                const Fi = FASES.find(f => f.nome === e.fase)?.icone ?? IconClipboard;
-                const Si = s.icone;
+                const st = STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada'];
+                const Marco = ICONE_ENTREGA[st.marco];
                 const Pi = e.prioridade ? ICONE_PRIORIDADE[e.prioridade] : null;
-                const atrasada = !!e.prazo && e.situacao !== 'concluida' && e.prazo < new Date().toISOString().slice(0, 10);
+                const atrasada = !!e.prazo && !['Entregue', 'Validada'].includes(e.status) && e.prazo < new Date().toISOString().slice(0, 10);
                 return (
                   <tr key={e.id}>
                     <td className="ve-col-num">{i + 1}</td>
@@ -215,8 +201,11 @@ export function VisaoExecutiva({ token }: { token: string }) {
                         <span className="ve-progresso-valor">{e.progresso}%</span>
                       </div>
                     </td>
-                    <td><span className={`ve-fase f-${FASES.findIndex(f => f.nome === e.fase)}`}><Fi size={14} /> {e.fase}</span></td>
-                    <td><span className={`ve-situacao s-${e.situacao}`} title={s.legenda}><Si size={14} /> {s.rotulo}</span></td>
+                    <td>
+                      <span className="ve-status" style={{ '--mc': COR_ENTREGA[st.marco] } as CSSProperties}>
+                        <Marco size={14} /> {st.rotulo}
+                      </span>
+                    </td>
                     <td className={`ve-col-prazo${atrasada ? ' atrasada' : ''}`}>
                       {e.prazo ? <><IconCalendario size={14} /> {dia(e.prazo)}</> : <span className="ve-vazio">A definir</span>}
                     </td>

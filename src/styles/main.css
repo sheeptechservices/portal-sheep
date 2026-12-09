@@ -26177,7 +26177,7 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 }
 .ve-vazio { color: var(--gray2); }
 
-.ve-prioridade, .ve-fase, .ve-situacao {
+.ve-prioridade, .ve-status {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
@@ -26191,17 +26191,12 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-progresso-trilho i { display: block; height: 100%; border-radius: inherit; background: var(--green-light); transition: width .6s var(--curva-anti); }
 .ve-progresso-valor { width: 38px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--texto-forte); }
 
-.ve-fase.f-0 { color: var(--gray); }
-.ve-fase.f-1 { color: var(--link); background: color-mix(in srgb, var(--link) 11%, transparent); }
-.ve-fase.f-2 { color: var(--amber); background: color-mix(in srgb, var(--amber) 13%, transparent); }
-.ve-fase.f-3 { color: var(--green-light); background: var(--green-soft); }
-.ve-fase.f-4 { color: var(--green); background: var(--green-soft); }
-
-.ve-situacao.s-concluida { color: var(--green-light); background: var(--green-soft); }
-.ve-situacao.s-andamento { color: var(--link); background: color-mix(in srgb, var(--link) 11%, transparent); }
-.ve-situacao.s-testes { color: var(--amber); background: color-mix(in srgb, var(--amber) 13%, transparent); }
-.ve-situacao.s-bloqueada { color: var(--red); background: var(--red-soft); }
-.ve-situacao.s-pendente { color: var(--gray); }
+/* O status da entrega na cor e no marco da lista de entregas do portal: a cor
+   vem em --mc, a mesma regra do .marco-bolha. */
+.ve-status {
+  color: var(--mc, var(--gray));
+  background: color-mix(in srgb, var(--mc, var(--gray)) 14%, transparent);
+}
 
 .ve-col-prazo { white-space: nowrap; color: var(--texto-forte); font-variant-numeric: tabular-nums; }
 .ve-col-prazo svg { vertical-align: -2px; color: var(--gray2); }

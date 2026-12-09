@@ -2,7 +2,7 @@
 //  A visão executiva do projeto, no painel do cliente.
 //
 //  O cliente pediu uma leitura de diretoria do andamento: em que pé está cada
-//  entrega, o quanto já foi feito, em que fase ela está e quando chega. Aqui sai
+//  entrega, o quanto já foi feito, em que status ela está e quando chega. Aqui sai
 //  isso, entrega por entrega, sem tarefa, conversa nem nome de ninguém.
 //
 //  Ligar a visão e separar em abas são escolhas do projeto, na ficha
@@ -21,10 +21,6 @@
 import type { Client } from '@libsql/client';
 import { etapasDeTarefa, progressoDaEntrega, statusDeduzido } from './_entregas.js';
 import { posicaoDaPrioridade, PRIORIDADES } from '../src/lib/ordemDePrioridade.js';
-
-/** As fases que a tela desenha, na ordem. */
-export const FASES = ['Planejamento', 'Desenvolvimento', 'Testes', 'Homologação', 'Entrega'] as const;
-export type Fase = typeof FASES[number];
 
 /** Por onde as entregas se separam em abas, e como cada aba se chama. */
 export const CAMPOS_DE_GRUPO = ['marcador', 'submarcador'] as const;
@@ -68,10 +64,6 @@ export async function visaoLigada(db: Client, projetoId: string): Promise<boolea
   return lerConfigDaVisao(r.rows[0]?.visao_executiva).ativa;
 }
 
-/** A situação que a tela pinta: concluída, andando, em teste, travada ou por
- *  começar. */
-export type Situacao = 'concluida' | 'andamento' | 'testes' | 'bloqueada' | 'pendente';
-
 export interface EntregaExecutiva {
   id: number;
   titulo: string;
@@ -84,8 +76,6 @@ export interface EntregaExecutiva {
   detalhe: string;
   prazo: string | null;
   progresso: number;
-  fase: Fase;
-  situacao: Situacao;
   /** O status da entrega, como o time o vê: Planejada, Em andamento,
    *  Bloqueada, Entregue, Validada ou Cancelada. É o que os cartões contam. */
   status: string;
@@ -136,12 +126,6 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
   const config = lerConfigDaVisao(projeto.rows[0]?.visao_executiva);
   const agrupamento: Agrupamento | null = config.agrupar ? { agrupar: config.agrupar, rotulo: config.rotulo } : null;
 
-  // A etapa de revisão do time é a fase de testes para o cliente: é a última
-  // antes de concluir, e a única que não é nem entrada nem conclusão.
-  const ordemDasEtapas = etapas.nomes;
-  const indiceConclusao = ordemDasEtapas.findIndex(n => etapas.conclusivas.has(n));
-  const etapaDeTeste = indiceConclusao > 0 ? ordemDasEtapas[indiceConclusao - 1] : null;
-
   const lista = entregas.rows.map(e => {
     const id = Number(e.id);
     const daEntrega = tarefas.rows.filter(t => (
@@ -155,22 +139,6 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
     const abertas = validas.filter(t => !etapas.conclusivas.has(String(t.status)));
     const feitas = validas.length - abertas.length;
     const progresso = status === 'Entregue' || status === 'Validada' ? 100 : progressoDaEntrega(daEntrega, etapas);
-
-    // A fase: entregue e validada são as duas do fim; andando, é teste quando
-    // tudo o que falta já está em revisão; o resto é desenvolvimento ou
-    // planejamento.
-    let fase: Fase;
-    let situacao: Situacao;
-    if (status === 'Validada') { fase = 'Entrega'; situacao = 'concluida'; }
-    else if (status === 'Entregue') { fase = 'Homologação'; situacao = 'concluida'; }
-    else if (status === 'Bloqueada') {
-      fase = feitas > 0 || abertas.some(t => String(t.status) !== etapas.entrada) ? 'Desenvolvimento' : 'Planejamento';
-      situacao = 'bloqueada';
-    } else if (status === 'Em andamento') {
-      const emTeste = !!etapaDeTeste && abertas.length > 0 && abertas.every(t => String(t.status) === etapaDeTeste);
-      fase = emTeste ? 'Testes' : 'Desenvolvimento';
-      situacao = emTeste ? 'testes' : 'andamento';
-    } else { fase = 'Planejamento'; situacao = 'pendente'; }
 
     const urgencias = abertas.map(t => posicaoDaPrioridade(t.prioridade as string | null));
     const maior = urgencias.length ? Math.min(...urgencias) : null;
@@ -187,8 +155,6 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
         .join(' · '),
       prazo: e.prazo ? String(e.prazo).slice(0, 10) : null,
       progresso,
-      fase,
-      situacao,
       status,
       prioridade: maior != null && maior < PRIORIDADES.length ? PRIORIDADES[maior] : null,
       tarefas: { total: validas.length, feitas },
