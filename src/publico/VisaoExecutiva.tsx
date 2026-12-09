@@ -48,6 +48,16 @@ const STATUS_DA_LINHA: Record<string, { rotulo: string; marco: string }> = {
   'Cancelada': { rotulo: 'Cancelada', marco: 'Cancelada' },
 };
 
+/** O que cada cartão recorta: o cartão Planejamento conta a triagem junto. */
+const STATUS_DO_CARTAO: Record<string, string[]> = {
+  'Planejada': ['Planejada', 'Triagem'],
+  'Em andamento': ['Em andamento'],
+  'Entregue': ['Entregue'],
+  'Validada': ['Validada'],
+  'Cancelada': ['Cancelada'],
+  'Bloqueada': ['Bloqueada'],
+};
+
 /** As colunas que ordenam. `num` é a ordem da casa, a de partida. */
 type Coluna = 'num' | 'titulo' | 'descricao' | 'prioridade' | 'progresso' | 'status' | 'prazo';
 const ORDEM_PADRAO: OrdemDaTabela<Coluna> = { col: 'num', dir: 'asc' };
@@ -91,6 +101,10 @@ export function VisaoExecutiva({ token }: { token: string }) {
 
   const [ordem, setOrdem] = useState<OrdemDaTabela<Coluna>>(ORDEM_PADRAO);
   const [busca, setBusca] = useState('');
+  /** O cartão aceso: o status que a tabela mostra. Nulo é tudo o que está
+   *  vivo. Um clique acende, outro apaga, e o cartão Entregas desfaz. */
+  const [recorte, setRecorte] = useState<string | null>(null);
+  const recortar = (st: string) => setRecorte(r => (r === st ? null : st));
   /** A mesma coluna inverte; outra começa pelo lado que se procura primeiro
    *  nela: o mais urgente, o mais adiantado, o prazo mais perto, de A a Z. */
   const ordenarPor = (col: Coluna) => setOrdem(o => (o.col === col
@@ -136,12 +150,16 @@ export function VisaoExecutiva({ token }: { token: string }) {
 
   // Os cartões contam pelo status da entrega, o mesmo do painel de dentro, e
   // somam o total: a cancelada entra na conta, mas sai da tabela, porque não
-  // vai ser feita.
-  const doStatus = (...st: string[]) => doGrupo.filter(e => st.includes(e.status)).length;
+  // vai ser feita. Só aparece nela quem acende o cartão Canceladas.
+  const doStatus = (st: string) => doGrupo.filter(e => STATUS_DO_CARTAO[st].includes(e.status)).length;
   const vivas = doGrupo.filter(e => e.status !== 'Cancelada');
+  const canceladas = doGrupo.filter(e => e.status === 'Cancelada');
   // O número da linha é a posição na ordem da casa, e acompanha a entrega
-  // quando outra coluna manda: "3" continua sendo a terceira prioridade.
-  const posicao = new Map(vivas.map((e, i) => [e.id, i + 1]));
+  // quando outra coluna manda: "3" continua sendo a terceira prioridade. A
+  // cancelada vem depois de todas as vivas.
+  const posicao = new Map([...vivas, ...canceladas].map((e, i) => [e.id, i + 1]));
+  // A base da tabela: as vivas, ou o status do cartão aceso.
+  const base = recorte ? doGrupo.filter(e => STATUS_DO_CARTAO[recorte].includes(e.status)) : vivas;
   // A chave de cada coluna. Nulo é o que não existe (sem prazo, sem
   // prioridade, sem descrição) e vai para o fim nos dois sentidos.
   const chave: Record<Coluna, (e: Entrega) => string | number | null> = {
@@ -157,7 +175,7 @@ export function VisaoExecutiva({ token }: { token: string }) {
   // tamanho do grupo. Procura no título (onde mora o código, PRC-004), na
   // descrição, na empresa e na área, no status e na prioridade, sem acento.
   const q = semAcento(busca.trim());
-  const achadas = !q ? vivas : vivas.filter(e => semAcento([
+  const achadas = !q ? base : base.filter(e => semAcento([
     e.titulo, e.descricao, e.grupo, e.detalhe, e.prioridade ?? '',
     (STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada']).rotulo,
   ].join(' ')).includes(q));
@@ -198,13 +216,17 @@ export function VisaoExecutiva({ token }: { token: string }) {
           trocar de aba, como uma lista que responde a um filtro. */}
       <div className="ve-cabeca lista-anima" key={`cabeca-${grupo}`}>
         <div className="ve-numeros">
-          <Numero icone={<IconClipboard size={18} />} valor={doGrupo.length} rotulo="Entregas" />
-          <Numero status="Planejada" valor={doStatus('Planejada', 'Triagem')} rotulo="Planejamento" />
-          <Numero status="Em andamento" valor={doStatus('Em andamento')} rotulo="Fazendo" />
-          <Numero status="Entregue" valor={doStatus('Entregue')} rotulo="Entregues" />
-          <Numero status="Validada" valor={doStatus('Validada')} rotulo="Validadas" />
-          <Numero status="Cancelada" valor={doStatus('Cancelada')} rotulo="Canceladas" />
-          <Numero status="Bloqueada" valor={doStatus('Bloqueada')} rotulo="Bloqueadas" />
+          {/* Os cartões são o filtro mais rápido da tabela: um clique recorta,
+              outro desfaz, e Entregas volta a mostrar tudo. */}
+          <Numero icone={<IconClipboard size={18} />} valor={doGrupo.length} rotulo="Entregas"
+            ativo={false} onClick={() => setRecorte(null)} />
+          {([
+            ['Planejada', 'Planejamento'], ['Em andamento', 'Fazendo'], ['Entregue', 'Entregues'],
+            ['Validada', 'Validadas'], ['Cancelada', 'Canceladas'], ['Bloqueada', 'Bloqueadas'],
+          ] as const).map(([st, rotulo]) => (
+            <Numero key={st} status={st} valor={doStatus(st)} rotulo={rotulo}
+              ativo={recorte === st} onClick={() => recortar(st)} />
+          ))}
         </div>
       </div>
 
@@ -224,7 +246,7 @@ export function VisaoExecutiva({ token }: { token: string }) {
           </label>
           {q && (
             <span className="ve-busca-conta surge">
-              {ordenadas.length} de {vivas.length} {vivas.length === 1 ? 'entrega' : 'entregas'}
+              {ordenadas.length} de {base.length} {base.length === 1 ? 'entrega' : 'entregas'}
             </span>
           )}
         </div>
@@ -281,9 +303,11 @@ export function VisaoExecutiva({ token }: { token: string }) {
                   </tr>
                 );
               })}
-              {q && !ordenadas.length && (
+              {!ordenadas.length && (
                 <tr className="ve-sem-resultado">
-                  <td colSpan={7}>Nenhuma entrega encontrada para "{busca.trim()}".</td>
+                  <td colSpan={7}>
+                    {q ? <>Nenhuma entrega encontrada para "{busca.trim()}".</> : 'Nenhuma entrega com esse status aqui.'}
+                  </td>
                 </tr>
               )}
             </tbody>
@@ -300,12 +324,14 @@ export function VisaoExecutiva({ token }: { token: string }) {
 
 /** Um cartão de número. Com `status`, ele leva o marco e a cor daquela etapa
  *  de entrega, os mesmos da lista de entregas do portal (`etapasEntrega`). */
-function Numero({ icone, status, valor, rotulo }: {
+function Numero({ icone, status, valor, rotulo, ativo, onClick }: {
   icone?: ReactNode; status?: string; valor: number; rotulo: string;
+  ativo: boolean; onClick: () => void;
 }) {
   const Marco = status ? ICONE_ENTREGA[status] : null;
   return (
-    <div className="painel-numero ve-numero">
+    <button type="button" className={`painel-numero ve-numero chm-numero-cartao${ativo ? ' ativo' : ''}`}
+      aria-pressed={ativo} onClick={onClick}>
       {Marco ? (
         <span className="marco-bolha ve-numero-marco" style={{ '--mc': COR_ENTREGA[status!] } as CSSProperties}>
           <Marco size={14} />
@@ -313,7 +339,7 @@ function Numero({ icone, status, valor, rotulo }: {
       ) : <span className="ve-numero-icone">{icone}</span>}
       <span className="painel-numero-valor"><ContaAnimada valor={valor} /></span>
       <span className="painel-numero-rotulo">{rotulo}</span>
-    </div>
+    </button>
   );
 }
 
