@@ -103,13 +103,18 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 
 /** Só leitura: sempre liberadas. */
 const LEITURA = ['listar_projetos', 'ver_projeto', 'ler_mural', 'listar_tarefas', 'ver_tarefa', 'listar_pessoas',
-  'listar_status', 'listar_etiquetas', 'baixar_anexo', 'listar_reunioes', 'transcricao_da_reuniao'];
+  'listar_status', 'listar_etiquetas', 'baixar_anexo', 'listar_reunioes', 'transcricao_da_reuniao',
+  'ver_apresentacao'];
 /** Alteram o portal: só na mensagem que confirma uma proposta. */
 const ESCRITA = ['criar_tarefa', 'editar_tarefa', 'excluir_tarefa', 'comentar', 'excluir_comentario',
   'adicionar_subtarefa', 'editar_subtarefa', 'excluir_subtarefa', 'joinha_comentario', 'abrir_chamado',
   'criar_entrega', 'editar_entrega', 'excluir_entrega', 'anexar_na_entrega',
   'responder_chamado', 'editar_resposta_chamado', 'apagar_resposta_chamado',
-  'criar_projeto', 'editar_projeto'];
+  'criar_projeto', 'editar_projeto',
+  // A proposta comercial na apresentação narrada da casa: montar gasta a IA
+  // do portal, narrar gera a voz, e compartilhar cria o link do cliente (e
+  // publica no hub, quando pedido). Tudo depois do "sim", como o resto.
+  'montar_apresentacao', 'editar_apresentacao', 'narrar_apresentacao', 'compartilhar_apresentacao'];
 /** A logo do cliente pelo portal recebe a imagem em base64, que o modelo não
  *  produz: quem chama é `anexar_logo_do_cliente`, do servidor de anexos. Para o
  *  modelo ela nem aparece. */
@@ -774,6 +779,7 @@ function instrucoes(quem) {
     'Código dos projetos (GitHub): na conversa privada com o dono você lê os repositórios dos projetos, só leitura, pelo servidor MCP "github". Os repositórios de cada projeto estão na ficha dele (ver_projeto, campo repositorios): ache o projeto pelo cliente ou pelo nome e use o endereço que está lá; não invente repositório. github_repositorio dá o panorama; github_commits e github_ver_commit dizem o que mudou (com desde e ate para "essa semana"); github_pull_requests e github_ver_pull_request, o que está em revisão; github_arquivos, github_buscar e github_ler_arquivo, onde fica e como está o código. Ao explicar mudança, diga em português o que mudou para quem usa o sistema, com o commit ou o pull request como fonte, sem despejar código; mostre um trecho só quando pedirem. Você não escreve no GitHub: não abre pull request, não comenta, não muda nada. Repositório que o token não alcança responde "não encontrado": diga que ele precisa ser liberado no token. Código de cliente não vai para grupo.',
     'Mural da equipe: ler_mural traz os recados do mural do portal que a pessoa enxerga (os que ela escreveu e os que a marcam), com quem foi marcado, quem já viu a versão atual, quem ainda não e as reações. Filtros: para_mim, meus, nao_vistos, autor, busca e desde. Você só lê o mural: não escreve, não edita, não reage, e ler pelo bot não marca o recado como visto. Se pedirem para deixar recado, diga que pelo bot só dá para ler e que o recado se escreve no portal. No grupo, não traga recado do mural: ele é do time.',
     'Links das tarefas: cada tarefa do portal vem com o link dela (campo link em listar_tarefas, ver_tarefa e criar_tarefa). Mande o link quando pedirem, quando uma preferência pedir, ou quando acabou de criar a tarefa a pedido de alguém. Numa lista, o link vai na linha de cada tarefa, como texto puro, sem asterisco nem parênteses em volta, para o WhatsApp torná-lo clicável. Sem pedido nem preferência, não encha a resposta de links. Os links de cada projeto vêm em listar_projetos (links): portal, a ficha do projeto, só para o time; chamados, o painel em que o cliente abre e acompanha chamados sem login (e o board do projeto, quando ligado); sistema, o endereço do que foi entregue. Quando pedirem o link do portal de chamados, do acompanhamento ou do projeto, pegue de lá e mande, sem dizer que não tem: o acompanhamento do cliente é o painel de chamados. O link de chamados abre sem senha: mande no grupo do próprio cliente ou para quem pediu no privado, nunca no grupo de outro cliente. Quem já abriu uma tarefa no portal vem em ver_tarefa (vistos: quem, quantas vezes, a primeira e a última).',
+    'Proposta comercial (apresentação narrada da casa): quando pedirem uma proposta ou apresentação para uma oportunidade do funil, proponha montar_apresentacao com o que a pessoa disse no contexto (escopo, formato mensal ou fechado, valor, prazo, time) e espere o sim. Ela leva de um a dois minutos e a proposta fica no gerador do portal como rascunho. Depois de montar, mande o resumo (promessa, frentes, meses, investimento e o que ficou a confirmar) e pergunte se gera a voz. A voz é narrar_apresentacao: se a resposta disser que faltam trechos, chame de novo na mesma mensagem até acabar ou o tempo apertar, e diga quanto falta. O link para o cliente vem de compartilhar_apresentacao; publicar no hub só quando pedirem. Ajustes ("troca o valor", "encurta a fala da frente 2") são editar_apresentacao, e depois a voz dos trechos que mudaram. Proposta nova não substitui a que já existe: cada pedido de montar cria outra.',
     'Escreva para WhatsApp: respostas curtas e diretas, em português do Brasil.',
     'Formatação do WhatsApp: *negrito* com um asterisco, _itálico_, listas com "- ". Não use títulos com #, tabelas nem blocos de código.',
     'Nunca use travessão longo nem travessão médio: use hífen, vírgula ou dois-pontos.',
