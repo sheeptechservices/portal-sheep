@@ -308,20 +308,12 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   const [erroAjuste, setErroAjuste] = useState<string | null>(null);
   /** Os nomes que este navegador já usou neste painel. */
   const [lembrados, setLembrados] = useState<NomeLembrado[]>(() => lerNomes(token));
-  /** A aba escolhida, lembrada por projeto: quem volta cai onde estava. Sem
-   *  escolha ainda, quem entrou cai no quadro, e quem não entrou nos chamados. */
-  const [abaEscolhida, setAbaEscolhida] = useState<Aba | null>(() => {
-    try {
-      const v = localStorage.getItem(`chm-aba:${token}`);
-      if (v === 'lista') return 'quadro';
-      return v === 'executiva' || v === 'quadro' || v === 'chamados' ? v : null;
-    } catch { return null; }
-  });
+  /** A aba escolhida nesta visita. Não fica lembrada: o painel abre sempre na
+   *  primeira aba do link, que é a porta que a casa escolheu para o cliente. */
+  const [abaEscolhida, setAba] = useState<Aba | null>(null);
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
-  const setAba = useCallback((v: Aba) => {
-    setAbaEscolhida(v);
-    try { localStorage.setItem(`chm-aba:${token}`, v); } catch { /* vale só nesta visita */ }
-  }, [token]);
+  // A aba lembrada das versões anteriores não vale mais: sai do navegador.
+  useEffect(() => { try { localStorage.removeItem(`chm-aba:${token}`); } catch { /* sem armazenamento */ } }, [token]);
   /** Sobe a cada "Criar tarefa": o botão mora aqui no cabeçalho, e quem cria é
    *  o quadro. */
   const [pedidoDeTarefa, setPedidoDeTarefa] = useState(0);
@@ -358,20 +350,15 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', aoVoltar); };
   }, [carregar]);
 
-  // A aba que vale. Os chamados existem em todo projeto; o board e a visão
-  // executiva, só quando a ficha do projeto os liga. A aba lembrada que não
-  // está mais no link cai na de partida: quem entrou vai ao board ou, sem ele,
-  // à visão executiva; quem não entrou, aos chamados.
-  const disponivel = (a: Aba) => a === 'chamados' || (a === 'quadro' ? !!dados?.quadro : !!dados?.visao_executiva);
-  const aba: Aba = abaEscolhida && disponivel(abaEscolhida) ? abaEscolhida
-    : !dados?.hub ? 'chamados'
-    : dados.quadro ? 'quadro'
-    : dados.visao_executiva ? 'executiva' : 'chamados';
+  // As abas do link, na ordem: a visão executiva e o board só quando a ficha
+  // do projeto os liga, e os chamados sempre. A que vale é a escolhida nesta
+  // visita ou, sem escolha, a primeira da fila (só com chamados, os chamados).
   const abasDoPainel: { id: Aba; rotulo: string }[] = [
     ...(dados?.visao_executiva ? [{ id: 'executiva' as const, rotulo: 'Visão executiva' }] : []),
     ...(dados?.quadro ? [{ id: 'quadro' as const, rotulo: 'Board' }] : []),
     { id: 'chamados', rotulo: 'Chamados' },
   ];
+  const aba: Aba = abaEscolhida && abasDoPainel.some(a => a.id === abaEscolhida) ? abaEscolhida : abasDoPainel[0].id;
 
   useEffect(() => {
     const nome = dados?.projeto.nome;
