@@ -15,6 +15,7 @@ import {
 import { podeAcao, type Permissoes } from '../_permissoes.js';
 import { ErroFerramenta, type Ferramenta, type Servidor } from './protocolo.js';
 import { enderecoDoPortal } from '../_email.js';
+import { FERRAMENTAS_DE_APRESENTACAO } from './apresentacoes.js';
 
 /** O endereço da tarefa no portal: a rota que abre a gaveta dela. */
 const linkDaTarefa = (id: unknown) => `${enderecoDoPortal()}/tarefas/${Number(id)}`;
@@ -1705,6 +1706,8 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
       };
     },
   },
+  // As apresentações narradas: o gerador de propostas por mensagem.
+  ...FERRAMENTAS_DE_APRESENTACAO,
 ];
 
 const INSTRUCOES = [
@@ -1733,6 +1736,10 @@ const INSTRUCOES = [
     + 'anexar_na_entrega põe arquivo ou evidência nelas. Os ids das entregas vêm de ver_projeto '
     + '(secao entregas). Marcar como Entregue ou Validada pede antes a evidência daquela etapa.',
   'Excluir tarefa ou entrega não tem volta: confirme com a pessoa antes.',
+  'Proposta comercial: montar_apresentacao escreve a proposta de uma oportunidade do funil no padrão das '
+    + 'apresentações narradas da casa e a deixa no gerador do portal como rascunho. Depois, narrar_apresentacao '
+    + 'gera a voz (chame de novo enquanto faltar trecho) e compartilhar_apresentacao dá o link do cliente e, '
+    + 'se pedirem, publica no hub. Para ajustes, ver_apresentacao e editar_apresentacao.',
 ].join('\n\n');
 
 export const SERVIDOR: Servidor<Ctx> = {

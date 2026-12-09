@@ -955,6 +955,9 @@ export async function preencherProposta(
     /** A proposta de fora que está sendo convertida no padrão do portal. Com
      *  ela, a tarefa deixa de ser escrever e passa a ser converter. */
     fonte?: FonteDaProposta;
+    /** Ninguém para responder pergunta (o pedido veio pelo bot do WhatsApp):
+     *  a ferramenta de perguntar sai, e o que faltar vira "[a confirmar]". */
+    semPerguntas?: boolean;
   },
   avisar: (e: EventoDaProposta) => void = () => {},
 ): Promise<SaidaDoPreenchimento> {
@@ -1026,9 +1029,16 @@ export async function preencherProposta(
     { type: 'text', text: infraTexto, cache_control: { type: 'ephemeral' } },
   ];
 
+  const pergunta = pedido.semPerguntas ? [] : [FERRAMENTA_PERGUNTA];
   const ferramentas = aws
-    ? [FERRAMENTA_PRECO, FERRAMENTA_ATRIBUTO, FERRAMENTA_PERGUNTA]
-    : [FERRAMENTA_PERGUNTA];
+    ? [FERRAMENTA_PRECO, FERRAMENTA_ATRIBUTO, ...pergunta]
+    : pergunta;
+  if (pedido.semPerguntas) {
+    conteudo.push({
+      type: 'text',
+      text: '# Sem operador para perguntar\n\nEste pedido veio por mensagem, e não há ninguém na tela para responder perguntas: a ferramenta de perguntar não está disponível. Siga com suposições razoáveis, abra mais a distância entre os cenários de infra e escreva "[a confirmar: o que falta]" onde a informação não estiver no material.',
+    });
+  }
 
   // Na volta, a resposta fecha a pergunta que ficou aberta, junto com o que
   // mais tinha sido pedido naquela rodada.
