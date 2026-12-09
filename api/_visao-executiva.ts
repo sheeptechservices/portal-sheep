@@ -67,7 +67,11 @@ export async function visaoLigada(db: Client, projetoId: string): Promise<boolea
 export interface EntregaExecutiva {
   id: number;
   titulo: string;
+  /** O resumo da descrição, sem marcas, para a linha da tabela. */
   descricao: string;
+  /** A descrição inteira, com as marcas leves do campo rico, para o modal
+   *  que abre no clique da linha. */
+  descricao_completa: string;
   /** A aba da entrega, quando o projeto separa; vazio vai para "Outras
    *  entregas". Sem separação, vem vazio para todas. */
   grupo: string;
@@ -147,6 +151,7 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
       id,
       titulo: String(e.titulo),
       descricao: resumoDe(e.descricao),
+      descricao_completa: String(e.descricao ?? '').trim(),
       grupo: agrupamento ? String(e[agrupamento.agrupar] ?? '').trim() : '',
       detalhe: (['marcador', 'submarcador'] as const)
         .filter(c => c !== agrupamento?.agrupar)

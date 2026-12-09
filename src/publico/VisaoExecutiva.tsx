@@ -10,6 +10,7 @@
 //  saem da mesma regra do painel de dentro. Esta tela só agrupa e desenha.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { IconCalendario, IconClipboard, IconSearch, IconX } from '../components/icons';
 import { semAcento } from '../lib/texto';
 import { ContaAnimada } from '../components/ContaAnimada';
@@ -19,11 +20,17 @@ import { ICONE_PRIORIDADE } from '../lib/prioridades';
 import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
 import { dia } from '../lib/datas';
 import { buscarComSessao } from './HubDoCliente';
+import { TextoRico } from '../components/TextoRico';
+import { useSaidaSuave } from '../lib/useSaidaSuave';
+import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 
 interface Entrega {
   id: number;
   titulo: string;
+  /** O resumo, para a linha da tabela. */
   descricao: string;
+  /** O texto inteiro, com as marcas do campo rico, para a gaveta. */
+  descricao_completa: string;
   /** A aba da entrega; vazio quando o projeto não separa ou ela não tem. */
   grupo: string;
   /** O marcador e o submarcador que não viraram aba, juntos. */
@@ -108,6 +115,9 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
    *  acende, outro apaga, e o cartão Entregas desfaz. */
   const [recorte, setRecorte] = useState<string | null>(null);
   const recortar = (st: string) => setRecorte(r => (r === st ? null : st));
+  /** A entrega aberta no modal, pelo id: a leitura de fundo troca os dados e o
+   *  modal mostra a versão nova da mesma entrega. */
+  const [abertaId, setAbertaId] = useState<number | null>(null);
   /** A mesma coluna inverte; outra começa pelo lado que se procura primeiro
    *  nela: o mais urgente, o mais adiantado, o prazo mais perto, de A a Z. */
   const ordenarPor = (col: Coluna) => setOrdem(o => (o.col === col
@@ -178,6 +188,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     e.titulo, e.descricao, e.grupo, e.detalhe, e.prioridade ?? '',
     (STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada']).rotulo,
   ].join(' ')).includes(q));
+  const aberta = abertaId != null ? doGrupo.find(e => e.id === abertaId) ?? (entregas.find(e => e.id === abertaId) ?? null) : null;
   const sinal = ordem.dir === 'asc' ? 1 : -1;
   const ordenadas = [...achadas].sort((a, b) => {
     const va = chave[ordem.col](a), vb = chave[ordem.col](b);
@@ -266,12 +277,12 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
                 de coluna remonta as linhas, e a entrada toca. */}
             <tbody className="lista-anima" key={`${ordem.col}-${ordem.dir}|${ordenadas.map(e => e.id).join(',')}`}>
               {ordenadas.map(e => {
-                const st = STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada'];
-                const Marco = ICONE_ENTREGA[st.marco];
-                const Pi = e.prioridade ? ICONE_PRIORIDADE[e.prioridade] : null;
-                const atrasada = !!e.prazo && !['Entregue', 'Validada', 'Cancelada'].includes(e.status) && e.prazo < new Date().toISOString().slice(0, 10);
                 return (
-                  <tr key={e.id}>
+                  // A linha inteira abre o modal com o texto completo; pelo
+                  // teclado, Enter ou Espaço.
+                  <tr key={e.id} className="ve-linha" tabIndex={0} aria-label={`Abrir ${e.titulo}`}
+                    onClick={() => setAbertaId(e.id)}
+                    onKeyDown={ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setAbertaId(e.id); } }}>
                     <td className="ve-col-num">{posicao.get(e.id)}</td>
                     <td className="ve-col-titulo">
                       <b>{e.titulo}</b>
@@ -280,25 +291,10 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
                     <td className="ve-col-descricao">
                       {e.descricao ? <span title={e.descricao}>{e.descricao}</span> : <span className="ve-vazio">Sem descrição</span>}
                     </td>
-                    <td>
-                      {e.prioridade && Pi
-                        ? <span className={`ve-prioridade p-${e.prioridade.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`}><Pi size={13} /> {e.prioridade}</span>
-                        : <span className="ve-vazio">-</span>}
-                    </td>
-                    <td>
-                      <div className="ve-progresso" title={`${e.tarefas.feitas} de ${e.tarefas.total} tarefas concluídas`}>
-                        <span className="ve-progresso-trilho"><i style={{ width: `${e.progresso}%` }} /></span>
-                        <span className="ve-progresso-valor">{e.progresso}%</span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="ve-status" style={{ '--mc': COR_ENTREGA[st.marco] } as CSSProperties}>
-                        <Marco size={14} /> {st.rotulo}
-                      </span>
-                    </td>
-                    <td className={`ve-col-prazo${atrasada ? ' atrasada' : ''}`}>
-                      {e.prazo ? <><IconCalendario size={14} /> {dia(e.prazo)}</> : <span className="ve-vazio">A definir</span>}
-                    </td>
+                    <td><Prioridade e={e} /></td>
+                    <td><Progresso e={e} /></td>
+                    <td><Status e={e} /></td>
+                    <td className={`ve-col-prazo${atrasada(e) ? ' atrasada' : ''}`}><Prazo e={e} /></td>
                   </tr>
                 );
               })}
@@ -317,7 +313,117 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
       {atualizado && (
         <p className="ve-atualizado">Atualizado {new Date(atualizado).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>
       )}
+
+      {aberta && <ModalDaEntrega e={aberta} onFechar={() => setAbertaId(null)} />}
     </div>
+  );
+}
+
+// ── As peças de uma entrega, as mesmas na tabela e no modal ─────────────────
+
+/** Passou do prazo e ainda não foi entregue nem cancelada. */
+function atrasada(e: Entrega): boolean {
+  return !!e.prazo && !['Entregue', 'Validada', 'Cancelada'].includes(e.status)
+    && e.prazo < new Date().toISOString().slice(0, 10);
+}
+
+function Status({ e }: { e: Entrega }) {
+  const st = STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada'];
+  const Marco = ICONE_ENTREGA[st.marco];
+  return (
+    <span className="ve-status" style={{ '--mc': COR_ENTREGA[st.marco] } as CSSProperties}>
+      <Marco size={14} /> {st.rotulo}
+    </span>
+  );
+}
+
+function Prioridade({ e }: { e: Entrega }) {
+  const Pi = e.prioridade ? ICONE_PRIORIDADE[e.prioridade] : null;
+  if (!e.prioridade || !Pi) return <span className="ve-vazio">-</span>;
+  return (
+    <span className={`ve-prioridade p-${e.prioridade.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`}>
+      <Pi size={13} /> {e.prioridade}
+    </span>
+  );
+}
+
+function Progresso({ e }: { e: Entrega }) {
+  return (
+    <div className="ve-progresso" title={`${e.tarefas.feitas} de ${e.tarefas.total} tarefas concluídas`}>
+      <span className="ve-progresso-trilho"><i style={{ width: `${e.progresso}%` }} /></span>
+      <span className="ve-progresso-valor">{e.progresso}%</span>
+    </div>
+  );
+}
+
+function Prazo({ e }: { e: Entrega }) {
+  return e.prazo
+    ? <><IconCalendario size={14} /> {dia(e.prazo)}</>
+    : <span className="ve-vazio">A definir</span>;
+}
+
+/**
+ * A entrega inteira, no modal do meio da tela (a casca `.modal-central` da
+ * casa, a mesma da entrega aberta no portal): o título e a descrição
+ * completos, que a tabela corta, e o resumo de status, prioridade, progresso e
+ * prazo. Só de ler: o cliente acompanha, e quem muda é o time.
+ */
+function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
+  const { saindo, fechar } = useSaidaSuave(onFechar);
+  const fundo = useFecharNoFundo(fechar);
+
+  useEffect(() => {
+    const aoTeclar = (ev: KeyboardEvent) => { if (ev.key === 'Escape') fechar(); };
+    window.addEventListener('keydown', aoTeclar);
+    return () => window.removeEventListener('keydown', aoTeclar);
+  }, [fechar]);
+
+  const onde = [e.grupo, e.detalhe].filter(Boolean).join(' · ');
+
+  return createPortal(
+    <div className={`admin-modal-overlay${saindo ? ' saindo' : ''}`} {...fundo}>
+      <div className="modal-central ve-modal" role="dialog" aria-modal="true" aria-label={e.titulo}
+        onClick={ev => ev.stopPropagation()}>
+
+        <div className="ve-modal-topo">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <p className="painel-rotulo">{onde ? `Entrega · ${onde}` : 'Entrega'}</p>
+            <h2 className="ve-modal-titulo">{e.titulo}</h2>
+          </div>
+          <button type="button" className="rodape-icone" onClick={fechar} title="Fechar" aria-label="Fechar">
+            <IconX size={14} />
+          </button>
+        </div>
+
+        <div className="ve-modal-corpo">
+          <dl className="ve-modal-resumo">
+            <div><dt>Status</dt><dd><Status e={e} /></dd></div>
+            <div><dt>Prioridade</dt><dd><Prioridade e={e} /></dd></div>
+            <div>
+              <dt>Progresso</dt>
+              <dd>
+                <Progresso e={e} />
+                <span className="ve-modal-nota">
+                  {e.tarefas.total
+                    ? `${e.tarefas.feitas} de ${e.tarefas.total} ${e.tarefas.total === 1 ? 'tarefa concluída' : 'tarefas concluídas'}`
+                    : 'Sem tarefas ainda'}
+                </span>
+              </dd>
+            </div>
+            <div>
+              <dt>Entrega prevista</dt>
+              <dd className={`ve-col-prazo${atrasada(e) ? ' atrasada' : ''}`}><Prazo e={e} /></dd>
+            </div>
+          </dl>
+
+          <p className="ve-modal-secao">Descrição</p>
+          {e.descricao_completa
+            ? <TextoRico texto={e.descricao_completa} className="ve-modal-texto" />
+            : <p className="ve-vazio" style={{ margin: 0 }}>Sem descrição.</p>}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

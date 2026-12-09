@@ -26157,6 +26157,38 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-barra { border-bottom: 1px solid var(--sup-painel-borda); min-height: 0; }
 .ve-busca-conta { font-size: 12px; color: var(--gray2); font-variant-numeric: tabular-nums; }
 .ve-sem-resultado td { padding: 28px 12px; text-align: center; color: var(--gray); }
+/* A linha abre o modal: cursor de clique e, pelo teclado, o realce do hover. */
+.ve-tabela tbody tr.ve-linha { cursor: pointer; }
+.ve-tabela tbody tr.ve-linha:focus-visible { outline: none; background: var(--sup-etiqueta); }
+
+/* O modal da entrega, no meio da tela. A casca é a `.modal-central` da casa;
+   aqui só a largura de leitura e o miolo. O título quebra linha: o modal
+   existe justamente para mostrar o que a tabela corta. */
+.ve-modal { width: min(760px, calc(100vw - 32px)); }
+.ve-modal-topo {
+  flex-shrink: 0;
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--gray3);
+}
+.ve-modal-titulo { margin: 4px 0 0; font-size: 18px; font-weight: 800; line-height: 1.35; color: var(--black); }
+.ve-modal-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }
+.ve-modal-resumo {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px;
+  margin: 0 0 22px; padding: 16px; border-radius: var(--radius-md);
+  background: var(--gray4);
+}
+.ve-modal-resumo > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ve-modal-resumo dt { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--gray2); }
+.ve-modal-resumo dd { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 13px; color: var(--black); }
+.ve-modal-resumo .ve-progresso { width: 100%; min-width: 0; }
+.ve-modal-resumo dd.ve-col-prazo { flex-direction: row; align-items: center; gap: 6px; }
+.ve-modal-nota { font-size: 12px; color: var(--gray); }
+.ve-modal-secao { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--black); }
+.ve-modal-texto { font-size: 13.5px; line-height: 1.6; color: var(--black); }
+@media (max-width: 640px) {
+  .ve-modal-resumo { grid-template-columns: 1fr; }
+}
 .ve-tabela tbody tr.ve-sem-resultado:hover { background: none; }
 .ve-tabela-caixa { overflow-x: auto; }
 .ve-tabela { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 920px; }
