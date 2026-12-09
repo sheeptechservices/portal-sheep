@@ -42,6 +42,7 @@ import { citacaoEmail, enderecoDoPortal, fichaEmail, notaEmail, botaoEmail, noti
 import { emailAdmin } from './_papeis.js';
 import { prazoDoChamado } from './_dias-uteis.js';
 import { quemEstaNoPainel } from './_hub-cliente.js';
+import { visaoExecutiva, visaoLigada } from './_visao-executiva.js';
 
 // ── Limites ─────────────────────────────────────────────────────────────────
 //  Na memória da instância, como na página pública: o que se protege aqui é o
@@ -416,6 +417,20 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
       return await abrirChamado(req, res, db, projetoId, String(p.nome), sessao?.email ?? null);
     }
 
+    // ── A visão executiva: as entregas do projeto, por empresa ou frente ─────
+    //  O mesmo link abre, como os chamados. Ver `_visao-executiva.ts`.
+    if (req.query.visao === 'executiva') {
+      // Só no projeto que a ligou na ficha: desligada, o link não a mostra.
+      if (!await visaoLigada(db, projetoId)) {
+        return res.status(404).json({ error: 'A visão executiva não está disponível neste painel.' });
+      }
+      const v = await visaoExecutiva(db, projetoId);
+      return res.status(200).json({
+        projeto: { nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null },
+        ...v,
+      });
+    }
+
     // ── O conteúdo de um anexo, para a prévia ──────────────────────────────
     //  Pedido pelo número do chamado no projeto e pela posição do arquivo nele.
     //  O projeto vem do token, então o par só alcança arquivo deste projeto.
@@ -494,12 +509,15 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
       lerEtapas(db),
     ]);
     const ajustes = await lendoAjustes;
+    const comVisao = await visaoLigada(db, projetoId).catch(() => false);
     const respostas = await lendoRespostas;
     return res.status(200).json({
       projeto: { nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null },
       // O quadro ligado põe a aba do quadro ao lado dos chamados. `hub` é quem
       // entrou com um e-mail da ficha: sem ele, a aba do quadro pede a entrada.
       quadro,
+      // A aba da visão executiva, só no projeto que a ligou na ficha.
+      visao_executiva: comVisao,
       hub: sessao ? { email: sessao.email, nome: sessao.nome } : null,
       // Todas as etapas ativas, na ordem do quadro: a legenda do painel mostra
       // o caminho inteiro, e não só onde os chamados estão hoje. Sai o nome, a

@@ -26068,3 +26068,121 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 @media (prefers-reduced-motion: reduce) {
   .aviso-versao, .aviso-versao.saindo { animation: none; }
 }
+
+/* ── Visão executiva do painel do cliente ─────────────────────────────────
+   A leitura de diretoria do projeto: abas por empresa ou frente, os números,
+   a tabela das entregas e, embaixo, o progresso geral, as fases e a legenda.
+   As cores de estado são as da casa: verde concluído, azul em
+   desenvolvimento, âmbar em testes, vermelho bloqueado e cinza pendente. */
+/* A folga de 16px alinha com a faixa das abas lá em cima e afasta os cartões
+   da borda do painel, que recorta (overflow: hidden) o que encostar nela. */
+.ve { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
+.ve-erro { margin: 40px auto; color: var(--gray); font-size: 14px; text-align: center; }
+
+.ve-grupos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+.ve-grupo {
+  display: flex; align-items: center; gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--sup-faixa-borda);
+  background: var(--sup-faixa);
+  color: var(--gray);
+  font: inherit; font-size: 14px; font-weight: 700; text-align: left;
+  cursor: pointer;
+  transition: transform var(--transition-spring), box-shadow var(--transition-spring),
+    background var(--transition), color var(--transition), border-color var(--transition);
+}
+.ve-grupo span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ve-grupo:hover { transform: translateY(-2px); box-shadow: var(--shadow-card-hover); color: var(--texto-forte); }
+.ve-grupo.ativo { background: var(--black); border-color: var(--black); color: var(--white); box-shadow: var(--shadow-card); }
+.ve-grupo.ativo svg { color: var(--yellow); }
+.ve-grupo:focus-visible { outline: none; border-color: var(--gray2); }
+
+.ve-cabeca { display: block; }
+.ve-numeros { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 12px; }
+.ve-numero { gap: 4px; }
+/* A mesma altura do marco (24px), para o número dos sete cartões ficar na mesma linha. */
+.ve-numero-icone { color: var(--gray); display: inline-flex; align-items: center; height: 24px; }
+/* O marco da etapa vem pronto da lista de entregas (.marco-bolha, com a cor
+   em --mc); aqui ele só alinha à esquerda, como o ícone do cartão Entregas. */
+.ve-numero-marco { align-self: flex-start; margin-left: -3px; }
+
+.ve-painel { flex: none; }
+.ve-tabela-caixa { overflow-x: auto; }
+.ve-tabela { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 920px; }
+.ve-tabela th {
+  text-align: left; padding: 12px 12px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase;
+  color: var(--gray2);
+  border-bottom: 1px solid var(--sup-painel-borda);
+  white-space: nowrap;
+}
+.ve-tabela td { padding: 12px 12px; border-bottom: 1px solid var(--sup-painel-borda); vertical-align: middle; color: var(--black); }
+.ve-tabela tbody tr:last-child td { border-bottom: 0; }
+.ve-tabela tbody tr { transition: background var(--transition); }
+.ve-tabela tbody tr:hover { background: var(--sup-etiqueta); }
+.ve-col-num { width: 36px; color: var(--gray2); font-variant-numeric: tabular-nums; }
+/* Largura mínima para o nome e a descrição: sem ela, a tabela automática
+   dava o espaço às etiquetas e espremia o texto em uma palavra por linha. */
+.ve-col-titulo { min-width: 280px; }
+.ve-col-titulo b { display: block; font-size: 13.5px; color: var(--texto-forte); }
+.ve-col-titulo small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--gray2); }
+/* A descrição em duas linhas: a frase inteira fica na dica, ao passar o mouse. */
+.ve-col-descricao { min-width: 220px; max-width: 320px; color: var(--gray); line-height: 1.4; }
+.ve-col-descricao > span:first-child {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.ve-vazio { color: var(--gray2); }
+
+.ve-prioridade, .ve-fase, .ve-situacao {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+  background: var(--sup-etiqueta); color: var(--gray);
+}
+.ve-prioridade { color: var(--texto-forte); }
+
+.ve-progresso { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.ve-progresso-trilho { flex: 1; height: 8px; border-radius: var(--radius-pill); background: var(--sup-etiqueta); overflow: hidden; }
+.ve-progresso-trilho i { display: block; height: 100%; border-radius: inherit; background: var(--green-light); transition: width .6s var(--curva-anti); }
+.ve-progresso-valor { width: 38px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--texto-forte); }
+
+.ve-fase.f-0 { color: var(--gray); }
+.ve-fase.f-1 { color: var(--link); background: color-mix(in srgb, var(--link) 11%, transparent); }
+.ve-fase.f-2 { color: var(--amber); background: color-mix(in srgb, var(--amber) 13%, transparent); }
+.ve-fase.f-3 { color: var(--green-light); background: var(--green-soft); }
+.ve-fase.f-4 { color: var(--green); background: var(--green-soft); }
+
+.ve-situacao.s-concluida { color: var(--green-light); background: var(--green-soft); }
+.ve-situacao.s-andamento { color: var(--link); background: color-mix(in srgb, var(--link) 11%, transparent); }
+.ve-situacao.s-testes { color: var(--amber); background: color-mix(in srgb, var(--amber) 13%, transparent); }
+.ve-situacao.s-bloqueada { color: var(--red); background: var(--red-soft); }
+.ve-situacao.s-pendente { color: var(--gray); }
+
+.ve-col-prazo { white-space: nowrap; color: var(--texto-forte); font-variant-numeric: tabular-nums; }
+.ve-col-prazo svg { vertical-align: -2px; color: var(--gray2); }
+.ve-col-prazo.atrasada { color: var(--red); }
+.ve-col-prazo.atrasada svg { color: var(--red); }
+
+.ve-atualizado { margin: 0; font-size: 11.5px; color: var(--gray2); text-align: right; }
+
+@media (max-width: 1100px) {
+  .ve-numeros { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .ve { padding: 12px; }
+  /* As empresas numa faixa que rola para o lado: empilhadas, tomavam a tela. */
+  .ve-grupos { display: flex; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .ve-grupos::-webkit-scrollbar { display: none; }
+  .ve-grupo { flex: none; max-width: 220px; padding: 10px 14px; }
+  .ve-numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ve-grupo, .ve-progresso-trilho i { transition: none; }
+  .ve-grupo:hover { transform: none; }
+}

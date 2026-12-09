@@ -47,6 +47,7 @@ import { useMarcas } from '../lib/useMarcas';
 import { useDicaRica } from '../components/DicaRica';
 import { prazoDoChamado } from '../../api/_dias-uteis';
 import { buscarComSessao, EntradaDoCliente, type ResumoDoQuadro } from './HubDoCliente';
+import { VisaoExecutiva } from './VisaoExecutiva';
 
 /** O quadro, sob demanda: ele traz a ficha de tarefa de dentro, e quem só tem
  *  chamados não precisa baixá-la. */
@@ -136,12 +137,14 @@ function naTela(c: Chamado): ChamadoNaTela {
 }
 
 /** As faces da página: o quadro e a lista (com o quadro ligado), e os chamados. */
-type Aba = 'quadro' | 'chamados';
+type Aba = 'executiva' | 'quadro' | 'chamados';
 
 interface Dados {
   projeto: { nome: string; cliente: string | null };
   /** O projeto tem o quadro do cliente ligado: a página ganha a aba dele. */
   quadro?: boolean;
+  /** A visão executiva ligada na ficha: a página ganha a aba dela. */
+  visao_executiva?: boolean;
   /** Quem entrou com um e-mail da ficha. Nulo sem entrada: aí a aba do quadro
    *  pede o e-mail, e os chamados seguem abertos. */
   hub?: { email: string; nome: string | null } | null;
@@ -317,7 +320,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     try {
       const v = localStorage.getItem(`chm-aba:${token}`);
       if (v === 'lista') return 'quadro';
-      return v === 'quadro' || v === 'chamados' ? v : null;
+      return v === 'executiva' || v === 'quadro' || v === 'chamados' ? v : null;
     } catch { return null; }
   });
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
@@ -363,12 +366,22 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', aoVoltar); };
   }, [carregar]);
 
-  // A aba que vale: só existe aba com o quadro ligado.
-  const aba: Aba = !dados?.quadro ? 'chamados' : abaEscolhida ?? (dados.hub ? 'quadro' : 'chamados');
+  // A aba que vale. Os chamados existem em todo projeto; o board e a visão
+  // executiva, só quando a ficha do projeto os liga. A aba lembrada que não
+  // está mais no link cai na de partida: quem entrou no board, e quem não
+  // entrou nos chamados.
+  const disponivel = (a: Aba) => a === 'chamados' || (a === 'quadro' ? !!dados?.quadro : !!dados?.visao_executiva);
+  const aba: Aba = abaEscolhida && disponivel(abaEscolhida) ? abaEscolhida
+    : (dados?.quadro && dados.hub ? 'quadro' : 'chamados');
+  const abasDoPainel: { id: Aba; rotulo: string }[] = [
+    ...(dados?.visao_executiva ? [{ id: 'executiva' as const, rotulo: 'Visão executiva' }] : []),
+    ...(dados?.quadro ? [{ id: 'quadro' as const, rotulo: 'Board' }] : []),
+    { id: 'chamados', rotulo: 'Chamados' },
+  ];
 
   useEffect(() => {
     const nome = dados?.projeto.nome;
-    if (nome) document.title = `${aba === 'quadro' ? 'Board' : 'Chamados'} | ${nome}`;
+    if (nome) document.title = `${aba === 'quadro' ? 'Board' : aba === 'executiva' ? 'Visão executiva' : 'Chamados'} | ${nome}`;
   }, [dados?.projeto.nome, aba]);
 
   /** A sessão caiu, ou o quadro foi desligado, com o quadro aberto: recarrega,
@@ -722,7 +735,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   // quadro; nos chamados, os chamados abertos, atrasados pela previsão.
   const hoje = new Date().toISOString().slice(0, 10);
   const chamadosAbertos = chamados.filter(c => { const f = fase(c); return f === 'nao_iniciado' || f === 'em_andamento'; });
-  const naMesa = aba !== 'chamados' && resumoDoQuadro
+  const naMesa = aba === 'quadro' && resumoDoQuadro
     ? { rotulo: 'Em aberto no quadro', ...resumoDoQuadro }
     : {
       rotulo: 'Chamados em aberto',
@@ -771,7 +784,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
             dia, quem do time está no projeto (para quem entrou) e o que está
             na mesa, com o atraso em vermelho. */}
         <FaixaDaPagina
-          secao={dados?.quadro ? 'Acompanhamento' : 'Chamados'}
+          secao={abasDoPainel.length > 1 ? 'Acompanhamento' : 'Chamados'}
           titulo={dados?.projeto.nome ?? ''}
           itens={itensDaFaixa}
         />
@@ -780,20 +793,21 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
             `quadro-externo` entra nas regras de coluna, card, hover e
             movimento que lá valem dentro da casca do portal, e
             `pagina-cristal` traz o mesmo material. Nos chamados, nada muda. */}
-        <section className={`painel-principal hub-painel-principal${dados?.quadro && aba !== 'chamados' ? ' quadro-externo pagina-cristal' : ''}`}>
+        <section className={`painel-principal hub-painel-principal${dados?.quadro && aba === 'quadro' ? ' quadro-externo pagina-cristal' : ''}`}>
           <div className="painel-principal-cabeca">
-            {/* As abas só existem com o quadro: sem ele, a página é uma face só. */}
-            {dados?.quadro && (
+            {/* As abas só existem com mais de uma visão no link: só com os
+                chamados, a página é uma face só, como sempre foi. */}
+            {abasDoPainel.length > 1 && (
               <AbasPilula
                 rotulo="Visão do projeto"
                 ativa={aba}
                 onTrocar={setAba}
-                abas={[{ id: 'quadro', rotulo: 'Board' }, { id: 'chamados', rotulo: 'Chamados' }]}
+                abas={abasDoPainel}
               />
             )}
             {/* No board, o gesto do board: criar tarefa, como na tela de Tarefas
                 de dentro. Nos chamados, abrir chamado. */}
-            {dados?.quadro && dados.hub && aba !== 'chamados' ? (
+            {aba === 'executiva' ? null : dados?.quadro && dados.hub && aba === 'quadro' ? (
               <button type="button" className="botao-contorno troca" key="criar-tarefa" style={{ marginLeft: 'auto' }}
                 onClick={() => setPedidoDeTarefa(n => n + 1)}>
                 <IconNovaTarefa size={15} />
@@ -815,7 +829,11 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
             )}
           </div>
 
-        {dados?.quadro && aba !== 'chamados' ? (
+        {aba === 'executiva' ? (
+          <div className="hub-aba troca" key="executiva">
+            <VisaoExecutiva token={token} />
+          </div>
+        ) : dados?.quadro && aba === 'quadro' ? (
           <div className="hub-aba" key="quadro">
             {/* O quadro só com a entrada de um e-mail da ficha; sem ela, a aba
                 pede o e-mail ali mesmo, e os chamados seguem na outra aba. */}

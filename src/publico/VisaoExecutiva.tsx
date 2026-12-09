@@ -1,0 +1,250 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  A visão executiva do projeto, no painel do cliente.
+//
+//  Pedida pelo cliente como leitura de diretoria: as entregas do projeto em
+//  uma tela, separadas em abas quando o projeto escolhe (por empresa, área,
+//  frente ou módulo, na ficha do projeto), com quanto já foi
+//  feito, a fase, a situação e quando chega, com os números por status
+//  em cima.
+//
+//  O servidor decide tudo (`api/_visao-executiva.ts`): estado e percentual
+//  saem da mesma regra do painel de dentro. Esta tela só agrupa e desenha.
+// ─────────────────────────────────────────────────────────────────────────────
+import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  IconAgrupar, IconBandeiraFinal, IconBug, IconBuilding, IconCalendario, IconCheckCircle, IconCiclo, IconClipboard,
+  IconCodigo, IconFolder, IconMarcoBloqueado, IconMarcoValidado, IconRelogio,
+} from '../components/icons';
+import { ContaAnimada } from '../components/ContaAnimada';
+import { ICONE_PRIORIDADE } from '../lib/prioridades';
+import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
+import { dia } from '../lib/datas';
+import { buscarComSessao } from './HubDoCliente';
+
+type Fase = 'Planejamento' | 'Desenvolvimento' | 'Testes' | 'Homologação' | 'Entrega';
+type Situacao = 'concluida' | 'andamento' | 'testes' | 'bloqueada' | 'pendente';
+
+interface Entrega {
+  id: number;
+  titulo: string;
+  descricao: string;
+  /** A aba da entrega; vazio quando o projeto não separa ou ela não tem. */
+  grupo: string;
+  /** O marcador e o submarcador que não viraram aba, juntos. */
+  detalhe: string;
+  status: string;
+  prazo: string | null;
+  progresso: number;
+  fase: Fase;
+  situacao: Situacao;
+  prioridade: string | null;
+  tarefas: { total: number; feitas: number };
+}
+
+const FASES: { nome: Fase; icone: (p: { size?: number }) => ReactNode }[] = [
+  { nome: 'Planejamento', icone: IconClipboard },
+  { nome: 'Desenvolvimento', icone: IconCodigo },
+  { nome: 'Testes', icone: IconBug },
+  { nome: 'Homologação', icone: IconMarcoValidado },
+  { nome: 'Entrega', icone: IconBandeiraFinal },
+];
+
+const SITUACAO: Record<Situacao, { rotulo: string; legenda: string; icone: (p: { size?: number }) => ReactNode }> = {
+  concluida: { rotulo: 'Concluída', legenda: 'Entregue ao cliente', icone: IconCheckCircle },
+  andamento: { rotulo: 'Em desenvolvimento', legenda: 'Em construção pelo time', icone: IconCiclo },
+  testes: { rotulo: 'Em testes', legenda: 'Ajustes e validações', icone: IconBug },
+  bloqueada: { rotulo: 'Bloqueada', legenda: 'Esperando algo para seguir', icone: IconMarcoBloqueado },
+  pendente: { rotulo: 'Pendente', legenda: 'Aguardando início ou definição', icone: IconRelogio },
+};
+
+/** A aba das entregas sem o campo que separa. */
+const OUTROS = 'Outras entregas';
+
+/** Como o projeto separa as entregas, escolhido na ficha. Nulo é uma tabela só. */
+type Rotulo = 'Empresa' | 'Área' | 'Frente' | 'Módulo';
+interface Agrupamento { agrupar: 'marcador' | 'submarcador'; rotulo: Rotulo }
+
+/** O ícone da aba conforme o que ela é: o prédio só para empresa. */
+const ICONE_DO_GRUPO: Record<Rotulo, (p: { size?: number }) => ReactNode> = {
+  'Empresa': IconBuilding,
+  'Área': IconFolder,
+  'Frente': IconBandeiraFinal,
+  'Módulo': IconAgrupar,
+};
+const PLURAL: Record<Rotulo, string> = { 'Empresa': 'Empresas', 'Área': 'Áreas', 'Frente': 'Frentes', 'Módulo': 'Módulos' };
+
+export function VisaoExecutiva({ token }: { token: string }) {
+  const [entregas, setEntregas] = useState<Entrega[] | null>(null);
+  const [agrupamento, setAgrupamento] = useState<Agrupamento | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [atualizado, setAtualizado] = useState<string | null>(null);
+  const [grupoEscolhido, setGrupoEscolhido] = useState<string | null>(() => {
+    try { return localStorage.getItem(`ve-grupo:${token}`); } catch { return null; }
+  });
+
+  const carregar = useCallback(async () => {
+    try {
+      const r = await buscarComSessao(`/api/projeto-publico?modo=chamados&token=${token}&visao=executiva`);
+      const d = await r.json().catch(() => null);
+      if (!r.ok) { setErro(d?.error ?? 'Não foi possível abrir a visão executiva.'); return; }
+      setEntregas(d.entregas ?? []);
+      setAgrupamento(d.agrupamento ?? null);
+      setAtualizado(d.atualizado_em ?? null);
+      setErro(null);
+    } catch {
+      setErro('A conexão falhou. Tente recarregar a página.');
+    }
+  }, [token]);
+
+  useEffect(() => { void carregar(); }, [carregar]);
+  // O andamento muda por dentro: confere de tempo em tempo, com a aba à vista.
+  useEffect(() => {
+    const t = window.setInterval(() => { if (!document.hidden) void carregar(); }, 120_000);
+    return () => window.clearInterval(t);
+  }, [carregar]);
+
+  // As abas, só no projeto que escolheu separar: cada valor na ordem em que
+  // aparece, e o que não tem no fim. Com um grupo só, não há aba.
+  const grupos = useMemo(() => {
+    if (!agrupamento) return [];
+    const nomes: string[] = [];
+    for (const e of entregas ?? []) {
+      const g = e.grupo || OUTROS;
+      if (!nomes.includes(g)) nomes.push(g);
+    }
+    return [...nomes.filter(n => n !== OUTROS), ...nomes.filter(n => n === OUTROS)];
+  }, [entregas, agrupamento]);
+  const grupo = grupoEscolhido && grupos.includes(grupoEscolhido) ? grupoEscolhido : grupos[0] ?? null;
+  const escolher = (g: string) => {
+    setGrupoEscolhido(g);
+    try { localStorage.setItem(`ve-grupo:${token}`, g); } catch { /* vale só nesta visita */ }
+  };
+
+  const doGrupo = useMemo(
+    () => (entregas ?? []).filter(e => grupos.length < 2 || (e.grupo || OUTROS) === grupo),
+    [entregas, grupos, grupo],
+  );
+
+  if (erro) return <p className="ve-erro surge">{erro}</p>;
+  if (!entregas) return <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>;
+  if (!entregas.length) {
+    return <p className="ve-erro surge">Este projeto ainda não tem entregas cadastradas.</p>;
+  }
+
+  // Os cartões contam pelo status da entrega, o mesmo do painel de dentro, e
+  // somam o total: a cancelada entra na conta, mas sai da tabela, porque não
+  // vai ser feita.
+  const doStatus = (...st: string[]) => doGrupo.filter(e => st.includes(e.status)).length;
+  const vivas = doGrupo.filter(e => e.status !== 'Cancelada');
+  const IconeDoGrupo = ICONE_DO_GRUPO[agrupamento?.rotulo ?? 'Frente'];
+
+  return (
+    <div className="ve">
+      {grupos.length > 1 && (
+        <div className="ve-grupos" role="tablist" aria-label={PLURAL[agrupamento?.rotulo ?? 'Frente']}>
+          {grupos.map(g => (
+            <button key={g} type="button" role="tab" aria-selected={g === grupo} title={g}
+              className={`ve-grupo${g === grupo ? ' ativo' : ''}`} onClick={() => escolher(g)}>
+              <IconeDoGrupo size={18} />
+              <span>{g}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* A cabeça do grupo e os quatro números. A chave remonta a entrada ao
+          trocar de aba, como uma lista que responde a um filtro. */}
+      <div className="ve-cabeca lista-anima" key={`cabeca-${grupo}`}>
+        <div className="ve-numeros">
+          <Numero icone={<IconClipboard size={18} />} valor={doGrupo.length} rotulo="Entregas" />
+          <Numero status="Planejada" valor={doStatus('Planejada', 'Triagem')} rotulo="Planejamento" />
+          <Numero status="Em andamento" valor={doStatus('Em andamento')} rotulo="Fazendo" />
+          <Numero status="Entregue" valor={doStatus('Entregue')} rotulo="Entregues" />
+          <Numero status="Validada" valor={doStatus('Validada')} rotulo="Validadas" />
+          <Numero status="Cancelada" valor={doStatus('Cancelada')} rotulo="Canceladas" />
+          <Numero status="Bloqueada" valor={doStatus('Bloqueada')} rotulo="Bloqueadas" />
+        </div>
+      </div>
+
+      <div className="chm-painel ve-painel">
+        <div className="ve-tabela-caixa">
+          <table className="ve-tabela">
+            <thead>
+              <tr>
+                <th className="ve-col-num">#</th>
+                <th>Entrega</th>
+                <th>Descrição</th>
+                <th>Prioridade</th>
+                <th>Progresso</th>
+                <th>Fase atual</th>
+                <th>Situação</th>
+                <th>Entrega prevista</th>
+              </tr>
+            </thead>
+            <tbody className="lista-anima" key={vivas.map(e => e.id).join(',')}>
+              {vivas.map((e, i) => {
+                const s = SITUACAO[e.situacao];
+                const Fi = FASES.find(f => f.nome === e.fase)?.icone ?? IconClipboard;
+                const Si = s.icone;
+                const Pi = e.prioridade ? ICONE_PRIORIDADE[e.prioridade] : null;
+                const atrasada = !!e.prazo && e.situacao !== 'concluida' && e.prazo < new Date().toISOString().slice(0, 10);
+                return (
+                  <tr key={e.id}>
+                    <td className="ve-col-num">{i + 1}</td>
+                    <td className="ve-col-titulo">
+                      <b>{e.titulo}</b>
+                      {e.detalhe && <small>{e.detalhe}</small>}
+                    </td>
+                    <td className="ve-col-descricao">
+                      {e.descricao ? <span title={e.descricao}>{e.descricao}</span> : <span className="ve-vazio">Sem descrição</span>}
+                    </td>
+                    <td>
+                      {e.prioridade && Pi
+                        ? <span className={`ve-prioridade p-${e.prioridade.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`}><Pi size={13} /> {e.prioridade}</span>
+                        : <span className="ve-vazio">-</span>}
+                    </td>
+                    <td>
+                      <div className="ve-progresso" title={`${e.tarefas.feitas} de ${e.tarefas.total} tarefas concluídas`}>
+                        <span className="ve-progresso-trilho"><i style={{ width: `${e.progresso}%` }} /></span>
+                        <span className="ve-progresso-valor">{e.progresso}%</span>
+                      </div>
+                    </td>
+                    <td><span className={`ve-fase f-${FASES.findIndex(f => f.nome === e.fase)}`}><Fi size={14} /> {e.fase}</span></td>
+                    <td><span className={`ve-situacao s-${e.situacao}`} title={s.legenda}><Si size={14} /> {s.rotulo}</span></td>
+                    <td className={`ve-col-prazo${atrasada ? ' atrasada' : ''}`}>
+                      {e.prazo ? <><IconCalendario size={14} /> {dia(e.prazo)}</> : <span className="ve-vazio">A definir</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {atualizado && (
+        <p className="ve-atualizado">Atualizado {new Date(atualizado).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>
+      )}
+    </div>
+  );
+}
+
+/** Um cartão de número. Com `status`, ele leva o marco e a cor daquela etapa
+ *  de entrega, os mesmos da lista de entregas do portal (`etapasEntrega`). */
+function Numero({ icone, status, valor, rotulo }: {
+  icone?: ReactNode; status?: string; valor: number; rotulo: string;
+}) {
+  const Marco = status ? ICONE_ENTREGA[status] : null;
+  return (
+    <div className="painel-numero ve-numero">
+      {Marco ? (
+        <span className="marco-bolha ve-numero-marco" style={{ '--mc': COR_ENTREGA[status!] } as CSSProperties}>
+          <Marco size={14} />
+        </span>
+      ) : <span className="ve-numero-icone">{icone}</span>}
+      <span className="painel-numero-valor"><ContaAnimada valor={valor} /></span>
+      <span className="painel-numero-rotulo">{rotulo}</span>
+    </div>
+  );
+}
+

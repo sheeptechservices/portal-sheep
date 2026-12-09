@@ -161,6 +161,10 @@ export function IconChart({ size = 14 }: { size?: number }) {
 export function IconClipboard({ size = 14 }: { size?: number }) {
   return <Ico size={size}><rect x="8" y="3" width="8" height="4" rx="1" /><path d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h12a2 2 0 002-2V7a2 2 0 00-2-2h-2" /><path d="M9 12h6M9 16h4" /></Ico>;
 }
+// Código: a fase de desenvolvimento da visão executiva do cliente.
+export function IconCodigo({ size = 14 }: { size?: number }) {
+  return <Ico size={size}><path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" /></Ico>;
+}
 // Arquivo compactado (zip).
 export function IconZip({ size = 14 }: { size?: number }) {
   return <Ico size={size}><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z" /><path d="M14 2v6h6" /><path d="M11 5h1M11 8h1M11 11h1M10.6 13.5h1.8v2.2a.9.9 0 01-.9.9.9.9 0 01-.9-.9z" /></Ico>;

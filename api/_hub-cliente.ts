@@ -97,6 +97,10 @@ export const DDL_HUB_DO_CLIENTE = [
   // O quadro ligado no projeto. Desligado por padrão: a maioria dos clientes
   // só precisa dos chamados.
   `ALTER TABLE projetos ADD COLUMN quadro_cliente INTEGER NOT NULL DEFAULT 0`,
+  // Como a visão executiva separa as entregas em abas, em JSON
+  // (`{"agrupar":"marcador","rotulo":"Empresa"}`). Vazio é não separar, que é
+  // o que vale para quase todo projeto. Ver `_visao-executiva.ts`.
+  `ALTER TABLE projetos ADD COLUMN visao_executiva TEXT`,
 ];
 
 let hubPronto: Promise<void> | null = null;
