@@ -124,7 +124,8 @@ const CODIGO_TENTATIVAS = 5;
 /** Quantos códigos um e-mail pede numa janela de quinze minutos. */
 const CODIGOS_POR_JANELA = 3;
 const JANELA_CODIGOS_MS = 15 * 60_000;
-const SESSAO_DIAS = 30;
+/** Quanto tempo a entrada vale, contado do dia em que a pessoa entrou. */
+const SESSAO_DIAS = 60;
 /** O cartão concluído some do quadro depois deste tempo: o quadro é do que
  *  está andando, e um ano de entregas empurraria o resto para fora da tela. */
 const CONCLUIDO_VISIVEL_DIAS = 30;
