@@ -80,7 +80,8 @@ export interface EntregaExecutiva {
   prazo: string | null;
   progresso: number;
   /** O status da entrega, como o time o vê: Planejada, Em andamento,
-   *  Bloqueada, Entregue, Validada ou Cancelada. É o que os cartões contam. */
+   *  Bloqueada, Entregue ou Validada. É o que os cartões contam. A cancelada
+   *  fica fora da visão: não vai ser feita, e não entra em conta nenhuma. */
   status: string;
   /** A prioridade da entrega: o número da fila que o cliente manda (1, 2,
    *  3...), contado dentro da área ou empresa. Nulo é ainda não priorizada. */
@@ -114,7 +115,7 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
     etapasDeTarefa(db),
     db.execute({
       sql: `SELECT id, titulo, descricao, marcador, submarcador, status, prazo, prioridade, ordem
-            FROM projeto_entregas WHERE projeto_id = ?
+            FROM projeto_entregas WHERE projeto_id = ? AND status <> 'Cancelada'
             ORDER BY ordem, id`,
       args: [projetoId],
     }),

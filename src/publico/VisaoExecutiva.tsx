@@ -60,7 +60,6 @@ const STATUS_DO_CARTAO: Record<string, string[]> = {
   'Em andamento': ['Em andamento'],
   'Entregue': ['Entregue'],
   'Validada': ['Validada'],
-  'Cancelada': ['Cancelada'],
   'Bloqueada': ['Bloqueada'],
 };
 
@@ -161,8 +160,9 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   }
 
   // Os cartões contam pelo status da entrega, o mesmo do painel de dentro, e
-  // somam o total. A tabela mostra todos os status, canceladas inclusive, e o
-  // cartão aceso a recorta.
+  // somam o total. A cancelada não chega aqui: o servidor a deixa de fora, e
+  // ela não conta nos cartões, nas abas nem na tabela. A tabela mostra os
+  // outros status, e o cartão aceso a recorta.
   const doStatus = (st: string) => doGrupo.filter(e => STATUS_DO_CARTAO[st].includes(e.status)).length;
   // O número da linha é a posição na ordem da casa, e acompanha a entrega
   // quando outra coluna manda: "3" continua sendo a terceira prioridade.
@@ -231,7 +231,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
             ativo={false} onClick={() => setRecorte(null)} />
           {([
             ['Planejada', 'Planejamento'], ['Em andamento', 'Fazendo'], ['Entregue', 'Entregues'],
-            ['Validada', 'Validadas'], ['Cancelada', 'Canceladas'], ['Bloqueada', 'Bloqueadas'],
+            ['Validada', 'Validadas'], ['Bloqueada', 'Bloqueadas'],
           ] as const).map(([st, rotulo]) => (
             <Numero key={st} status={st} valor={doStatus(st)} rotulo={rotulo}
               ativo={recorte === st} onClick={() => recortar(st)} />
