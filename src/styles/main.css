@@ -26151,6 +26151,11 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-numero-marco { align-self: flex-start; margin-left: -3px; }
 
 .ve-painel { flex: none; }
+/* A barra da busca, sobre a tabela, com o fio do cabeçalho embaixo. */
+.ve-barra { border-bottom: 1px solid var(--sup-painel-borda); min-height: 0; }
+.ve-busca-conta { font-size: 12px; color: var(--gray2); font-variant-numeric: tabular-nums; }
+.ve-sem-resultado td { padding: 28px 12px; text-align: center; color: var(--gray); }
+.ve-tabela tbody tr.ve-sem-resultado:hover { background: none; }
 .ve-tabela-caixa { overflow-x: auto; }
 .ve-tabela { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 920px; }
 .ve-tabela th {

@@ -10,7 +10,8 @@
 //  saem da mesma regra do painel de dentro. Esta tela só agrupa e desenha.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { IconCalendario, IconClipboard } from '../components/icons';
+import { IconCalendario, IconClipboard, IconSearch, IconX } from '../components/icons';
+import { semAcento } from '../lib/texto';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { ThOrdem, type OrdemDaTabela } from '../components/ThOrdem';
 import { posicaoDaPrioridade } from '../lib/ordemDePrioridade';
@@ -89,6 +90,7 @@ export function VisaoExecutiva({ token }: { token: string }) {
   }, [token]);
 
   const [ordem, setOrdem] = useState<OrdemDaTabela<Coluna>>(ORDEM_PADRAO);
+  const [busca, setBusca] = useState('');
   /** A mesma coluna inverte; outra começa pelo lado que se procura primeiro
    *  nela: o mais urgente, o mais adiantado, o prazo mais perto, de A a Z. */
   const ordenarPor = (col: Coluna) => setOrdem(o => (o.col === col
@@ -151,8 +153,16 @@ export function VisaoExecutiva({ token }: { token: string }) {
     status: e => { const i = FLUXO.indexOf(e.status); return i < 0 ? FLUXO.length : i; },
     prazo: e => e.prazo,
   };
+  // A busca recorta só a tabela: os cartões e as abas continuam dizendo o
+  // tamanho do grupo. Procura no título (onde mora o código, PRC-004), na
+  // descrição, na empresa e na área, no status e na prioridade, sem acento.
+  const q = semAcento(busca.trim());
+  const achadas = !q ? vivas : vivas.filter(e => semAcento([
+    e.titulo, e.descricao, e.grupo, e.detalhe, e.prioridade ?? '',
+    (STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada']).rotulo,
+  ].join(' ')).includes(q));
   const sinal = ordem.dir === 'asc' ? 1 : -1;
-  const ordenadas = [...vivas].sort((a, b) => {
+  const ordenadas = [...achadas].sort((a, b) => {
     const va = chave[ordem.col](a), vb = chave[ordem.col](b);
     if ((va == null) !== (vb == null)) return va == null ? 1 : -1;
     const comp = va == null || vb == null ? 0
@@ -199,6 +209,25 @@ export function VisaoExecutiva({ token }: { token: string }) {
       </div>
 
       <div className="chm-painel ve-painel">
+        {/* A mesma busca da fila de chamados: Escape ou o X limpam. */}
+        <div className="painel-principal-barra ve-barra">
+          <label className="painel-busca painel-busca-larga">
+            <IconSearch size={14} />
+            <input value={busca} aria-label="Buscar entregas" placeholder="Buscar por código, título, empresa ou status"
+              onChange={e => setBusca(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Escape') setBusca(''); }} />
+            {busca && (
+              <button type="button" className="painel-busca-limpar surge" aria-label="Limpar a busca" onClick={() => setBusca('')}>
+                <IconX size={12} />
+              </button>
+            )}
+          </label>
+          {q && (
+            <span className="ve-busca-conta surge">
+              {ordenadas.length} de {vivas.length} {vivas.length === 1 ? 'entrega' : 'entregas'}
+            </span>
+          )}
+        </div>
         <div className="ve-tabela-caixa">
           <table className="ve-tabela">
             <thead>
@@ -252,6 +281,11 @@ export function VisaoExecutiva({ token }: { token: string }) {
                   </tr>
                 );
               })}
+              {q && !ordenadas.length && (
+                <tr className="ve-sem-resultado">
+                  <td colSpan={7}>Nenhuma entrega encontrada para "{busca.trim()}".</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
