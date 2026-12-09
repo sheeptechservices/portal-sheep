@@ -572,6 +572,7 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   incluir_cliente_acesso: 'projetos:editar',
   remover_cliente_acesso: 'projetos:editar',
   definir_quadro_cliente: 'projetos:editar',
+  definir_visao_executiva: 'projetos:editar',
   tarefa_visivel_cliente: 'tarefas:ver',
   ocultar_tarefa_do_cliente: 'tarefas:editar',
   evolution_grupos: 'projetos:editar',

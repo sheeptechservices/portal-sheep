@@ -33,6 +33,7 @@ import { DDL_FILA_DE_EMAILS, enfileirarAvisos, enviarResumosVencidos } from './_
 import { DDL_AJUSTES_DO_CHAMADO, lerChamado, registrarChamado } from './_chamados-publico.js';
 import { DDL_LOGOS_DE_CLIENTES, conferirLogo, enderecoDaLogo } from './_logos-de-clientes.js';
 import { DDL_HUB_DO_CLIENTE, emailValido, normalizarEmail } from './_hub-cliente.js';
+import { CAMPOS_DE_GRUPO, lerConfigDaVisao, ROTULOS_DE_GRUPO } from './_visao-executiva.js';
 import {
   ETAPAS_TAREFA_PADRAO, ETIQUETAS_TAREFA_PADRAO, etapasDeTarefa, progressoDaEntrega,
   statusDeduzido, type EtapasDeTarefa,
@@ -6381,7 +6382,7 @@ async function despacharAdminData(
           args: [projetoId],
         }),
         db.execute({
-          sql: 'SELECT chamados_token, COALESCE(quadro_cliente, 0) AS quadro FROM projetos WHERE id = ?',
+          sql: 'SELECT chamados_token, COALESCE(quadro_cliente, 0) AS quadro, visao_executiva FROM projetos WHERE id = ?',
           args: [projetoId],
         }),
       ]);
@@ -6392,6 +6393,8 @@ async function despacharAdminData(
           // Só chamados (padrão) ou chamados e quadro. Os e-mails só valem com
           // o quadro ligado: desligado, eles ficam guardados e não entram.
           quadro: Number(projeto.rows[0]?.quadro ?? 0) === 1,
+          // A visão executiva: se está no link e como separa as entregas.
+          visao: lerConfigDaVisao(projeto.rows[0]?.visao_executiva),
           acessos: acessos.rows.map(a => ({
             id: Number(a.id), email: String(a.email), nome: a.nome != null ? String(a.nome) : null,
             criado_em: String(a.criado_em), criado_por_nome: a.criado_por_nome != null ? String(a.criado_por_nome) : null,
@@ -12435,6 +12438,38 @@ function faltaEmProjeto(p: any): string | null {
         });
       }
       return { status: 200, body: { ok: true, quadro: ligado } };
+    }
+
+    // Liga ou desliga a visão executiva no link do cliente, e escolhe como ela
+    // separa as entregas em abas. Desligar guarda a separação, para religar
+    // sem refazer; sem `agrupar`, é uma tabela só.
+    if (action === 'definir_visao_executiva') {
+      const projetoId = String(body?.projeto_id ?? '');
+      if (!projetoId) return { status: 400, body: { error: 'Projeto ausente.' } };
+      { const barrado = await guardaDaEquipe(db, usuario, projetoId); if (barrado) return barrado; }
+      const ativa = body?.ativa === true;
+      const agrupar = body?.agrupar ?? null;
+      const rotulo = body?.rotulo ?? 'Empresa';
+      if (agrupar != null && !CAMPOS_DE_GRUPO.includes(agrupar)) {
+        return { status: 400, body: { error: 'Separação inválida.' } };
+      }
+      if (!ROTULOS_DE_GRUPO.includes(rotulo)) return { status: 400, body: { error: 'Nome de aba inválido.' } };
+      const valor = JSON.stringify({ ativa, agrupar, rotulo });
+      const r = await db.execute({
+        sql: 'UPDATE projetos SET visao_executiva = ? WHERE id = ? AND ativo = 1',
+        args: [valor, projetoId],
+      });
+      if (!r.rowsAffected) return { status: 404, body: { error: 'Projeto não encontrado.' } };
+      // A visão mora no painel de chamados: sem painel ainda, ele nasce aqui,
+      // como faz o quadro.
+      if (ativa) {
+        await db.execute({
+          sql: `UPDATE projetos SET chamados_token = ?, chamados_ativado_em = ?, chamados_ativado_por = ?
+                WHERE id = ? AND chamados_token IS NULL`,
+          args: [randomUUID().replace(/-/g, ''), new Date().toISOString(), usuario?.nome ?? null, projetoId],
+        });
+      }
+      return { status: 200, body: { ok: true, visao: lerConfigDaVisao(valor) } };
     }
 
     // Tira um e-mail do hub. A porta fecha no pedido seguinte da pessoa: o

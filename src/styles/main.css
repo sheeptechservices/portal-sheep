@@ -25559,8 +25559,38 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 /* O título da lista de e-mails, dentro do bloco que abre com o quadro. O recuo
    de cima é do bloco, para a lista não colar no endereço quando abre. */
 .acesso-cliente-subtitulo { margin: 16px 0 4px; font-size: 12px; font-weight: 700; color: var(--black); }
+/* As visões do link do cliente: uma linha por visão, com a chave na ponta e a
+   configuração dela abrindo logo embaixo. A ligada ganha a borda mais firme,
+   para ler de longe o que está no link. */
+.acesso-visoes { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.acesso-visao {
+  border: 1px solid var(--gray4);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  transition: border-color var(--transition);
+}
+.acesso-visao.ligada { border-color: var(--gray3); }
+.acesso-visao-cabeca { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.acesso-visao-icone {
+  flex: none; width: 32px; height: 32px;
+  display: grid; place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--gray4); color: var(--gray);
+  transition: background var(--transition), color var(--transition);
+}
+.acesso-visao.ligada .acesso-visao-icone { background: var(--yellow); color: var(--on-yellow); }
+.acesso-visao-textos { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acesso-visao-textos strong { font-size: 13px; color: var(--black); }
+.acesso-visao-textos span { font-size: 12px; color: var(--gray); line-height: 1.4; }
+.acesso-visao-fixa { flex: none; font-size: 11.5px; font-weight: 600; color: var(--gray2); white-space: nowrap; }
+.acesso-visao-corpo { padding: 2px 14px 14px 58px; }
+.acesso-visao-campo { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--black); }
 @media (max-width: 720px) {
   .acesso-cliente-form { grid-template-columns: 1fr; }
+  .acesso-visao-corpo { padding-left: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .acesso-visao, .acesso-visao-icone { transition: none; }
 }
 
 /* ── A lista de projetos de quem entrou ── */

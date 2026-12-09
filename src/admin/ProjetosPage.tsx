@@ -16,7 +16,7 @@ import {
   IconPlay, IconPlus, IconPrioridadeAlta, IconPrioridadeBaixa, IconPrioridadeMaxima,
   IconRecolher,
   IconPrioridadeMedia, IconTrash,
-  IconTriangulo, IconUser, IconVisaoLista, IconVisaoQuadro,
+  IconTriangulo, IconUser, IconVisaoLista, IconVisaoQuadro, IconDashboard,
   IconX, IconZip,
 } from '../components/icons';
 import { AcaoDaBarra, BarraDeSelecao, CaixaDeMarcar, CaixaDoGrupo } from '../components/BarraDeSelecao';
@@ -34,6 +34,7 @@ import { SkeletonCards, SkeletonTabela } from '../components/Skeleton';
 import { CartaoKpi, CartoesKpiEsqueleto } from '../components/CartaoKpi';
 import { Abas, AbaPainel } from '../components/Abas';
 import { SegSwitch } from '../components/SegSwitch';
+import { Chave } from '../components/Chave';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { SeletorVinculo, Chip, ChipReuniao } from '../components/VinculoReuniao';
 import {
@@ -3814,6 +3815,13 @@ function SecaoAvisoWhatsapp({ projetoId, somenteLeitura, api }: {
   );
 }
 
+/** A visão executiva no link do cliente (`projetos.visao_executiva`): ligada
+ *  ou não, e como separa as entregas em abas. Nasce desligada. */
+const ROTULOS_DA_VISAO = ['Empresa', 'Área', 'Frente', 'Módulo'] as const;
+type RotuloDaVisao = typeof ROTULOS_DA_VISAO[number];
+interface VisaoExecutivaDoProjeto { ativa: boolean; agrupar: 'marcador' | 'submarcador' | null; rotulo: RotuloDaVisao }
+const VISAO_DESLIGADA: VisaoExecutivaDoProjeto = { ativa: false, agrupar: null, rotulo: 'Empresa' };
+
 interface AcessoDoCliente {
   id: number; email: string; nome: string | null; criado_em: string;
   criado_por_nome: string | null; ultimo_acesso_em: string | null;
@@ -3822,12 +3830,16 @@ interface AcessoDoCliente {
 }
 
 /**
- * O que o cliente acessa do projeto. O painel de chamados é de todo projeto e
- * abre só com o link. O quadro é opcional ("Chamados e quadro"): ligado, o
- * painel ganha as abas do quadro, em que o cliente trabalha como alguém do
- * time, e elas pedem o e-mail e um código; só entra quem está na lista de
- * e-mails daqui. Desligado, a lista
- * fica guardada e não abre nada.
+ * O que o cliente acessa do projeto: um link só, e nele as visões que a ficha
+ * liga, cada uma com a configuração logo embaixo dela.
+ *
+ * - Chamados: sempre no link. O painel nasce deles e abre sem login.
+ * - Board: opcional. Ligado, o cliente trabalha no quadro como alguém do
+ *   time, com e-mail e código; só entra quem está na lista daqui.
+ * - Visão executiva: opcional. Ligada, a leitura de diretoria das entregas,
+ *   numa tabela só ou separada em abas (por empresa, área, frente, módulo).
+ *
+ * Desligar uma visão guarda a configuração dela, para religar sem refazer.
  *
  * Grava no gesto: a escolha e as linhas mudam na hora, e voltam atrás se o
  * servidor recusar.
@@ -3840,6 +3852,7 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
   const { toast } = useToast();
   const [acessos, setAcessos] = useState<AcessoDoCliente[] | null>(null);
   const [quadro, setQuadro] = useState(false);
+  const [visao, setVisao] = useState<VisaoExecutivaDoProjeto>(VISAO_DESLIGADA);
   const [link, setLink] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [nome, setNome] = useState('');
@@ -3851,20 +3864,45 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
       if (!vivo || !d || d.error) return;
       setAcessos(d.acessos ?? []);
       setQuadro(d.quadro === true);
+      setVisao(d.visao ?? VISAO_DESLIGADA);
       setLink(d.link ?? null);
     }).catch(() => {});
     return () => { vivo = false; };
   }, [projetoId, api]);
 
-  async function escolher(valor: 'chamados' | 'quadro') {
-    const ligar = valor === 'quadro';
+  // Ligar uma visão no projeto que ainda não tinha painel cria o painel, e o
+  // endereço só existe depois: ele vem numa leitura de fundo.
+  function buscarLinkSeFaltar() {
+    if (link) return;
+    void api(`?action=cliente_acessos&projeto_id=${encodeURIComponent(projetoId)}`)
+      .then(d => { if (d?.link) setLink(d.link); }).catch(() => {});
+  }
+
+  async function ligarQuadro(ligar: boolean) {
     if (ligar === quadro) return;
     setQuadro(ligar);
     const r = await api('', 'POST', { action: 'definir_quadro_cliente', projeto_id: projetoId, quadro: ligar }).catch(() => null);
     if (!r?.ok) {
       setQuadro(!ligar);
-      toast('error', ligar ? 'O quadro não foi ligado' : 'O quadro não foi desligado', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+      toast('error', ligar ? 'O board não foi ligado' : 'O board não foi desligado', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+      return;
     }
+    if (ligar) buscarLinkSeFaltar();
+  }
+
+  // A visão executiva: ligar, desligar e separar pintam na hora e voltam atrás
+  // se o servidor recusar.
+  async function definirVisao(nova: VisaoExecutivaDoProjeto) {
+    const antes = visao;
+    if (JSON.stringify(antes) === JSON.stringify(nova)) return;
+    setVisao(nova);
+    const r = await api('', 'POST', { action: 'definir_visao_executiva', projeto_id: projetoId, ...nova }).catch(() => null);
+    if (!r?.ok) {
+      setVisao(antes);
+      toast('error', 'A visão executiva não foi alterada', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+      return;
+    }
+    if (nova.ativa) buscarLinkSeFaltar();
   }
 
   const emailLimpo = email.trim().toLowerCase();
@@ -3922,19 +3960,8 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
         <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>
       ) : (
         <div className="troca">
-          {somenteLeitura ? (
-            <p className="form-hint" style={{ marginTop: 0 }}>{quadro ? 'Chamados e quadro' : 'Só chamados'}</p>
-          ) : (
-            <SegSwitch<'chamados' | 'quadro'> valor={quadro ? 'quadro' : 'chamados'} onChange={v => void escolher(v)} pequeno
-              opcoes={[{ valor: 'chamados', label: 'Só chamados' }, { valor: 'quadro', label: 'Chamados e quadro' }]} />
-          )}
-          <p className="form-hint troca" key={quadro ? 'quadro' : 'chamados'} style={{ marginTop: 10 }}>
-            {quadro
-              ? 'O painel ganha o quadro do projeto. Quem entra vê as tarefas inteiras, com a conversa e os anexos, e comenta em qualquer uma; cria tarefa, e edita, move e exclui só as que criou. O que fizer fica no histórico com o e-mail dele. A tarefa marcada para não aparecer no quadro do cliente fica de fora. Os chamados seguem abertos a quem tem o link; o quadro pede o e-mail e um código, e só entra quem está na lista abaixo.'
-              : 'O cliente abre e acompanha os chamados pelo link do painel, sem login.'}
-          </p>
-          {link && (
-            <div className="acesso-cliente-link">
+          {link ? (
+            <div className="acesso-cliente-link" style={{ marginTop: 0 }}>
               <span className="acesso-cliente-link-rotulo">Endereço para mandar ao cliente</span>
               <span className="acesso-cliente-link-valor">
                 <a href={link} target="_blank" rel="noopener noreferrer">{link.replace(/^https?:\/\//, '')}</a>
@@ -3946,47 +3973,134 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
                 </button>
               </span>
             </div>
+          ) : (
+            <p className="form-hint" style={{ marginTop: 0 }}>
+              O endereço do painel aparece aqui quando os chamados ou uma das visões abaixo forem ligados.
+            </p>
           )}
-          {/* A lista de quem entra no quadro: montada sempre, e aberta só com o
-              quadro ligado. */}
-          <div className={`revelar${quadro ? ' aberto' : ''}`}>
-            <div>
-          <p className="acesso-cliente-subtitulo">Quem entra no quadro</p>
-          {!ativo && <p className="form-hint" style={{ marginTop: 0 }}>Ninguém ainda: cadastre os e-mails de quem do cliente vai acompanhar.</p>}
-          {ativo && (
-            <ul className="acesso-cliente-lista">
-              {acessos.map(a => (
-                <li key={a.id > 0 ? a.id : a.email} className="acesso-cliente-linha surge">
-                  <span className="acesso-cliente-textos">
-                    <strong>{a.nome ?? a.email}</strong>
-                    {a.nome && <span>{a.email}</span>}
-                  </span>
-                  <span className="acesso-cliente-visto">
-                    {a.gravando ? <IconSpinner size={12} />
-                      : a.ultimo_acesso_em ? `Entrou ${tempoRelativo(a.ultimo_acesso_em)}` : 'Ainda não entrou'}
-                  </span>
-                  {!somenteLeitura && !a.gravando && (
-                    <button type="button" className="acesso-cliente-tirar" onClick={() => void remover(a)}
-                      aria-label={`Tirar o acesso de ${a.email}`} title="Tirar o acesso">
-                      <IconX size={12} />
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {!somenteLeitura && (
-            <form className="acesso-cliente-form" onSubmit={e => { e.preventDefault(); void incluir(); }}>
-              <input className="form-input" type="email" value={email} placeholder="email@cliente.com.br"
-                aria-label="E-mail de quem do cliente vai acompanhar" onChange={e => setEmail(e.target.value)} />
-              <input className="form-input" value={nome} placeholder="Nome (opcional)" maxLength={80}
-                aria-label="Nome da pessoa" onChange={e => setNome(e.target.value)} />
-              <button type="submit" className="btn btn-secondary" disabled={!emailOk || repetido}>
-                <IconPlus size={13} /> Dar acesso
-              </button>
-            </form>
-          )}
-          {repetido && <p className="form-hint surge">Esse e-mail já tem acesso.</p>}
+
+          <p className="acesso-cliente-subtitulo">O que o cliente vê neste link</p>
+          <div className="acesso-visoes">
+
+            {/* Chamados: a base do link, sem chave. */}
+            <div className="acesso-visao ligada">
+              <div className="acesso-visao-cabeca">
+                <span className="acesso-visao-icone"><IconChamado size={16} /></span>
+                <span className="acesso-visao-textos">
+                  <strong>Chamados</strong>
+                  <span>Abre e acompanha os chamados, sem login.</span>
+                </span>
+                <span className="acesso-visao-fixa">Sempre no link</span>
+              </div>
+            </div>
+
+            {/* Board: com ele, a lista de quem entra. */}
+            <div className={`acesso-visao${quadro ? ' ligada' : ''}`}>
+              <div className="acesso-visao-cabeca">
+                <span className="acesso-visao-icone"><IconVisaoQuadro size={16} /></span>
+                <span className="acesso-visao-textos">
+                  <strong>Board</strong>
+                  <span>O quadro de tarefas do projeto, com e-mail e código de acesso.</span>
+                </span>
+                {somenteLeitura
+                  ? <span className="acesso-visao-fixa">{quadro ? 'Ligado' : 'Desligado'}</span>
+                  : <Chave ligada={quadro} onChange={v => void ligarQuadro(v)} nome="Board no link do cliente" />}
+              </div>
+              <div className={`revelar${quadro ? ' aberto' : ''}`}>
+                <div>
+                  <div className="acesso-visao-corpo">
+                    <p className="form-hint" style={{ marginTop: 0 }}>
+                      Quem entra vê as tarefas inteiras, com a conversa e os anexos, e comenta em qualquer uma;
+                      cria tarefa, e edita, move e exclui só as que criou. A tarefa marcada para não aparecer
+                      no quadro do cliente fica de fora.
+                    </p>
+                    <p className="acesso-cliente-subtitulo" style={{ marginTop: 10 }}>Quem entra no board</p>
+                    {!ativo && <p className="form-hint" style={{ marginTop: 0 }}>Ninguém ainda: cadastre os e-mails de quem do cliente vai acompanhar.</p>}
+                    {ativo && (
+                      <ul className="acesso-cliente-lista">
+                        {acessos.map(a => (
+                          <li key={a.id > 0 ? a.id : a.email} className="acesso-cliente-linha surge">
+                            <span className="acesso-cliente-textos">
+                              <strong>{a.nome ?? a.email}</strong>
+                              {a.nome && <span>{a.email}</span>}
+                            </span>
+                            <span className="acesso-cliente-visto">
+                              {a.gravando ? <IconSpinner size={12} />
+                                : a.ultimo_acesso_em ? `Entrou ${tempoRelativo(a.ultimo_acesso_em)}` : 'Ainda não entrou'}
+                            </span>
+                            {!somenteLeitura && !a.gravando && (
+                              <button type="button" className="acesso-cliente-tirar" onClick={() => void remover(a)}
+                                aria-label={`Tirar o acesso de ${a.email}`} title="Tirar o acesso">
+                                <IconX size={12} />
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {!somenteLeitura && (
+                      <form className="acesso-cliente-form" onSubmit={e => { e.preventDefault(); void incluir(); }}>
+                        <input className="form-input" type="email" value={email} placeholder="email@cliente.com.br"
+                          aria-label="E-mail de quem do cliente vai acompanhar" onChange={e => setEmail(e.target.value)} />
+                        <input className="form-input" value={nome} placeholder="Nome (opcional)" maxLength={80}
+                          aria-label="Nome da pessoa" onChange={e => setNome(e.target.value)} />
+                        <button type="submit" className="btn btn-secondary" disabled={!emailOk || repetido}>
+                          <IconPlus size={13} /> Dar acesso
+                        </button>
+                      </form>
+                    )}
+                    {repetido && <p className="form-hint surge">Esse e-mail já tem acesso.</p>}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Visão executiva: com ela, a separação em abas. */}
+            <div className={`acesso-visao${visao.ativa ? ' ligada' : ''}`}>
+              <div className="acesso-visao-cabeca">
+                <span className="acesso-visao-icone"><IconDashboard size={16} /></span>
+                <span className="acesso-visao-textos">
+                  <strong>Visão executiva</strong>
+                  <span>As entregas do projeto com status, progresso, fase e prazo, em leitura de diretoria.</span>
+                </span>
+                {somenteLeitura
+                  ? <span className="acesso-visao-fixa">{visao.ativa ? 'Ligada' : 'Desligada'}</span>
+                  : <Chave ligada={visao.ativa} onChange={v => void definirVisao({ ...visao, ativa: v })}
+                      nome="Visão executiva no link do cliente" />}
+              </div>
+              <div className={`revelar${visao.ativa ? ' aberto' : ''}`}>
+                <div>
+                  <div className="acesso-visao-corpo">
+                    <p className="acesso-visao-campo">Separar as entregas em abas</p>
+                    {somenteLeitura ? (
+                      <p className="form-hint" style={{ marginTop: 0 }}>
+                        {visao.agrupar ? `Por ${visao.agrupar}, uma aba por ${visao.rotulo.toLowerCase()}` : 'Não separa: uma tabela só'}
+                      </p>
+                    ) : (
+                      <SegSwitch<'nao' | 'marcador' | 'submarcador'> valor={visao.agrupar ?? 'nao'} pequeno
+                        onChange={v => void definirVisao({ ...visao, agrupar: v === 'nao' ? null : v })}
+                        opcoes={[
+                          { valor: 'nao', label: 'Não separar' },
+                          { valor: 'marcador', label: 'Por marcador' },
+                          { valor: 'submarcador', label: 'Por submarcador' },
+                        ]} />
+                    )}
+                    <div className={`revelar${visao.agrupar && !somenteLeitura ? ' aberto' : ''}`}>
+                      <div>
+                        <p className="acesso-visao-campo" style={{ marginTop: 12 }}>Cada aba é uma</p>
+                        <SegSwitch<RotuloDaVisao> valor={visao.rotulo} pequeno
+                          onChange={v => void definirVisao({ ...visao, rotulo: v })}
+                          opcoes={ROTULOS_DA_VISAO.map(r => ({ valor: r, label: r }))} />
+                      </div>
+                    </div>
+                    <p className="form-hint troca" key={visao.agrupar ?? 'nao'} style={{ marginTop: 10, marginBottom: 0 }}>
+                      {visao.agrupar
+                        ? `As entregas viram abas pelo ${visao.agrupar} delas, com os números e a tabela de cada uma. A que não tiver ${visao.agrupar} fica em "Outras entregas". Use quando o projeto atende várias empresas ou frentes.`
+                        : 'Todas as entregas numa tabela só, com os números por status em cima. É o que serve à maioria dos projetos.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
