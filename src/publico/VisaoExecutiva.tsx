@@ -59,6 +59,9 @@ const SITUACAO: Record<Situacao, { rotulo: string; legenda: string; icone: (p: {
 
 /** A aba das entregas sem o campo que separa. */
 const OUTROS = 'Outras entregas';
+/** A aba de todas as entregas juntas, a primeira. A chave não é um nome de
+ *  marcador possível, para não se confundir com um marcador chamado "Todas". */
+const TODAS = '__todas__';
 
 /** Como o projeto separa as entregas, escolhido na ficha. Nulo é uma tabela só. */
 type Rotulo = 'Empresa' | 'Área' | 'Frente' | 'Módulo';
@@ -107,14 +110,16 @@ export function VisaoExecutiva({ token }: { token: string }) {
     }
     return [...nomes.filter(n => n !== OUTROS), ...nomes.filter(n => n === OUTROS)];
   }, [entregas, agrupamento]);
-  const grupo = grupoEscolhido && grupos.includes(grupoEscolhido) ? grupoEscolhido : grupos[0] ?? null;
+  // A de partida é "Todas": o retrato do projeto inteiro antes do recorte.
+  const grupo = grupoEscolhido && grupos.includes(grupoEscolhido) ? grupoEscolhido : TODAS;
+  const abas = grupos.length > 1 ? [TODAS, ...grupos] : [];
   const escolher = (g: string) => {
     setGrupoEscolhido(g);
     try { localStorage.setItem(`ve-grupo:${token}`, g); } catch { /* vale só nesta visita */ }
   };
 
   const doGrupo = useMemo(
-    () => (entregas ?? []).filter(e => grupos.length < 2 || (e.grupo || OUTROS) === grupo),
+    () => (entregas ?? []).filter(e => grupos.length < 2 || grupo === TODAS || (e.grupo || OUTROS) === grupo),
     [entregas, grupos, grupo],
   );
 
@@ -129,18 +134,24 @@ export function VisaoExecutiva({ token }: { token: string }) {
   // vai ser feita.
   const doStatus = (...st: string[]) => doGrupo.filter(e => st.includes(e.status)).length;
   const vivas = doGrupo.filter(e => e.status !== 'Cancelada');
-  const quantasEm = (g: string) => entregas.filter(e => (e.grupo || OUTROS) === g).length;
+  const quantasEm = (g: string) => g === TODAS ? entregas.length : entregas.filter(e => (e.grupo || OUTROS) === g).length;
+  // Em "Todas", as linhas se misturam: o nome do grupo vai sob o título, para
+  // saber de quem é cada entrega.
+  const misturadas = abas.length > 0 && grupo === TODAS;
+  const detalheDe = (e: Entrega) => misturadas
+    ? [e.grupo || OUTROS, e.detalhe].filter(Boolean).join(' · ')
+    : e.detalhe;
 
   return (
     <div className="ve">
       {/* As abas dividem a largura entre si, sem ícone: o mesmo desenho em
           todas não dizia nada. O número ao lado é quantas entregas há ali. */}
-      {grupos.length > 1 && (
+      {abas.length > 0 && (
         <div className="ve-grupos" role="tablist" aria-label={PLURAL[agrupamento?.rotulo ?? 'Frente']}>
-          {grupos.map(g => (
-            <button key={g} type="button" role="tab" aria-selected={g === grupo} title={g}
+          {abas.map(g => (
+            <button key={g} type="button" role="tab" aria-selected={g === grupo} title={g === TODAS ? 'Todas as entregas' : g}
               className={`ve-grupo${g === grupo ? ' ativo' : ''}`} onClick={() => escolher(g)}>
-              <span className="ve-grupo-nome">{g}</span>
+              <span className="ve-grupo-nome">{g === TODAS ? 'Todas' : g}</span>
               <span className="ve-grupo-conta">{quantasEm(g)}</span>
             </button>
           ))}
@@ -188,7 +199,7 @@ export function VisaoExecutiva({ token }: { token: string }) {
                     <td className="ve-col-num">{i + 1}</td>
                     <td className="ve-col-titulo">
                       <b>{e.titulo}</b>
-                      {e.detalhe && <small>{e.detalhe}</small>}
+                      {detalheDe(e) && <small>{detalheDe(e)}</small>}
                     </td>
                     <td className="ve-col-descricao">
                       {e.descricao ? <span title={e.descricao}>{e.descricao}</span> : <span className="ve-vazio">Sem descrição</span>}

@@ -26109,11 +26109,14 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve { display: flex; flex-direction: column; gap: 16px; padding: 16px; }
 .ve-erro { margin: 40px auto; color: var(--gray); font-size: 14px; text-align: center; }
 
-/* As abas repartem a linha inteira: cada uma cresce a partir de 150px, e com
-   muitas a fila quebra em outra linha, sempre cheia. */
-.ve-grupos { display: flex; flex-wrap: wrap; gap: 10px; }
+/* As abas repartem a linha inteira, numa fila só. Cada uma cresce a partir
+   do próprio nome e nunca encolhe abaixo dele: quando não cabem (muitas
+   frentes, tela estreita), a fila rola para o lado, em vez de cortar os nomes
+   ou quebrar e deixar uma aba sozinha esticada na linha de baixo. */
+.ve-grupos { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
+.ve-grupos::-webkit-scrollbar { display: none; }
 .ve-grupo {
-  flex: 1 1 150px; min-width: 0;
+  flex: 1 0 auto;
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 14px 16px;
   border-radius: var(--radius-lg);
@@ -26213,8 +26216,6 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 @media (max-width: 640px) {
   .ve { padding: 12px; }
   /* As empresas numa faixa que rola para o lado: empilhadas, tomavam a tela. */
-  .ve-grupos { display: flex; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-  .ve-grupos::-webkit-scrollbar { display: none; }
   .ve-grupo { flex: none; max-width: 220px; padding: 10px 14px; }
   .ve-numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
