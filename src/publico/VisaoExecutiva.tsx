@@ -234,6 +234,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
             ['Validada', 'Validadas'], ['Bloqueada', 'Bloqueadas'],
           ] as const).map(([st, rotulo]) => (
             <Numero key={st} status={st} valor={doStatus(st)} rotulo={rotulo}
+              percentual={doGrupo.length ? Math.round((doStatus(st) / doGrupo.length) * 100) : 0}
               ativo={recorte === st} onClick={() => recortar(st)} />
           ))}
         </div>
@@ -431,8 +432,11 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
 
 /** Um cartão de número. Com `status`, ele leva o marco e a cor daquela etapa
  *  de entrega, os mesmos da lista de entregas do portal (`etapasEntrega`). */
-function Numero({ icone, status, valor, rotulo, ativo, onClick }: {
+function Numero({ icone, status, valor, percentual, rotulo, ativo, onClick }: {
   icone?: ReactNode; status?: string; valor: number; rotulo: string;
+  /** A parte do total de entregas, ao lado do número. Só nos cartões de status:
+   *  o de Entregas é o próprio total. */
+  percentual?: number;
   ativo: boolean; onClick: () => void;
 }) {
   const Marco = status ? ICONE_ENTREGA[status] : null;
@@ -444,7 +448,10 @@ function Numero({ icone, status, valor, rotulo, ativo, onClick }: {
           <Marco size={14} />
         </span>
       ) : <span className="ve-numero-icone">{icone}</span>}
-      <span className="painel-numero-valor"><ContaAnimada valor={valor} /></span>
+      <span className="painel-numero-linha">
+        <span className="painel-numero-valor"><ContaAnimada valor={valor} /></span>
+        {percentual != null && <span className="chm-numero-parte"><ContaAnimada valor={`${percentual}%`} /></span>}
+      </span>
       <span className="painel-numero-rotulo">{rotulo}</span>
     </button>
   );
