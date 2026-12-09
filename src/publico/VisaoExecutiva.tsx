@@ -15,8 +15,6 @@ import { IconCalendario, IconClipboard, IconSearch, IconX } from '../components/
 import { semAcento } from '../lib/texto';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { ThOrdem, type OrdemDaTabela } from '../components/ThOrdem';
-import { posicaoDaPrioridade } from '../lib/ordemDePrioridade';
-import { ICONE_PRIORIDADE } from '../lib/prioridades';
 import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
 import { dia } from '../lib/datas';
 import { buscarComSessao } from './HubDoCliente';
@@ -38,7 +36,8 @@ interface Entrega {
   status: string;
   prazo: string | null;
   progresso: number;
-  prioridade: string | null;
+  /** O número da fila que o cliente deu, dentro da área. Nulo: sem número. */
+  prioridade: number | null;
   tarefas: { total: number; feitas: number };
 }
 
@@ -175,7 +174,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     num: e => posicao.get(e.id) ?? 0,
     titulo: e => e.titulo.toLocaleLowerCase('pt-BR'),
     descricao: e => e.descricao ? e.descricao.toLocaleLowerCase('pt-BR') : null,
-    prioridade: e => e.prioridade ? posicaoDaPrioridade(e.prioridade) : null,
+    prioridade: e => e.prioridade,
     progresso: e => e.progresso,
     status: e => { const i = FLUXO.indexOf(e.status); return i < 0 ? FLUXO.length : i; },
     prazo: e => e.prazo,
@@ -185,7 +184,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   // descrição, na empresa e na área, no status e na prioridade, sem acento.
   const q = semAcento(busca.trim());
   const achadas = !q ? base : base.filter(e => semAcento([
-    e.titulo, e.descricao, e.grupo, e.detalhe, e.prioridade ?? '',
+    e.titulo, e.descricao, e.grupo, e.detalhe,
     (STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada']).rotulo,
   ].join(' ')).includes(q));
   const aberta = abertaId != null ? doGrupo.find(e => e.id === abertaId) ?? (entregas.find(e => e.id === abertaId) ?? null) : null;
@@ -267,7 +266,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
                 <ThOrdem col="num" ordem={ordem} onOrdenar={ordenarPor}>#</ThOrdem>
                 <ThOrdem col="titulo" ordem={ordem} onOrdenar={ordenarPor}>Entrega</ThOrdem>
                 <ThOrdem col="descricao" ordem={ordem} onOrdenar={ordenarPor}>Descrição</ThOrdem>
-                <ThOrdem col="prioridade" ordem={ordem} onOrdenar={ordenarPor}>Prioridade</ThOrdem>
+                <ThOrdem col="prioridade" ordem={ordem} onOrdenar={ordenarPor}>Priorização</ThOrdem>
                 <ThOrdem col="progresso" ordem={ordem} onOrdenar={ordenarPor}>Progresso</ThOrdem>
                 <ThOrdem col="status" ordem={ordem} onOrdenar={ordenarPor}>Status</ThOrdem>
                 <ThOrdem col="prazo" ordem={ordem} onOrdenar={ordenarPor}>Entrega prevista</ThOrdem>
@@ -337,12 +336,15 @@ function Status({ e }: { e: Entrega }) {
   );
 }
 
+/** O número da fila que o cliente deu à entrega, no chip da lista de entregas
+ *  do portal. Ele vale dentro da empresa ou área: em "Todas" há mais de um 1,
+ *  e a dica diz de quem é. */
 function Prioridade({ e }: { e: Entrega }) {
-  const Pi = e.prioridade ? ICONE_PRIORIDADE[e.prioridade] : null;
-  if (!e.prioridade || !Pi) return <span className="ve-vazio">-</span>;
+  if (e.prioridade == null) return <span className="ve-vazio" title="Ainda não priorizada">-</span>;
+  const onde = e.grupo || e.detalhe.split(' · ')[0];
   return (
-    <span className={`ve-prioridade p-${e.prioridade.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}`}>
-      <Pi size={13} /> {e.prioridade}
+    <span className="entrega-prioridade ve-prioridade" title={onde ? `Priorização ${e.prioridade} em ${onde}` : `Priorização ${e.prioridade}`}>
+      {e.prioridade}
     </span>
   );
 }
@@ -398,7 +400,7 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
         <div className="ve-modal-corpo">
           <dl className="ve-modal-resumo">
             <div><dt>Status</dt><dd><Status e={e} /></dd></div>
-            <div><dt>Prioridade</dt><dd><Prioridade e={e} /></dd></div>
+            <div><dt>Priorização</dt><dd><Prioridade e={e} /></dd></div>
             <div>
               <dt>Progresso</dt>
               <dd>

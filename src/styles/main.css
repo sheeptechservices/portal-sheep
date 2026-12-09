@@ -26216,14 +26216,16 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 }
 .ve-vazio { color: var(--gray2); }
 
-.ve-prioridade, .ve-status {
+.ve-status {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
   font-size: 12px; font-weight: 700; white-space: nowrap;
   background: var(--sup-etiqueta); color: var(--gray);
 }
-.ve-prioridade { color: var(--texto-forte); }
+/* O chip do número de prioridade é o da lista de entregas do portal
+   (.entrega-prioridade); na tabela ele só cresce um pouco, para ler de longe. */
+.ve-prioridade { min-width: 26px; height: 22px; font-size: 12px; }
 
 .ve-progresso { display: flex; align-items: center; gap: 10px; min-width: 150px; }
 .ve-progresso-trilho { flex: 1; height: 8px; border-radius: var(--radius-pill); background: var(--sup-etiqueta); overflow: hidden; }

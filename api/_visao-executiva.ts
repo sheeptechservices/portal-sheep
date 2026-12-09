@@ -20,7 +20,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Client } from '@libsql/client';
 import { etapasDeTarefa, progressoDaEntrega, statusDeduzido } from './_entregas.js';
-import { posicaoDaPrioridade, PRIORIDADES } from '../src/lib/ordemDePrioridade.js';
 
 /** Por onde as entregas se separam em abas, e como cada aba se chama. */
 export const CAMPOS_DE_GRUPO = ['marcador', 'submarcador'] as const;
@@ -69,7 +68,7 @@ export interface EntregaExecutiva {
   titulo: string;
   /** O resumo da descrição, sem marcas, para a linha da tabela. */
   descricao: string;
-  /** A descrição inteira, com as marcas leves do campo rico, para o modal
+  /** A descrição inteira, com as marcas leves do campo rico, para a gaveta
    *  que abre no clique da linha. */
   descricao_completa: string;
   /** A aba da entrega, quando o projeto separa; vazio vai para "Outras
@@ -83,9 +82,9 @@ export interface EntregaExecutiva {
   /** O status da entrega, como o time o vê: Planejada, Em andamento,
    *  Bloqueada, Entregue, Validada ou Cancelada. É o que os cartões contam. */
   status: string;
-  /** A maior urgência entre as tarefas abertas dela, na escala do portal. Nulo
-   *  quando não há tarefa aberta. */
-  prioridade: string | null;
+  /** A prioridade da entrega: o número da fila que o cliente manda (1, 2,
+   *  3...), contado dentro da área ou empresa. Nulo é ainda não priorizada. */
+  prioridade: number | null;
   tarefas: { total: number; feitas: number };
 }
 
@@ -144,9 +143,6 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
     const feitas = validas.length - abertas.length;
     const progresso = status === 'Entregue' || status === 'Validada' ? 100 : progressoDaEntrega(daEntrega, etapas);
 
-    const urgencias = abertas.map(t => posicaoDaPrioridade(t.prioridade as string | null));
-    const maior = urgencias.length ? Math.min(...urgencias) : null;
-
     return {
       id,
       titulo: String(e.titulo),
@@ -161,18 +157,17 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
       prazo: e.prazo ? String(e.prazo).slice(0, 10) : null,
       progresso,
       status,
-      prioridade: maior != null && maior < PRIORIDADES.length ? PRIORIDADES[maior] : null,
+      prioridade: e.prioridade != null ? Number(e.prioridade) : null,
       tarefas: { total: validas.length, feitas },
-      // A ordem de prioridade que a casa deu à entrega, quando deu.
-      ordem: e.prioridade != null ? Number(e.prioridade) : null,
     };
   });
 
-  // A ordem que a casa deu à entrega vem primeiro; sem ela, a ordem do projeto.
-  lista.sort((a, b) => (a.ordem ?? 1e9) - (b.ordem ?? 1e9));
+  // A prioridade que o cliente deu à entrega vem primeiro; sem ela, a ordem do
+  // projeto (o sort é estável, e a leitura já veio nessa ordem).
+  lista.sort((a, b) => (a.prioridade ?? 1e9) - (b.prioridade ?? 1e9));
   return {
     agrupamento,
-    entregas: lista.map(({ ordem: _o, ...e }) => e),
+    entregas: lista,
     atualizado_em: new Date().toISOString(),
   };
 }
