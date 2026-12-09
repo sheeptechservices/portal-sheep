@@ -8,7 +8,7 @@ import {
   validateFirefliesKey, listarModelosAnthropic, listarReunioesFireflies, obterReuniaoFireflies,
   obterTranscricaoFireflies,
   obterGravacaoFireflies,
-  AWS_PRECOS_KEY, getAwsPrecosCredential, CARTESIA_KEY,
+  AWS_PRECOS_KEY, getAwsPrecosCredential,
 } from './_credentials.js';
 import {
   EVOLUTION_KEY, configEvolution, enviarTexto, estadoDaInstancia, gruposDaInstancia, normalizarDestino,
@@ -19,7 +19,7 @@ import { regraDoRetorno, type RegraDoRetorno, type Retorno } from '../src/lib/re
 import {
   casaComOFiltro, compararTarefas, etapasDoArquivo, type FiltroDeTarefas,
 } from '../src/lib/filtroDeTarefas.js';
-import { narrarTrecho, validarChaveCartesia } from './_narracao.js';
+import { narrarTrecho } from './_narracao.js';
 import { GITHUB_HUB_KEY, publicarNoHub, validarTokenDoHub } from './_hub-apresentacoes.js';
 import { validarChaveAws } from './_aws-precos.js';
 import { lerCurriculo } from './_leitura-curriculo.js';
@@ -6460,20 +6460,6 @@ async function despacharAdminData(
       };
     }
 
-    // ── Cartesia: a voz das apresentações narradas ───────────────────────────
-    if (action === 'cartesia_config') {
-      const cred = await getIntegrationCredential(db, CARTESIA_KEY);
-      if (!cred?.value) return { status: 200, body: { has_key: false, connected: false, updated_at: null } };
-      const teste = await validarChaveCartesia(cred.value);
-      return {
-        status: 200,
-        body: {
-          has_key: true, connected: teste.ok, error: teste.ok ? null : (teste.error ?? 'Conexão inválida.'),
-          updated_at: cred.updatedAt ?? null,
-        },
-      };
-    }
-
     if (action === 'fireflies_config') {
       const cred = await getIntegrationCredential(db, FIREFLIES_KEY);
       if (!cred?.value) {
@@ -12565,33 +12551,15 @@ function faltaEmProjeto(p: any): string | null {
       }
     }
 
-    if (action === 'save_cartesia_key') {
-      const key = String(body?.key ?? '').trim();
-      if (!key) return { status: 400, body: { error: 'Informe a chave da API.' } };
-      const teste = await validarChaveCartesia(key);
-      if (!teste.ok) return { status: 400, body: { error: teste.error ?? 'Chave inválida.' } };
-      await saveIntegrationCredential(db, CARTESIA_KEY, key, { validated_at: new Date().toISOString() });
-      return { status: 200, body: { ok: true, connected: true } };
-    }
-
-    if (action === 'remove_cartesia_key') {
-      await removeIntegrationCredential(db, CARTESIA_KEY);
-      return { status: 200, body: { ok: true } };
-    }
-
     /**
      * Um trecho da narração de uma apresentação, na voz da casa.
      *
      * Um trecho por pedido: a tela manda vários em paralelo, e um que falhe
      * não derruba os outros. O que já está gravado volta na hora, sem chamar
-     * a Cartesia.
+     * o serviço de voz.
      */
     if (action === 'narrar_trecho') {
-      const cred = await getIntegrationCredential(db, CARTESIA_KEY).catch(() => null);
-      if (!cred?.value) {
-        return { status: 400, body: { error: 'Conecte a Cartesia em Configurações > Integrações para gerar a voz.' } };
-      }
-      const r = await narrarTrecho(db, cred.value, String(body?.texto ?? ''));
+      const r = await narrarTrecho(db, String(body?.texto ?? ''));
       if (!r.ok) return { status: r.status, body: { error: r.erro } };
       return { status: 200, body: { chave: r.chave, duracao: r.duracao, nova: r.nova } };
     }

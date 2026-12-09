@@ -10,14 +10,15 @@
 //  Sem React e sem nada de navegador: o servidor importa este arquivo.
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** A voz da casa: Cartesia, voz João, a preferida nas apresentações da skill.
- *  Uma voz por apresentação, sempre a mesma: trocar de voz é gerar tudo de
- *  novo, e a chave muda junto. */
+/** A voz da casa: o Kokoro, voz Alex em português, a mesma do bot do
+ *  WhatsApp. Roda na VPS da Sheep (`servicos/voz`), sem chave e sem custo por
+ *  caractere. Uma voz por apresentação, sempre a mesma: trocar de voz é gerar
+ *  tudo de novo, e a chave muda junto. */
 export const VOZ = {
-  provedor: 'cartesia',
-  id: 'c8750946-6b70-4dbf-b760-8cc554e98a0c',
-  modelo: 'sonic-3.5',
-  idioma: 'pt',
+  provedor: 'kokoro',
+  id: 'pm_alex',
+  modelo: 'kokoro-v1.0',
+  idioma: 'pt-br',
 } as const;
 
 /** O texto como a voz o recebe: sem as marcas do campo rico (negrito,

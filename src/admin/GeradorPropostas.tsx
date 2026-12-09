@@ -997,8 +997,8 @@ function PassoDaNarracao({ d, onChange, api }: {
     setGerando({ feitos: 0, total: pendentes.length });
     const erros: string[] = [];
     let feitos = 0;
-    // Três de cada vez: em paralelo, sem passar do que a Cartesia aceita de
-    // uma conta só ao mesmo tempo.
+    // Dois de cada vez: o serviço de voz fala um trecho por vez, e o segundo
+    // pedido já espera na fila dele, sem o vão da ida e volta entre um e outro.
     const fila = [...pendentes];
     const trabalhar = async () => {
       for (let t = fila.shift(); t; t = fila.shift()) {
@@ -1009,7 +1009,7 @@ function PassoDaNarracao({ d, onChange, api }: {
         setGerando({ feitos, total: pendentes.length });
       }
     };
-    await Promise.all([trabalhar(), trabalhar(), trabalhar()]);
+    await Promise.all([trabalhar(), trabalhar()]);
     setGerando(null);
     if (erros.length) {
       toast('error', `${erros.length} ${erros.length === 1 ? 'trecho ficou' : 'trechos ficaram'} sem voz`, erros[0]);

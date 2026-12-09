@@ -372,6 +372,13 @@ export default defineConfig(({ mode }) => {
                   res.end(audio)
                   return
                 }
+                if (bodyAction === 'voz-ticket') {
+                  const { queimarTicket } = await import('./api/_narracao')
+                  const ok = await queimarTicket(db, parsed?.ticket)
+                  res.statusCode = ok ? 200 : 403
+                  res.end(JSON.stringify({ ok }))
+                  return
+                }
                 if (bodyAction === 'narracao-duracoes') {
                   const { duracoesDosTrechos } = await import('./api/_narracao')
                   res.end(JSON.stringify({ duracoes: await duracoesDosTrechos(db, parsed?.chaves) }))

@@ -117,8 +117,6 @@ export const RESEND_KEY = 'resend';
  *  é a Secret Access Key, e o Access Key ID, que não é segredo, vai nos
  *  metadados. */
 export const AWS_PRECOS_KEY = 'aws_precos';
-/** Identificador da Cartesia no cofre: a voz que narra as apresentações. */
-export const CARTESIA_KEY = 'cartesia';
 
 /** A credencial da AWS inteira, pronta para assinar, ou nula se não houver. */
 export async function getAwsPrecosCredential(db: Client)

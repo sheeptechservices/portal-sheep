@@ -1,0 +1,35 @@
+# Stack da voz no Docker Swarm da VPS, ao lado do bot e da Evolution.
+#
+# Não há segredo: o pedido traz um tíquete de uso único que o portal confere.
+# Para fora, só o caminho /voz/ no domínio da Evolution, pelo Traefik, como o
+# /fireflies/ do bot.
+version: "3.7"
+
+services:
+  voz:
+    image: sheep-voz:1
+    environment:
+      - PORTAL_URL=https://portal.sheeptechnology.com.br
+      - KOKORO_VOZ=pm_alex
+    networks:
+      - rede_da_evolution
+    deploy:
+      labels:
+        - "traefik.enable=1"
+        - "traefik.http.routers.sheepvoz.rule=Host(`evolutionapi.sheeptechnology.com.br`) && PathPrefix(`/voz/`)"
+        - "traefik.http.routers.sheepvoz.priority=100"
+        - "traefik.http.routers.sheepvoz.entrypoints=websecure"
+        - "traefik.http.routers.sheepvoz.tls.certresolver=letsencryptresolver"
+        - "traefik.http.routers.sheepvoz.service=sheepvoz"
+        - "traefik.http.services.sheepvoz.loadbalancer.server.port=8000"
+      replicas: 1
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 1536M
+
+networks:
+  rede_da_evolution:
+    external: true
+    name: REDE_DA_EVOLUTION

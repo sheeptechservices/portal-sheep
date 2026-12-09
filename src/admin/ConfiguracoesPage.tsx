@@ -10,7 +10,7 @@ import { ancorarCaixa } from '../lib/ancorar';
 import {
   IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo,
   IconClipboard, IconEntrada, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
-  IconLink, IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
+  IconLink, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { Chave } from '../components/Chave';
 import { Dialogo } from '../components/Dialogo';
@@ -1194,12 +1194,9 @@ function AnthropicIntegrationCard({ api, inicial, onEstado }: {
   );
 }
 
-// ── Cartesia: a voz das apresentações ───────────────────────────────────────
+// ── Integrações de chave simples ────────────────────────────────────────────
 //
-// A narração das apresentações sai daqui: cada trecho do roteiro vira áudio na
-// voz da casa. A chave só gera voz quando alguém pede, no passo "Narração" do
-// gerador de propostas, e o que já foi gerado não é pago de novo.
-const CARTESIA_COR = '#0B0B0B';
+// O cartão de quem só pede uma chave: colar, conferir e salvar no cofre.
 
 /** O que muda de uma integração de chave simples para outra: as ações no
  *  servidor e o texto que orienta quem cola a chave. */
@@ -1214,18 +1211,6 @@ interface ChaveSimples {
   removerTexto: string;
 }
 
-const CARTESIA: ChaveSimples = {
-  servico: 'Cartesia',
-  acaoSalvar: 'save_cartesia_key',
-  acaoRemover: 'remove_cartesia_key',
-  placeholder: 'Cole a chave da Cartesia (sk_car_...)',
-  dica: <>Gere a chave em <strong>play.cartesia.ai</strong> › API Keys. A voz é a João, a mesma das
-    apresentações da skill. Fica criptografada no banco, como as demais.</>,
-  detalhe: 'Voz João',
-  conectadaTexto: 'A narração das apresentações já pode ser gerada.',
-  removerTexto: 'A chave sai do cofre. As narrações já gravadas continuam tocando; só não dá para gerar voz nova.',
-};
-
 const GITHUB_HUB: ChaveSimples = {
   servico: 'GitHub do hub',
   acaoSalvar: 'save_github_hub_key',
@@ -1238,14 +1223,6 @@ const GITHUB_HUB: ChaveSimples = {
   conectadaTexto: 'As apresentações já podem ser publicadas no hub.',
   removerTexto: 'O token sai do cofre. O que já foi publicado continua no ar; só não dá para publicar de novo daqui.',
 };
-
-function CartesiaIntegrationCard(props: {
-  api: ReturnType<typeof useApi>;
-  inicial: EstadoIntegracao;
-  onEstado: (e: EstadoIntegracao) => void;
-}) {
-  return <ChaveSimplesCard {...props} c={CARTESIA} />;
-}
 
 function GithubHubIntegrationCard(props: {
   api: ReturnType<typeof useApi>;
@@ -1337,7 +1314,7 @@ function ChaveSimplesCard({ api, inicial, onEstado, c }: {
           )}
         </div>
         <div className="integration-form-actions">
-          <button className="integration-save-btn" style={{ background: CARTESIA_COR }}
+          <button className="integration-save-btn" style={{ background: 'var(--black)' }}
             onClick={salvar} disabled={salvando || !chave.trim()}>
             {salvando ? <><IconSpinner size={12} /> Salvando</> : salvo ? <><IconCheck size={12} /> Salvo!</> : temChave ? 'Trocar a chave' : 'Salvar chave'}
           </button>
@@ -2407,16 +2384,6 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
         carregando: false,
       } }));
     }).catch(() => {});
-    api('?action=cartesia_config').then(d => {
-      if (!vivo || !d) return;
-      setEstados(m => ({ ...m, cartesia: {
-        temChave: !!d.has_key,
-        conectada: !!d.connected,
-        detalhe: d.has_key ? 'Voz João' : null,
-        em: d.updated_at ?? null,
-        carregando: false,
-      } }));
-    }).catch(() => {});
     api('?action=fireflies_config').then(d => {
       if (!vivo || !d) return;
       setEstados(m => ({ ...m, fireflies: {
@@ -2477,18 +2444,6 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
             onAlternar={() => alternar('fireflies')}>
             <FirefliesIntegrationCard api={api} inicial={estadoDe('fireflies')}
               onEstado={e => anotar('fireflies', e)} />
-          </LinhaIntegracao>
-
-          <LinhaIntegracao
-            nome="Cartesia"
-            categoria="Voz"
-            descricao="A voz que narra o modo apresentação das propostas."
-            logo={<span className="integracao-logo" style={{ background: 'var(--gray4)', border: '1px solid var(--gray3)', color: 'var(--black)' }}><IconMicrofone size={17} /></span>}
-            estado={estadoDe('cartesia')}
-            aberta={aberta === 'cartesia'}
-            onAlternar={() => alternar('cartesia')}>
-            <CartesiaIntegrationCard api={api} inicial={estadoDe('cartesia')}
-              onEstado={e => anotar('cartesia', e)} />
           </LinhaIntegracao>
 
           <LinhaIntegracao

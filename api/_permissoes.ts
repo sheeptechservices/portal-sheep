@@ -549,13 +549,11 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   anthropic_config: 'configuracoes:integracoes',
   anthropic_modelos: 'configuracoes:integracoes',
   fireflies_config: 'configuracoes:integracoes',
-  cartesia_config: 'configuracoes:integracoes',
   github_hub_config: 'configuracoes:integracoes',
   aws_config: 'configuracoes:integracoes',
   save_aws_key: 'configuracoes:integracoes',
   remove_aws_key: 'configuracoes:integracoes',
   save_fireflies_key: 'configuracoes:integracoes',
-  save_cartesia_key: 'configuracoes:integracoes',
   save_github_hub_key: 'configuracoes:integracoes',
   resend_config: 'configuracoes:integracoes',
   save_resend_key: 'configuracoes:integracoes',
@@ -564,7 +562,6 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   enviar_email_teste: 'configuracoes:integracoes',
   emails_enviados: 'configuracoes:integracoes',
   remove_fireflies_key: 'configuracoes:integracoes',
-  remove_cartesia_key: 'configuracoes:integracoes',
   remove_github_hub_key: 'configuracoes:integracoes',
   // O grupo do WhatsApp de cada projeto: ver com o projeto, trocar com a
   // edição dele. A lista de grupos só serve a quem troca.

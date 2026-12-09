@@ -8,7 +8,7 @@ import {
 } from './_admin-handler.js';
 import { getQuery } from './_query.js';
 import { partePublica, propostaPublica } from './_proposta-publica.js';
-import { audioDoTrecho, duracoesDosTrechos } from './_narracao.js';
+import { audioDoTrecho, duracoesDosTrechos, queimarTicket } from './_narracao.js';
 import { configGoogle, trocarCodigoGoogle, verificarIdTokenGoogle } from './_google-auth.js';
 
 function getDb() {
@@ -142,6 +142,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch (err) {
       console.error('[admin-data] narracao', err);
       return res.status(500).end();
+    }
+  }
+  // O serviço de voz da VPS conferindo o tíquete de um pedido: vale uma vez.
+  if (bodyAction === 'voz-ticket') {
+    try {
+      const ok = await queimarTicket(db, req.body?.ticket);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.status(ok ? 200 : 403).json({ ok });
+    } catch (err) {
+      console.error('[admin-data] voz-ticket', err);
+      return res.status(500).json({ ok: false });
     }
   }
   if (bodyAction === 'narracao-duracoes') {

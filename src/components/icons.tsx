@@ -693,17 +693,6 @@ export function IconPlay({ size = 14 }: { size?: number }) {
   );
 }
 
-// Microfone: a voz que narra as apresentações (integração da Cartesia).
-export function IconMicrofone({ size = 14 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true"
-      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="9" y="3" width="6" height="11" rx="3" />
-      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
-    </svg>
-  );
-}
-
 // Marca do Google, para o botão de entrada. É a única exceção à regra de traço
 // com currentColor deste arquivo: logotipo de terceiro tem cor própria fixada
 // pelas diretrizes de marca deles, não pode herdar o tema nem virar contorno.
