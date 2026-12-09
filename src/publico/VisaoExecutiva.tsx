@@ -101,8 +101,8 @@ export function VisaoExecutiva({ token }: { token: string }) {
 
   const [ordem, setOrdem] = useState<OrdemDaTabela<Coluna>>(ORDEM_PADRAO);
   const [busca, setBusca] = useState('');
-  /** O cartão aceso: o status que a tabela mostra. Nulo é tudo o que está
-   *  vivo. Um clique acende, outro apaga, e o cartão Entregas desfaz. */
+  /** O cartão aceso: o status que a tabela mostra. Nulo é tudo. Um clique
+   *  acende, outro apaga, e o cartão Entregas desfaz. */
   const [recorte, setRecorte] = useState<string | null>(null);
   const recortar = (st: string) => setRecorte(r => (r === st ? null : st));
   /** A mesma coluna inverte; outra começa pelo lado que se procura primeiro
@@ -149,17 +149,13 @@ export function VisaoExecutiva({ token }: { token: string }) {
   }
 
   // Os cartões contam pelo status da entrega, o mesmo do painel de dentro, e
-  // somam o total: a cancelada entra na conta, mas sai da tabela, porque não
-  // vai ser feita. Só aparece nela quem acende o cartão Canceladas.
+  // somam o total. A tabela mostra todos os status, canceladas inclusive, e o
+  // cartão aceso a recorta.
   const doStatus = (st: string) => doGrupo.filter(e => STATUS_DO_CARTAO[st].includes(e.status)).length;
-  const vivas = doGrupo.filter(e => e.status !== 'Cancelada');
-  const canceladas = doGrupo.filter(e => e.status === 'Cancelada');
   // O número da linha é a posição na ordem da casa, e acompanha a entrega
-  // quando outra coluna manda: "3" continua sendo a terceira prioridade. A
-  // cancelada vem depois de todas as vivas.
-  const posicao = new Map([...vivas, ...canceladas].map((e, i) => [e.id, i + 1]));
-  // A base da tabela: as vivas, ou o status do cartão aceso.
-  const base = recorte ? doGrupo.filter(e => STATUS_DO_CARTAO[recorte].includes(e.status)) : vivas;
+  // quando outra coluna manda: "3" continua sendo a terceira prioridade.
+  const posicao = new Map(doGrupo.map((e, i) => [e.id, i + 1]));
+  const base = recorte ? doGrupo.filter(e => STATUS_DO_CARTAO[recorte].includes(e.status)) : doGrupo;
   // A chave de cada coluna. Nulo é o que não existe (sem prazo, sem
   // prioridade, sem descrição) e vai para o fim nos dois sentidos.
   const chave: Record<Coluna, (e: Entrega) => string | number | null> = {
@@ -270,7 +266,7 @@ export function VisaoExecutiva({ token }: { token: string }) {
                 const st = STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada'];
                 const Marco = ICONE_ENTREGA[st.marco];
                 const Pi = e.prioridade ? ICONE_PRIORIDADE[e.prioridade] : null;
-                const atrasada = !!e.prazo && !['Entregue', 'Validada'].includes(e.status) && e.prazo < new Date().toISOString().slice(0, 10);
+                const atrasada = !!e.prazo && !['Entregue', 'Validada', 'Cancelada'].includes(e.status) && e.prazo < new Date().toISOString().slice(0, 10);
                 return (
                   <tr key={e.id}>
                     <td className="ve-col-num">{posicao.get(e.id)}</td>
