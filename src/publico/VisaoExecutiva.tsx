@@ -100,8 +100,14 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   const [agrupamento, setAgrupamento] = useState<Agrupamento | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [atualizado, setAtualizado] = useState<string | null>(null);
-  const [grupoEscolhido, setGrupoEscolhido] = useState<string | null>(() => {
-    try { return localStorage.getItem(`ve-grupo:${token}`); } catch { return null; }
+  /** As empresas (ou áreas, frentes) marcadas nas abas. Vazio é "Todas". Um
+   *  clique marca, outro desmarca, e dá para somar várias; fica lembrado por
+   *  projeto, neste navegador. */
+  const [gruposEscolhidos, setGruposEscolhidos] = useState<string[]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(`ve-grupos:${token}`) ?? '[]');
+      return Array.isArray(v) ? v.map(String) : [];
+    } catch { return []; }
   });
 
   const carregar = useCallback(async () => {
@@ -121,10 +127,10 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
 
   const [ordem, setOrdem] = useState<OrdemDaTabela<Coluna>>(ORDEM_PADRAO);
   const [busca, setBusca] = useState('');
-  /** O cartão aceso: o status que a tabela mostra. Nulo é tudo. Um clique
-   *  acende, outro apaga, e o cartão Entregas desfaz. */
-  const [recorte, setRecorte] = useState<string | null>(null);
-  const recortar = (st: string) => setRecorte(r => (r === st ? null : st));
+  /** Os cartões acesos: os status que a tabela mostra. Vazio é tudo. Um
+   *  clique acende, outro apaga, dá para somar vários, e Entregas desfaz. */
+  const [recorte, setRecorte] = useState<string[]>([]);
+  const recortar = (st: string) => setRecorte(r => (r.includes(st) ? r.filter(x => x !== st) : [...r, st]));
   /** A entrega aberta no modal, pelo id: a leitura de fundo troca os dados e o
    *  modal mostra a versão nova da mesma entrega. */
   const [abertaId, setAbertaId] = useState<number | null>(null);
@@ -152,18 +158,22 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     }
     return [...nomes.filter(n => n !== OUTROS), ...nomes.filter(n => n === OUTROS)];
   }, [entregas, agrupamento]);
-  // A de partida é "Todas": o retrato do projeto inteiro antes do recorte.
-  const grupo = grupoEscolhido && grupos.includes(grupoEscolhido) ? grupoEscolhido : TODAS;
+  // A de partida é "Todas": o retrato do projeto inteiro antes do recorte. A
+  // marcada que sumiu (o marcador mudou de nome) sai da conta sozinha.
+  const marcados = gruposEscolhidos.filter(g => grupos.includes(g));
   const abas = grupos.length > 1 ? [TODAS, ...grupos] : [];
-  const escolher = (g: string) => {
-    setGrupoEscolhido(g);
-    try { localStorage.setItem(`ve-grupo:${token}`, g); } catch { /* vale só nesta visita */ }
+  const guardar = (lista: string[]) => {
+    setGruposEscolhidos(lista);
+    try { localStorage.setItem(`ve-grupos:${token}`, JSON.stringify(lista)); } catch { /* vale só nesta visita */ }
   };
+  // "Todas" limpa a seleção; as outras entram e saem dela.
+  const escolher = (g: string) => guardar(g === TODAS ? []
+    : marcados.includes(g) ? marcados.filter(x => x !== g) : [...marcados, g]);
+  const acesa = (g: string) => (g === TODAS ? marcados.length === 0 : marcados.includes(g));
 
-  const doGrupo = useMemo(
-    () => (entregas ?? []).filter(e => grupos.length < 2 || grupo === TODAS || (e.grupo || OUTROS) === grupo),
-    [entregas, grupos, grupo],
-  );
+  // Conta simples sobre poucas dezenas de linhas: sem memo, que pediria uma
+  // dependência estável para a lista de marcadas.
+  const doGrupo = (entregas ?? []).filter(e => grupos.length < 2 || marcados.length === 0 || marcados.includes(e.grupo || OUTROS));
 
   if (erro) return <p className="ve-erro surge">{erro}</p>;
   if (!entregas) return <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>;
@@ -179,7 +189,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   // O número da linha é a posição na ordem da casa, e acompanha a entrega
   // quando outra coluna manda: "3" continua sendo a terceira prioridade.
   const posicao = new Map(doGrupo.map((e, i) => [e.id, i + 1]));
-  const base = recorte ? doGrupo.filter(e => STATUS_DO_CARTAO[recorte].includes(e.status)) : doGrupo;
+  const base = recorte.length ? doGrupo.filter(e => recorte.some(st => STATUS_DO_CARTAO[st].includes(e.status))) : doGrupo;
   // A chave de cada coluna. Nulo é o que não existe (sem prazo, sem
   // prioridade, sem descrição) e vai para o fim nos dois sentidos.
   const chave: Record<Coluna, (e: Entrega) => string | number | null> = {
@@ -212,7 +222,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   const quantasEm = (g: string) => g === TODAS ? entregas.length : entregas.filter(e => (e.grupo || OUTROS) === g).length;
   // Em "Todas", as linhas se misturam: o nome do grupo vai sob o título, para
   // saber de quem é cada entrega.
-  const misturadas = abas.length > 0 && grupo === TODAS;
+  const misturadas = abas.length > 0 && marcados.length !== 1;
   const detalheDe = (e: Entrega) => misturadas
     ? [e.grupo || OUTROS, e.detalhe].filter(Boolean).join(' · ')
     : e.detalhe;
@@ -222,10 +232,11 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
       {/* As abas dividem a largura entre si, sem ícone: o mesmo desenho em
           todas não dizia nada. O número ao lado é quantas entregas há ali. */}
       {abas.length > 0 && (
-        <div className="ve-grupos" role="tablist" aria-label={PLURAL[agrupamento?.rotulo ?? 'Frente']}>
+        <div className="ve-grupos" role="group" aria-label={PLURAL[agrupamento?.rotulo ?? 'Frente']}>
           {abas.map(g => (
-            <button key={g} type="button" role="tab" aria-selected={g === grupo} title={g === TODAS ? 'Todas as entregas' : g}
-              className={`ve-grupo${g === grupo ? ' ativo' : ''}`} onClick={() => escolher(g)}>
+            <button key={g} type="button" aria-pressed={acesa(g)}
+              title={g === TODAS ? 'Todas as entregas' : acesa(g) ? `Tirar ${g} da seleção` : `Somar ${g} à seleção`}
+              className={`ve-grupo${acesa(g) ? ' ativo' : ''}`} onClick={() => escolher(g)}>
               <span className="ve-grupo-nome">{g === TODAS ? 'Todas' : g}</span>
               <span className="ve-grupo-conta">{quantasEm(g)}</span>
             </button>
@@ -235,19 +246,19 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
 
       {/* A cabeça do grupo e os quatro números. A chave remonta a entrada ao
           trocar de aba, como uma lista que responde a um filtro. */}
-      <div className="ve-cabeca lista-anima" key={`cabeca-${grupo}`}>
+      <div className="ve-cabeca lista-anima" key={`cabeca-${marcados.join('|')}`}>
         <div className="ve-numeros">
           {/* Os cartões são o filtro mais rápido da tabela: um clique recorta,
               outro desfaz, e Entregas volta a mostrar tudo. */}
           <Numero icone={<IconClipboard size={18} />} valor={doGrupo.length} rotulo="Entregas" significado={SIGNIFICADO['Entregas']}
-            ativo={false} onClick={() => setRecorte(null)} />
+            ativo={false} onClick={() => setRecorte([])} />
           {([
             ['Planejada', 'Planejamento'], ['Em andamento', 'Fazendo'], ['Entregue', 'Entregues'],
             ['Validada', 'Validadas'], ['Bloqueada', 'Bloqueadas'],
           ] as const).map(([st, rotulo]) => (
             <Numero key={st} status={st} valor={doStatus(st)} rotulo={rotulo} significado={SIGNIFICADO[st]}
               percentual={doGrupo.length ? Math.round((doStatus(st) / doGrupo.length) * 100) : 0}
-              ativo={recorte === st} onClick={() => recortar(st)} />
+              ativo={recorte.includes(st)} onClick={() => recortar(st)} />
           ))}
         </div>
       </div>
@@ -461,7 +472,7 @@ function Numero({ icone, status, valor, percentual, rotulo, significado, ativo, 
       <p className="ve-dica-texto">{significado}</p>
       <p className="dica-rodape">
         {!status ? 'Clique para mostrar todas na tabela.'
-          : ativo ? 'Clique de novo para mostrar todas.' : 'Clique para ver só estas na tabela.'}
+          : ativo ? 'Clique de novo para tirar da seleção.' : 'Clique para somar à seleção da tabela.'}
       </p>
     </>
   ), { largura: 280 });
