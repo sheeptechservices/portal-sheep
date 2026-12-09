@@ -3,10 +3,12 @@
 //  ele trabalha junto com o time.
 //
 //  O painel de chamados de todo projeto é aberto: o link é a credencial, como
-//  sempre foi. O quadro é opcional, ligado projeto a projeto na ficha
-//  (`projetos.quadro_cliente`, desligado por padrão). Ligado, ele aparece como
-//  uma aba ao lado dos chamados, e só essa aba pede entrada: o link sozinho
-//  continua abrindo os chamados, e nunca o quadro.
+//  sempre foi. O quadro e a visão executiva são opcionais, ligados projeto a
+//  projeto na ficha (`projetos.quadro_cliente` e `projetos.visao_executiva`,
+//  desligados por padrão). Ligados, eles aparecem como abas ao lado dos
+//  chamados, e só essas abas pedem entrada, pela mesma porta e com a mesma
+//  lista de e-mails: o link sozinho continua abrindo os chamados, e nunca o
+//  quadro nem a visão executiva.
 //
 //  O cliente não é usuário do portal. Ele entra pelo próprio e-mail, que a casa
 //  cadastrou na ficha do projeto (`cliente_acessos`), com um código de seis
@@ -22,9 +24,10 @@
 //
 //  1. Nunca `SELECT *`. Cada campo que sai daqui está escrito abaixo.
 //  2. O acesso é conferido a cada pedido, contra a ficha do projeto, e não
-//     guardado na sessão: tirou o e-mail da ficha, ou desligou o quadro, a
-//     porta fecha no pedido seguinte, sem esperar a sessão vencer. E e-mail de
-//     projeto com o quadro desligado não recebe código: não há o que abrir.
+//     guardado na sessão: tirou o e-mail da ficha, ou desligou o quadro e a
+//     visão executiva, a porta fecha no pedido seguinte, sem esperar a sessão
+//     vencer. E e-mail de projeto sem nenhuma das duas não recebe código: não
+//     há o que abrir.
 //  3. Quem entrou vê o projeto inteiro, como alguém do time: a tarefa com a
 //     descrição, a conversa, os anexos e o histórico. O que fica de fora é o
 //     que não é do projeto dele, a tarefa que o time escondeu do quadro e o
@@ -207,13 +210,10 @@ export async function sessaoDoPedido(db: Client, req: VercelRequest): Promise<Se
   return { email: String(s.email) };
 }
 
-/** O projeto tem o quadro do cliente ligado? */
-export async function quadroLigado(db: Client, projetoId: string): Promise<boolean> {
-  const r = await db.execute({
-    sql: 'SELECT COALESCE(quadro_cliente, 0) AS q FROM projetos WHERE id = ?', args: [projetoId],
-  });
-  return Number(r.rows[0]?.q ?? 0) === 1;
-}
+/** O projeto tem alguma aba que pede entrada: o quadro ou a visão executiva.
+ *  A visão gravada sem `ativa` vale ligada (é o formato em que ela nasceu). */
+const PEDE_ENTRADA = `(COALESCE(p.quadro_cliente, 0) = 1 OR (p.visao_executiva IS NOT NULL
+  AND json_valid(p.visao_executiva) AND COALESCE(json_extract(p.visao_executiva, '$.ativa'), 1) = 1))`;
 
 /** O acesso de um e-mail a um projeto, ou nada. */
 async function acessoAo(db: Client, email: string, projetoId: string) {
@@ -243,16 +243,21 @@ async function marcarAcesso(db: Client, acesso: Record<string, unknown>) {
 export async function quemEstaNoPainel(db: Client, req: VercelRequest, projetoId: string):
   Promise<{ quadro: boolean; sessao: { email: string; nome: string | null } | null }> {
   await garantirHub(db);
-  if (!await quadroLigado(db, projetoId)) return { quadro: false, sessao: null };
+  const r = await db.execute({
+    sql: `SELECT COALESCE(p.quadro_cliente, 0) AS quadro, ${PEDE_ENTRADA} AS entrada FROM projetos p WHERE p.id = ?`,
+    args: [projetoId],
+  });
+  const quadro = Number(r.rows[0]?.quadro ?? 0) === 1;
+  if (Number(r.rows[0]?.entrada ?? 0) !== 1) return { quadro, sessao: null };
   const sessao = await sessaoDoPedido(db, req);
   const acesso = sessao ? await acessoAo(db, sessao.email, projetoId) : null;
-  if (!sessao || !acesso) return { quadro: true, sessao: null };
+  if (!sessao || !acesso) return { quadro, sessao: null };
   await marcarAcesso(db, acesso);
-  return { quadro: true, sessao: { email: sessao.email, nome: acesso.nome != null ? String(acesso.nome) : null } };
+  return { quadro, sessao: { email: sessao.email, nome: acesso.nome != null ? String(acesso.nome) : null } };
 }
 
-/** Os projetos ativos, com o quadro ligado, que um e-mail acompanha, pelo
- *  token do painel. */
+/** Os projetos ativos, com o quadro ou a visão executiva ligados, que um
+ *  e-mail acompanha, pelo token do painel. */
 async function projetosDo(db: Client, email: string) {
   const r = await db.execute({
     sql: `SELECT p.nome, p.chamados_token, c.nome AS cliente_nome
@@ -260,7 +265,7 @@ async function projetosDo(db: Client, email: string) {
           JOIN projetos p ON p.id = a.projeto_id
           LEFT JOIN clientes c ON c.id = p.cliente_id
           WHERE a.email = ? AND p.ativo = 1 AND p.chamados_token IS NOT NULL
-            AND COALESCE(p.quadro_cliente, 0) = 1
+            AND ${PEDE_ENTRADA}
           ORDER BY p.nome`,
     args: [email],
   });
@@ -311,7 +316,7 @@ async function pedirCodigo(req: VercelRequest, res: VercelResponse, db: Client) 
   if (!temAcesso) {
     return res.status(403).json({
       error: token
-        ? 'Este e-mail não tem acesso ao board deste projeto. Peça à Sheep para incluí-lo.'
+        ? 'Este e-mail não tem acesso ao acompanhamento deste projeto. Peça à Sheep para incluí-lo.'
         : 'Este e-mail não tem acesso a nenhum projeto. Peça à Sheep para incluí-lo.',
       semAcesso: true,
     });

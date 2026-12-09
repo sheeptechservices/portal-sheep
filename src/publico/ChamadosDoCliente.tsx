@@ -360,11 +360,13 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
 
   // A aba que vale. Os chamados existem em todo projeto; o board e a visão
   // executiva, só quando a ficha do projeto os liga. A aba lembrada que não
-  // está mais no link cai na de partida: quem entrou no board, e quem não
-  // entrou nos chamados.
+  // está mais no link cai na de partida: quem entrou vai ao board ou, sem ele,
+  // à visão executiva; quem não entrou, aos chamados.
   const disponivel = (a: Aba) => a === 'chamados' || (a === 'quadro' ? !!dados?.quadro : !!dados?.visao_executiva);
   const aba: Aba = abaEscolhida && disponivel(abaEscolhida) ? abaEscolhida
-    : (dados?.quadro && dados.hub ? 'quadro' : 'chamados');
+    : !dados?.hub ? 'chamados'
+    : dados.quadro ? 'quadro'
+    : dados.visao_executiva ? 'executiva' : 'chamados';
   const abasDoPainel: { id: Aba; rotulo: string }[] = [
     ...(dados?.visao_executiva ? [{ id: 'executiva' as const, rotulo: 'Visão executiva' }] : []),
     ...(dados?.quadro ? [{ id: 'quadro' as const, rotulo: 'Board' }] : []),
@@ -793,7 +795,17 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
 
         {aba === 'executiva' ? (
           <div className="hub-aba troca" key="executiva">
-            <VisaoExecutiva token={token} />
+            {/* Como o board: só com a entrada de um e-mail da ficha. Sem ela, a
+                aba pede o e-mail ali mesmo, e os chamados seguem na outra. */}
+            {dados?.hub ? (
+              <VisaoExecutiva token={token} onSemAcesso={semAcesso} />
+            ) : dados ? (
+              <div className="hub-entrada-na-aba">
+                <EntradaDoCliente projeto={dados.projeto} token={token} onEntrou={() => { void carregar(); }} />
+              </div>
+            ) : (
+              <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>
+            )}
           </div>
         ) : dados?.quadro && aba === 'quadro' ? (
           <div className="hub-aba" key="quadro">

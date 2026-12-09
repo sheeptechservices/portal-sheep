@@ -76,7 +76,9 @@ interface Agrupamento { agrupar: 'marcador' | 'submarcador'; rotulo: Rotulo }
 
 const PLURAL: Record<Rotulo, string> = { 'Empresa': 'Empresas', 'Área': 'Áreas', 'Frente': 'Frentes', 'Módulo': 'Módulos' };
 
-export function VisaoExecutiva({ token }: { token: string }) {
+/** `onSemAcesso`: a sessão caiu ou o e-mail saiu da ficha. O painel relê e
+ *  volta a pedir a entrada. */
+export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAcesso: () => void }) {
   const [entregas, setEntregas] = useState<Entrega[] | null>(null);
   const [agrupamento, setAgrupamento] = useState<Agrupamento | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -89,6 +91,7 @@ export function VisaoExecutiva({ token }: { token: string }) {
     try {
       const r = await buscarComSessao(`/api/projeto-publico?modo=chamados&token=${token}&visao=executiva`);
       const d = await r.json().catch(() => null);
+      if (r.status === 401 && d?.login) { onSemAcesso(); return; }
       if (!r.ok) { setErro(d?.error ?? 'Não foi possível abrir a visão executiva.'); return; }
       setEntregas(d.entregas ?? []);
       setAgrupamento(d.agrupamento ?? null);
@@ -97,7 +100,7 @@ export function VisaoExecutiva({ token }: { token: string }) {
     } catch {
       setErro('A conexão falhou. Tente recarregar a página.');
     }
-  }, [token]);
+  }, [token, onSemAcesso]);
 
   const [ordem, setOrdem] = useState<OrdemDaTabela<Coluna>>(ORDEM_PADRAO);
   const [busca, setBusca] = useState('');

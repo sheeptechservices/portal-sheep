@@ -420,10 +420,12 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
     // ── A visão executiva: as entregas do projeto, por empresa ou frente ─────
     //  O mesmo link abre, como os chamados. Ver `_visao-executiva.ts`.
     if (req.query.visao === 'executiva') {
-      // Só no projeto que a ligou na ficha: desligada, o link não a mostra.
+      // Só no projeto que a ligou na ficha, e só para quem entrou com um
+      // e-mail da lista dela: o link sozinho não a abre, como o quadro.
       if (!await visaoLigada(db, projetoId)) {
         return res.status(404).json({ error: 'A visão executiva não está disponível neste painel.' });
       }
+      if (!sessao) return res.status(401).json({ error: 'Entre com o seu e-mail para ver a visão executiva.', login: true });
       const v = await visaoExecutiva(db, projetoId);
       return res.status(200).json({
         projeto: { nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null },

@@ -3838,6 +3838,7 @@ interface AcessoDoCliente {
  *   time, com e-mail e código; só entra quem está na lista daqui.
  * - Visão executiva: opcional. Ligada, a leitura de diretoria das entregas,
  *   numa tabela só ou separada em abas (por empresa, área, frente, módulo).
+ *   Pede a mesma entrada do board, com a mesma lista de e-mails.
  *
  * Desligar uma visão guarda a configuração dela, para religar sem refazer.
  *
@@ -4000,7 +4001,7 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
                 <span className="acesso-visao-icone"><IconVisaoQuadro size={16} /></span>
                 <span className="acesso-visao-textos">
                   <strong>Board</strong>
-                  <span>O quadro de tarefas do projeto, com e-mail e código de acesso.</span>
+                  <span>O quadro de tarefas do projeto. Pede e-mail e código.</span>
                 </span>
                 {somenteLeitura
                   ? <span className="acesso-visao-fixa">{quadro ? 'Ligado' : 'Desligado'}</span>
@@ -4014,42 +4015,6 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
                       cria tarefa, e edita, move e exclui só as que criou. A tarefa marcada para não aparecer
                       no quadro do cliente fica de fora.
                     </p>
-                    <p className="acesso-cliente-subtitulo" style={{ marginTop: 10 }}>Quem entra no board</p>
-                    {!ativo && <p className="form-hint" style={{ marginTop: 0 }}>Ninguém ainda: cadastre os e-mails de quem do cliente vai acompanhar.</p>}
-                    {ativo && (
-                      <ul className="acesso-cliente-lista">
-                        {acessos.map(a => (
-                          <li key={a.id > 0 ? a.id : a.email} className="acesso-cliente-linha surge">
-                            <span className="acesso-cliente-textos">
-                              <strong>{a.nome ?? a.email}</strong>
-                              {a.nome && <span>{a.email}</span>}
-                            </span>
-                            <span className="acesso-cliente-visto">
-                              {a.gravando ? <IconSpinner size={12} />
-                                : a.ultimo_acesso_em ? `Entrou ${tempoRelativo(a.ultimo_acesso_em)}` : 'Ainda não entrou'}
-                            </span>
-                            {!somenteLeitura && !a.gravando && (
-                              <button type="button" className="acesso-cliente-tirar" onClick={() => void remover(a)}
-                                aria-label={`Tirar o acesso de ${a.email}`} title="Tirar o acesso">
-                                <IconX size={12} />
-                              </button>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {!somenteLeitura && (
-                      <form className="acesso-cliente-form" onSubmit={e => { e.preventDefault(); void incluir(); }}>
-                        <input className="form-input" type="email" value={email} placeholder="email@cliente.com.br"
-                          aria-label="E-mail de quem do cliente vai acompanhar" onChange={e => setEmail(e.target.value)} />
-                        <input className="form-input" value={nome} placeholder="Nome (opcional)" maxLength={80}
-                          aria-label="Nome da pessoa" onChange={e => setNome(e.target.value)} />
-                        <button type="submit" className="btn btn-secondary" disabled={!emailOk || repetido}>
-                          <IconPlus size={13} /> Dar acesso
-                        </button>
-                      </form>
-                    )}
-                    {repetido && <p className="form-hint surge">Esse e-mail já tem acesso.</p>}
                   </div>
                 </div>
               </div>
@@ -4061,7 +4026,7 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
                 <span className="acesso-visao-icone"><IconDashboard size={16} /></span>
                 <span className="acesso-visao-textos">
                   <strong>Visão executiva</strong>
-                  <span>As entregas do projeto com status, progresso, fase e prazo, em leitura de diretoria.</span>
+                  <span>As entregas com status, progresso e prazo, em leitura de diretoria. Pede e-mail e código.</span>
                 </span>
                 {somenteLeitura
                   ? <span className="acesso-visao-fixa">{visao.ativa ? 'Ligada' : 'Desligada'}</span>
@@ -4101,6 +4066,54 @@ function SecaoAcessoDoCliente({ projetoId, somenteLeitura, api }: {
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Quem entra: uma lista só, que vale para o board e para a visão
+              executiva. Montada sempre, e aberta só com uma das duas ligada;
+              com as duas desligadas ela fica guardada e não abre nada. */}
+          <div className={`revelar${quadro || visao.ativa ? ' aberto' : ''}`}>
+            <div>
+              <p className="acesso-cliente-subtitulo">Quem entra com e-mail</p>
+              <p className="form-hint" style={{ marginTop: 0 }}>
+                Vale para o board e para a visão executiva: a pessoa digita o e-mail, recebe um código e entra.
+                Os chamados seguem abertos a quem tem o link.
+              </p>
+              {!ativo && <p className="form-hint" style={{ marginTop: 0 }}>Ninguém ainda: cadastre os e-mails de quem do cliente vai acompanhar.</p>}
+              {ativo && (
+                <ul className="acesso-cliente-lista">
+                  {acessos.map(a => (
+                    <li key={a.id > 0 ? a.id : a.email} className="acesso-cliente-linha surge">
+                      <span className="acesso-cliente-textos">
+                        <strong>{a.nome ?? a.email}</strong>
+                        {a.nome && <span>{a.email}</span>}
+                      </span>
+                      <span className="acesso-cliente-visto">
+                        {a.gravando ? <IconSpinner size={12} />
+                          : a.ultimo_acesso_em ? `Entrou ${tempoRelativo(a.ultimo_acesso_em)}` : 'Ainda não entrou'}
+                      </span>
+                      {!somenteLeitura && !a.gravando && (
+                        <button type="button" className="acesso-cliente-tirar" onClick={() => void remover(a)}
+                          aria-label={`Tirar o acesso de ${a.email}`} title="Tirar o acesso">
+                          <IconX size={12} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!somenteLeitura && (
+                <form className="acesso-cliente-form" onSubmit={e => { e.preventDefault(); void incluir(); }}>
+                  <input className="form-input" type="email" value={email} placeholder="email@cliente.com.br"
+                    aria-label="E-mail de quem do cliente vai acompanhar" onChange={e => setEmail(e.target.value)} />
+                  <input className="form-input" value={nome} placeholder="Nome (opcional)" maxLength={80}
+                    aria-label="Nome da pessoa" onChange={e => setNome(e.target.value)} />
+                  <button type="submit" className="btn btn-secondary" disabled={!emailOk || repetido}>
+                    <IconPlus size={13} /> Dar acesso
+                  </button>
+                </form>
+              )}
+              {repetido && <p className="form-hint surge">Esse e-mail já tem acesso.</p>}
             </div>
           </div>
         </div>
