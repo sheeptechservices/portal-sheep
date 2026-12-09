@@ -26149,6 +26149,9 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
    o último sozinho, esticado de ponta a ponta. */
 .ve-numeros { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
 .ve-numero { gap: 4px; min-width: 0; }
+/* O texto da dica do cartão: o que o status quer dizer, entre o número e o
+   convite a clicar. */
+.ve-dica-texto { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--black); }
 @media (max-width: 1100px) {
   .ve-numeros { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

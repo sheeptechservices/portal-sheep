@@ -14,6 +14,7 @@ import { createPortal } from 'react-dom';
 import { IconCalendario, IconClipboard, IconSearch, IconX } from '../components/icons';
 import { semAcento } from '../lib/texto';
 import { ContaAnimada } from '../components/ContaAnimada';
+import { DicaTopo, useDicaRica } from '../components/DicaRica';
 import { ThOrdem, type OrdemDaTabela } from '../components/ThOrdem';
 import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
 import { dia } from '../lib/datas';
@@ -52,6 +53,17 @@ const STATUS_DA_LINHA: Record<string, { rotulo: string; marco: string }> = {
   'Validada': { rotulo: 'Validada', marco: 'Validada' },
   'Bloqueada': { rotulo: 'Bloqueada', marco: 'Bloqueada' },
   'Cancelada': { rotulo: 'Cancelada', marco: 'Cancelada' },
+};
+
+/** O que cada cartão quer dizer, na dica que abre com o ponteiro em cima. Em
+ *  linguagem de quem acompanha, não de quem executa. */
+const SIGNIFICADO: Record<string, string> = {
+  'Entregas': 'Todas as entregas desta visão que seguem de pé. As canceladas ficam de fora, porque não vão ser feitas.',
+  'Planejada': 'Ainda não começou: está sendo detalhada ou aguardando a vez na fila do time.',
+  'Em andamento': 'O time está trabalhando nela: pelo menos uma tarefa já saiu do planejamento.',
+  'Entregue': 'O time concluiu e entregou. Falta a validação de vocês para fechar.',
+  'Validada': 'Entregue e validada por vocês. Concluída de ponta a ponta.',
+  'Bloqueada': 'Parada, esperando algo para seguir: uma informação, um acesso ou uma decisão.',
 };
 
 /** O que cada cartão recorta: o cartão Planejamento conta a triagem junto. */
@@ -227,13 +239,13 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
         <div className="ve-numeros">
           {/* Os cartões são o filtro mais rápido da tabela: um clique recorta,
               outro desfaz, e Entregas volta a mostrar tudo. */}
-          <Numero icone={<IconClipboard size={18} />} valor={doGrupo.length} rotulo="Entregas"
+          <Numero icone={<IconClipboard size={18} />} valor={doGrupo.length} rotulo="Entregas" significado={SIGNIFICADO['Entregas']}
             ativo={false} onClick={() => setRecorte(null)} />
           {([
             ['Planejada', 'Planejamento'], ['Em andamento', 'Fazendo'], ['Entregue', 'Entregues'],
             ['Validada', 'Validadas'], ['Bloqueada', 'Bloqueadas'],
           ] as const).map(([st, rotulo]) => (
-            <Numero key={st} status={st} valor={doStatus(st)} rotulo={rotulo}
+            <Numero key={st} status={st} valor={doStatus(st)} rotulo={rotulo} significado={SIGNIFICADO[st]}
               percentual={doGrupo.length ? Math.round((doStatus(st) / doGrupo.length) * 100) : 0}
               ativo={recorte === st} onClick={() => recortar(st)} />
           ))}
@@ -432,17 +444,31 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
 
 /** Um cartão de número. Com `status`, ele leva o marco e a cor daquela etapa
  *  de entrega, os mesmos da lista de entregas do portal (`etapasEntrega`). */
-function Numero({ icone, status, valor, percentual, rotulo, ativo, onClick }: {
+function Numero({ icone, status, valor, percentual, rotulo, significado, ativo, onClick }: {
   icone?: ReactNode; status?: string; valor: number; rotulo: string;
+  /** O que o status quer dizer, na dica rica da casa: abre com o ponteiro em
+   *  cima ou com o foco do teclado, e fecha no Escape. */
+  significado: string;
   /** A parte do total de entregas, ao lado do número. Só nos cartões de status:
    *  o de Entregas é o próprio total. */
   percentual?: number;
   ativo: boolean; onClick: () => void;
 }) {
   const Marco = status ? ICONE_ENTREGA[status] : null;
+  const { gatilho, dica } = useDicaRica<HTMLButtonElement>(() => (
+    <>
+      <DicaTopo rotulo={rotulo} valor={valor} nota={percentual != null ? `${percentual}% do total` : undefined} />
+      <p className="ve-dica-texto">{significado}</p>
+      <p className="dica-rodape">
+        {!status ? 'Clique para mostrar todas na tabela.'
+          : ativo ? 'Clique de novo para mostrar todas.' : 'Clique para ver só estas na tabela.'}
+      </p>
+    </>
+  ), { largura: 280 });
   return (
     <button type="button" className={`painel-numero ve-numero chm-numero-cartao${ativo ? ' ativo' : ''}`}
-      aria-pressed={ativo} onClick={onClick}>
+      aria-pressed={ativo} aria-description={significado} onClick={onClick} {...gatilho}>
+      {dica}
       {Marco ? (
         <span className="marco-bolha ve-numero-marco" style={{ '--mc': COR_ENTREGA[status!] } as CSSProperties}>
           <Marco size={14} />
