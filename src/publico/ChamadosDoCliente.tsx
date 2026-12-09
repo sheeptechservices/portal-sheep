@@ -27,7 +27,7 @@ import {
 import FilterDropdown from '../components/FilterDropdown';
 import { FiltrosDoPainel } from '../components/FiltrosDoPainel';
 import { SeletorLista } from '../components/SeletorLista';
-import { AbasPilula, FaixaDaPagina, type ItemDaFaixa } from '../components/FaixaDaPagina';
+import { AbasPilula } from '../components/FaixaDaPagina';
 import { SelectSistema } from '../components/SelectSistema';
 import { CampoTexto } from '../components/CampoTexto';
 import { TextoRico } from '../components/TextoRico';
@@ -46,7 +46,7 @@ import { marcaDoCliente } from '../lib/marcas';
 import { useMarcas } from '../lib/useMarcas';
 import { useDicaRica } from '../components/DicaRica';
 import { prazoDoChamado } from '../../api/_dias-uteis';
-import { buscarComSessao, EntradaDoCliente, type ResumoDoQuadro } from './HubDoCliente';
+import { buscarComSessao, EntradaDoCliente } from './HubDoCliente';
 import { VisaoExecutiva } from './VisaoExecutiva';
 
 /** O quadro, sob demanda: ele traz a ficha de tarefa de dentro, e quem só tem
@@ -273,12 +273,6 @@ function lerAgrupamento(token: string): Agrupamento | '' {
   } catch { return ''; }
 }
 
-/** O dia de hoje por extenso, como na faixa da tela de Tarefas: "28 nov 2026". */
-function hojePorExtenso(): string {
-  return new Date().toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' })
-    .replace(/\./g, '').replace(/ de /g, ' ');
-}
-
 export default function ChamadosDoCliente({ token }: { token: string }) {
   const base = `/api/projeto-publico?modo=chamados&token=${encodeURIComponent(token)}`;
   // Pinta de novo quando chega a logo que o cliente ganhou pelo portal.
@@ -324,8 +318,6 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     } catch { return null; }
   });
   const [filtrosAbertos, setFiltrosAbertos] = useState(false);
-  /** O que está aberto e atrasado no quadro, para a faixa do alto. */
-  const [resumoDoQuadro, setResumoDoQuadro] = useState<ResumoDoQuadro | null>(null);
   const setAba = useCallback((v: Aba) => {
     setAbaEscolhida(v);
     try { localStorage.setItem(`chm-aba:${token}`, v); } catch { /* vale só nesta visita */ }
@@ -731,27 +723,6 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   // sem nenhuma das duas fica só com a da Sheep, como antes.
   const logoDoCliente = marcaDoCliente(dados?.projeto.cliente);
 
-  // O que está na mesa, para a faixa: no quadro e na lista, os cards abertos do
-  // quadro; nos chamados, os chamados abertos, atrasados pela previsão.
-  const hoje = new Date().toISOString().slice(0, 10);
-  const chamadosAbertos = chamados.filter(c => { const f = fase(c); return f === 'nao_iniciado' || f === 'em_andamento'; });
-  const naMesa = aba === 'quadro' && resumoDoQuadro
-    ? { rotulo: 'Em aberto no quadro', ...resumoDoQuadro }
-    : {
-      rotulo: 'Chamados em aberto',
-      abertos: chamadosAbertos.length,
-      atrasados: chamadosAbertos.filter(c => !!c.previsao && c.previsao.slice(0, 10) < hoje).length,
-    };
-  const itensDaFaixa: ItemDaFaixa[] = !dados ? [] : [
-    { rotulo: 'Hoje', valor: hojePorExtenso() },
-    {
-      rotulo: naMesa.rotulo,
-      valor: naMesa.abertos,
-      nota: naMesa.atrasados ? `${naMesa.atrasados} atrasado${naMesa.atrasados === 1 ? '' : 's'}` : undefined,
-      tom: naMesa.atrasados ? 'ruim' as const : undefined,
-    },
-  ];
-
   return (
     <div className="chm-pagina">
       <FundoDeOndas />
@@ -779,15 +750,6 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
                 com ela, repetir o nome é dizer duas vezes. */}
             {dados?.projeto.cliente && !logoDoCliente && <span className="chm-cliente">{dados.projeto.cliente}</span>}
         </div>
-
-        {/* A faixa do alto, a mesma da tela de Tarefas: a área e o projeto, o
-            dia, quem do time está no projeto (para quem entrou) e o que está
-            na mesa, com o atraso em vermelho. */}
-        <FaixaDaPagina
-          secao={abasDoPainel.length > 1 ? 'Acompanhamento' : 'Chamados'}
-          titulo={dados?.projeto.nome ?? ''}
-          itens={itensDaFaixa}
-        />
 
         {/* No board, o painel veste as classes da tela de Tarefas de dentro:
             `quadro-externo` entra nas regras de coluna, card, hover e
@@ -840,7 +802,7 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
             {dados.hub ? (
               <Suspense fallback={<div className="dux-spinner-row"><span className="dux-spinner sm" /></div>}>
                 <QuadroDoCliente token={token}
-                  pedidoDeTarefa={pedidoDeTarefa} onSemAcesso={semAcesso} onResumo={setResumoDoQuadro} />
+                  pedidoDeTarefa={pedidoDeTarefa} onSemAcesso={semAcesso} />
               </Suspense>
             ) : (
               <div className="hub-entrada-na-aba">

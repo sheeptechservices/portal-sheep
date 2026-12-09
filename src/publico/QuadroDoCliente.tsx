@@ -44,7 +44,7 @@ import {
   type EtapaTarefa, type EtiquetaTarefa, type Pessoa, type Rascunho,
 } from '../admin/FormularioTarefa';
 import type { Projeto, Tarefa } from '../admin/ProjetosPage';
-import { buscarComSessao, type ResumoDoQuadro } from './HubDoCliente';
+import { buscarComSessao } from './HubDoCliente';
 
 const HUB = '/api/projeto-publico?modo=hub';
 const ATUALIZAR_MS = 60_000;
@@ -130,12 +130,6 @@ interface Grupo {
   tarefas: TarefaDoQuadro[];
 }
 
-/** O dia de hoje, no fuso de quem olha, no formato do prazo. */
-function hojeIso(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 function origemDe(t: TarefaDoQuadro): string {
   if (t.chamado != null) return 'chamado';
   return t.minha ? 'voce' : 'time';
@@ -147,8 +141,6 @@ export interface PropsDoQuadro {
   pedidoDeTarefa: number;
   /** A sessão caiu ou o acesso saiu da ficha: volta para a entrada. */
   onSemAcesso: () => void;
-  /** O que está aberto e atrasado, para a faixa do alto. */
-  onResumo?: (r: ResumoDoQuadro) => void;
 }
 
 /** Com os balões de aviso: a ficha avisa o que gravou, e fora do portal
@@ -161,7 +153,7 @@ export default function QuadroComAvisos(props: PropsDoQuadro) {
   );
 }
 
-function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: PropsDoQuadro) {
+function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso }: PropsDoQuadro) {
   const { toast } = useToast();
   const [dados, setDados] = useState<DadosDoQuadro | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -243,14 +235,7 @@ function QuadroDoCliente({ token, pedidoDeTarefa, onSemAcesso, onResumo }: Props
   const regraRetorno = useMemo(() => regraDoRetorno(etapas), [etapas]);
   const etq = useMemo(() => indexarEtiquetas(dados?.etiquetas ?? []), [dados?.etiquetas]);
   const entrada = etapas.find(e => Number(e.is_entrada) === 1)?.nome ?? etapas[0]?.nome ?? '';
-  const hoje = hojeIso();
 
-  // O resumo da faixa: o que ainda está na mesa, e quanto disso passou do prazo.
-  useEffect(() => {
-    if (!dados || !onResumo) return;
-    const abertas = dados.tarefas.filter(t => !et.fecha(t.status) && !et.desconsidera(t.status));
-    onResumo({ abertos: abertas.length, atrasados: abertas.filter(t => !!t.prazo && t.prazo < hoje).length });
-  }, [dados, et, hoje, onResumo]);
 
   // ── Pintar no gesto ─────────────────────────────────────────────────────
   const pintar = useCallback((id: number, campos: Partial<TarefaDoQuadro>) => {

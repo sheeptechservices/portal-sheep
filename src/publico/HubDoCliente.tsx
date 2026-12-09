@@ -167,14 +167,6 @@ export function EntradaDoCliente({ projeto, token, onEntrou }: {
   );
 }
 
-// ── O quadro ────────────────────────────────────────────────────────────────
-//  O quadro mora em `QuadroDoCliente.tsx`, que carrega sob demanda: quem só
-//  tem chamados não baixa a ficha de tarefa. Aqui fica o que o painel de
-//  chamados lê dele.
-
-/** O resumo do quadro, para a faixa do alto. */
-export interface ResumoDoQuadro { abertos: number; atrasados: number }
-
 // ── /cliente ────────────────────────────────────────────────────────────────
 /**
  * A entrada geral do hub: o endereço que serve para qualquer projeto. Sem
