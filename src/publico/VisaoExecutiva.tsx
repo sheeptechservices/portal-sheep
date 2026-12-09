@@ -362,7 +362,7 @@ function Progresso({ e }: { e: Entrega }) {
 function Prazo({ e }: { e: Entrega }) {
   return e.prazo
     ? <><IconCalendario size={14} /> {dia(e.prazo)}</>
-    : <span className="ve-vazio">A definir</span>;
+    : <span className="ve-vazio" title="Ainda sem data prevista">-</span>;
 }
 
 /**
