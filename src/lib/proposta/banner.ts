@@ -22,7 +22,7 @@ export const ROTULO_DO_BANNER = 'Proposta Técnica e Comercial';
 
 /** Muda quando o desenho muda: a tela redesenha o banner das propostas que
  *  já tinham um. */
-const VERSAO_DO_DESENHO = 'v1';
+const VERSAO_DO_DESENHO = 'v2';
 
 /** O que define o banner: se nada disso mudou, o guardado continua valendo. */
 export const assinaturaDoBanner = (cliente: string, subtitulo: string) =>
@@ -83,15 +83,26 @@ export async function desenharBanner(cliente: string, subtitulo: string): Promis
   ctx.fillStyle = brilho;
   ctx.fillRect(0, 0, LARGURA, ALTURA);
 
-  // A marca em branco: o arquivo é preto, e o filtro inverte sem um segundo
-  // arquivo para manter.
+  // A marca em branco. O arquivo é preto sobre transparente: ela é desenhada
+  // numa tela à parte e pintada de branco só onde há traço (`source-in`).
+  // Não é `ctx.filter`: o Safari ignora o filtro, e a marca saía preta sobre
+  // o fundo preto.
   const marca = await carregarImagem('/logo-lockup.png');
   if (marca) {
-    const alt = 48;
-    ctx.save();
-    ctx.filter = 'invert(1)';
-    ctx.drawImage(marca, MARGEM, 64, (marca.width / marca.height) * alt, alt);
-    ctx.restore();
+    const alt = 52;
+    const larg = Math.round((marca.width / marca.height) * alt);
+    const branca = document.createElement('canvas');
+    // Em dobro, para o traço fino não borrar na redução.
+    branca.width = larg * 2;
+    branca.height = alt * 2;
+    const b = branca.getContext('2d');
+    if (b) {
+      b.drawImage(marca, 0, 0, branca.width, branca.height);
+      b.globalCompositeOperation = 'source-in';
+      b.fillStyle = COR.texto;
+      b.fillRect(0, 0, branca.width, branca.height);
+      ctx.drawImage(branca, MARGEM, 62, larg, alt);
+    }
   }
 
   const largura = LARGURA - MARGEM * 2;
