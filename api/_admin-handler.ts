@@ -19,7 +19,7 @@ import { regraDoRetorno, type RegraDoRetorno, type Retorno } from '../src/lib/re
 import {
   casaComOFiltro, compararTarefas, etapasDoArquivo, type FiltroDeTarefas,
 } from '../src/lib/filtroDeTarefas.js';
-import { narrarTrecho } from './_narracao.js';
+import { narrarApresentacao, narrarTrecho } from './_narracao.js';
 import { GITHUB_HUB_KEY, publicarNoHub, validarTokenDoHub } from './_hub-apresentacoes.js';
 import { validarChaveAws } from './_aws-precos.js';
 import { lerCurriculo } from './_leitura-curriculo.js';
@@ -11713,6 +11713,24 @@ function faltaEmProjeto(p: any): string | null {
       const token = r.rows[0]?.token_publico;
       if (token == null) return { status: 404, body: { error: 'Proposta não encontrada.' } };
       return { status: 200, body: { ok: true, token: String(token) } };
+    }
+
+
+    /**
+     * A voz que falta numa apresentação narrada, gerada em segundo plano. O
+     * gerador chama depois de gravar a proposta, sem esperar: texto de
+     * narração que mudou ganha a voz nova antes de alguém abrir o link.
+     */
+    if (action === 'garantir_voz_proposta') {
+      const id = Number(body?.id);
+      if (!Number.isFinite(id) || id <= 0) return { status: 400, body: { error: 'id inválido.' } };
+      const r = await db.execute({ sql: 'SELECT dados FROM propostas_geradas WHERE id = ?', args: [id] });
+      if (!r.rows[0]) return { status: 404, body: { error: 'Proposta não encontrada.' } };
+      let dados: any = null;
+      try { dados = JSON.parse(String(r.rows[0].dados ?? '{}')); } catch { dados = null; }
+      if (dados?.formato !== 'apresentacao') return { status: 200, body: { ok: true, voz: null } };
+      const voz = await narrarApresentacao(db, dados, 100_000);
+      return { status: 200, body: { ok: true, voz } };
     }
 
     /**

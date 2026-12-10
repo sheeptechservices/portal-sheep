@@ -106,7 +106,6 @@ interface PropostaGerada {
   hub_url?: string | null;
 }
 
-/** O endereço que o cliente abre para ver a apresentação. */
 /** Um arquivo de apoio do preenchimento por IA. `envio` e `partes` chegam
  *  quando a subida termina; antes disso a linha mostra o giro. */
 interface AnexoDaIa {
@@ -120,6 +119,7 @@ const LIMITE_DO_ANEXO_IA = 18 * 1024 * 1024;
 const EXTENSOES_DE_ANEXO = /\.(pdf|png|jpe?g|webp|gif|docx|pptx|xlsx|odp|txt|csv|md|html?)$/i;
 const ACEITOS_DE_ANEXO = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.pptx,.xlsx,.odp,.txt,.csv,.md,.html,.htm';
 
+/** O endereço que o cliente abre para ver a apresentação. */
 const linkDaProposta = (tokenPublico: string) => `${window.location.origin}/proposta/${tokenPublico}`;
 
 /** O nome do arquivo que sai: cliente e data, sem o que o sistema de arquivos
@@ -2112,6 +2112,16 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
    * O arquivo é gerado no navegador antes - se o registro falhar, a proposta
    * continua na mão de quem pediu, e é o funil que fica devendo, com o aviso.
    */
+  /**
+   * A voz da apresentação narrada, gerada por baixo depois de gravar. Ninguém
+   * espera por ela: o link do cliente passa a sair com a narração sem que
+   * alguém precise lembrar do botão, e o trecho que não mudou não é refeito.
+   */
+  function garantirVoz(id: number, final: DadosProposta) {
+    if (final.formato !== 'apresentacao' || !(id > 0)) return;
+    void api('', 'POST', { action: 'garantir_voz_proposta', id }).catch(() => null);
+  }
+
   async function registrar(final: DadosProposta, slides: number, rascunho = false) {
     const r = await api('', 'POST', {
       action: 'registrar_proposta', oportunidade_id: leadId,
@@ -2134,6 +2144,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     // Pelo id: refazer a mesma proposta atualiza a linha dela, e aqui ela sobe
     // para o topo em vez de virar uma segunda.
     setHistorico(atual => (atual == null ? atual : [linha, ...atual.filter(p => p.id !== linha.id)]));
+    garantirVoz(linha.id, final);
     return true;
   }
 
@@ -2335,6 +2346,7 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
         ...(modo === 'nova' ? { versao: Number(resposta.versao ?? x.versao) } : {}),
       }
       : x))));
+    garantirVoz(Number(resposta.id ?? nova.id), final);
     toast('success',
       rascunho ? 'Rascunho guardado'
         : modo === 'nova' ? `Salva como versão ${nova.versao}` : 'Proposta atualizada',

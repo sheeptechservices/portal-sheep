@@ -362,6 +362,7 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   registrar_proposta: 'propostas:ver',
   // A voz da apresentação narrada: quem monta a proposta gera a narração dela.
   narrar_trecho: 'propostas:ver',
+  garantir_voz_proposta: 'propostas:ver',
   // Publica no hub de apresentações: o mesmo alcance de compartilhar o link.
   publicar_no_hub: 'propostas:ver',
   // Tirar a marca de rascunho é parte de gerar a proposta, e mora na mesma porta.

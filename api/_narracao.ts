@@ -17,6 +17,8 @@
 import type { Client } from '@libsql/client';
 import { createHash, randomBytes } from 'crypto';
 import { VOZ, assinaturaDoTrecho, chaveValida, textoParaVoz } from '../src/lib/proposta/apresentacao/voz.js';
+import { roteiroDaApresentacao } from '../src/lib/proposta/apresentacao/montar.js';
+import type { DadosProposta } from '../src/lib/proposta/tipos.js';
 
 /** Onde o serviço de voz responde. O caminho /voz/ chega a ele pelo Traefik
  *  da VPS, no mesmo domínio da Evolution. */
@@ -177,4 +179,34 @@ export async function audioDoTrecho(db: Client, chave: string): Promise<Buffer |
   const r = await db.execute({ sql: 'SELECT base64 FROM narracao_trechos WHERE chave = ?', args: [chave] });
   const b = r.rows[0]?.base64;
   return b == null ? null : Buffer.from(String(b), 'base64');
+}
+
+/**
+ * A voz que falta numa apresentação inteira: os trechos do roteiro sem áudio,
+ * dois de cada vez, dentro do orçamento de tempo. Trecho que não mudou nunca é
+ * pedido de novo, então chamar de novo continua de onde parou.
+ *
+ * É o que impede o link do cliente de sair mudo: antes a voz era um botão do
+ * gerador que dava para esquecer, e a apresentação ia sem narração.
+ */
+export async function narrarApresentacao(db: Client, dados: DadosProposta, orcamentoMs = 90_000):
+  Promise<{ total: number; comVoz: number; faltam: number; erro: string | null }> {
+  const inicio = Date.now();
+  const trechos = roteiroDaApresentacao(dados).map(([, texto]) => ({ texto, chave: chaveDoTrecho(texto) }));
+  const unicos = [...new Map(trechos.map(t => [t.chave, t])).values()];
+  const gravadas = await duracoesDosTrechos(db, unicos.map(t => t.chave));
+  const fila = unicos.filter(t => !gravadas[t.chave]);
+  let feitos = 0;
+  let erro: string | null = null;
+  const trabalhar = async () => {
+    for (let t = fila.shift(); t; t = fila.shift()) {
+      if (Date.now() - inicio > orcamentoMs) { fila.unshift(t); return; }
+      const r = await narrarTrecho(db, t.texto).catch(() => null);
+      if (r?.ok) feitos += 1;
+      else erro = r && !r.ok ? r.erro : 'O serviço de voz não respondeu.';
+    }
+  };
+  await Promise.all([trabalhar(), trabalhar()]);
+  const faltam = unicos.length - Object.keys(gravadas).length - feitos;
+  return { total: unicos.length, comVoz: unicos.length - faltam, faltam, erro: faltam > 0 ? erro : null };
 }
