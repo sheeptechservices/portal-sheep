@@ -26431,3 +26431,7 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 @media (prefers-reduced-motion: reduce) {
   .priv-linha, .priv-ler { transition: none; }
 }
+
+/* ── Transformar tarefa em chamado: os três campos dentro do diálogo ── */
+.virar-chamado { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 18px; text-align: left; }
+.virar-chamado .form-group { margin: 0; }

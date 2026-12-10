@@ -15,6 +15,7 @@
 //  coluna dele abre, já filtrado e ordenado pelo servidor com a mesma regra da
 //  tela (`lib/filtroDeTarefas`). A contagem de cada coluna dele vem pronta.
 // ─────────────────────────────────────────────────────────────────────────────
+import { VirarChamado, type DadosDoChamado } from './VirarChamado';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { iniciais, useAuth, useToast } from './AdminApp';
@@ -1448,6 +1449,35 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     reconciliar();
   }
 
+  /** A tarefa que está sendo transformada em chamado (o diálogo aberto). */
+  const [virando, setVirando] = useState<Tarefa | null>(null);
+  /** As etiquetas de uma tarefa, no quadro e na ficha aberta, de uma vez. */
+  function trocarEtiquetas(id: number, etiquetas: string[]) {
+    setProjetos(ps => ps.map(p => ({
+      ...p, tarefas: (p.tarefas ?? []).map(x => (x.id === id ? { ...x, etiquetas } : x)),
+    })));
+    setForm(f => (f && f.id === id ? { ...f, etiquetas } : f));
+  }
+  /** Transforma a tarefa em chamado: as etiquetas de chamado entram na hora, e
+   *  saem se o servidor recusar. O número só ele sabe, e vem no aviso. */
+  async function virarChamado(t: Tarefa, dados: DadosDoChamado) {
+    const antes = t.etiquetas ?? [];
+    const tipo = dados.tipo === 'bug' ? 'Bug' : 'Melhoria';
+    const novas = [...antes];
+    for (const e of ['Cliente', 'Chamado', tipo]) if (!novas.includes(e)) novas.push(e);
+    mudancasRef.current++;
+    trocarEtiquetas(t.id, novas);
+    const r = await api('', 'POST', { action: 'tarefa_virar_chamado', tarefa_id: t.id, ...dados });
+    if (!r?.ok) {
+      trocarEtiquetas(t.id, antes);
+      toast('error', 'A tarefa não virou chamado', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+      return;
+    }
+    if (Array.isArray(r.etiquetas)) trocarEtiquetas(t.id, r.etiquetas);
+    toast('success', `Virou o chamado nº ${r.numero}`, 'O cliente já acompanha pelo painel de chamados do projeto.');
+    reconciliar();
+  }
+
   /** A ficha abre no clique, e a descrição - que a carga do quadro não traz -
    *  desce em seguida. Enquanto ela não chega, o campo mostra o giro e a
    *  gravação não a manda (ver `salvar`). */
@@ -1589,6 +1619,10 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
             const alvo = tarefas.find(x => x.id === form.id);
             if (alvo) void duplicar(alvo);
           } : undefined}
+          onVirarChamado={podeEditar && form.id && form.projeto_id && !veioDeChamado(form) ? () => {
+            const alvo = tarefas.find(x => x.id === form.id);
+            if (alvo) setVirando(alvo);
+          } : undefined}
           // Criar entrega é editar projeto: sem essa permissão o seletor não
           // oferece, em vez de oferecer e o servidor recusar.
           onEntregaCriada={pode('projetos:editar') ? (projetoId, entrega) => {
@@ -1609,6 +1643,10 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
             aviso={veioDeChamado(excluindo) ? AVISO_DO_CHAMADO : undefined}
             onCancelar={() => setExcluindo(null)}
             onConfirmar={() => void excluir(excluindo)} />
+        )}
+        {virando && (
+          <VirarChamado titulo={virando.titulo} onFechar={() => setVirando(null)}
+            onConfirmar={dados => { const t = virando; setVirando(null); void virarChamado(t, dados); }} />
         )}
       </>
     );
@@ -1780,6 +1818,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
           onFixarRecolhida={pode('configuracoes:etapas') ? fixarRecolhida : undefined}
           onExcluir={podeExcluir ? setExcluindo : undefined}
           onDuplicar={podeEditar ? (x => void duplicar(x)) : undefined}
+          onVirarChamado={podeEditar ? setVirando : undefined}
           selecao={selecaoProps}
           onMoverSelecao={(campo, valor) => void alterarSelecionadas(
             { [campo]: valor }, { [campo]: valor }, n => `${nTarefas(n)} em "${valor}"`)} />
@@ -1881,6 +1920,10 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
           onCancelar={() => setExcluindo(null)}
           onConfirmar={() => void excluir(excluindo)} />
       )}
+      {virando && (
+        <VirarChamado titulo={virando.titulo} onFechar={() => setVirando(null)}
+          onConfirmar={dados => { const t = virando; setVirando(null); void virarChamado(t, dados); }} />
+      )}
     </div>
     </RegraDoRetornoNoQuadro.Provider>
   );
@@ -1977,7 +2020,7 @@ const INTENCAO_MS = 200;
  *  casa) ou quando a etapa foi marcada como pontual em Configurações, e volta a
  *  abrir com intenção: mouse parado em cima, ou uma tarefa arrastada até ela. */
 function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado, isOver, onAbrir, onDragOver,
-  onDragLeave, onDrop, onArrastar, onSoltar, onCriarNaEtapa, onFixarRecolhida, onExcluir, onDuplicar, selecao,
+  onDragLeave, onDrop, onArrastar, onSoltar, onCriarNaEtapa, onFixarRecolhida, onExcluir, onDuplicar, onVirarChamado, selecao,
   abertaId }: {
   abertaId?: number | null;
   grupo: Grupo;
@@ -2003,6 +2046,8 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
   /** Ausentes para quem não pode excluir / criar tarefa. */
   onExcluir?: (t: TarefaComProjeto) => void;
   onDuplicar?: (t: TarefaComProjeto) => void;
+  /** Transformar em chamado: só na tarefa de projeto que ainda não é um. */
+  onVirarChamado?: (t: TarefaComProjeto) => void;
   selecao?: Selecao;
 }) {
   const [aberta, setAberta] = useState(false);
@@ -2164,6 +2209,17 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
                   <IconDuplicar size={12} />
                 </button>
               )}
+              {onVirarChamado && t.projeto_id && !veioDeChamado(t) && (
+                <button
+                  type="button"
+                  className="kanban-card-acao"
+                  title="Transformar em chamado"
+                  aria-label={`Transformar "${t.titulo}" em chamado`}
+                  onClick={e => { e.stopPropagation(); onVirarChamado(t); }}
+                >
+                  <IconChamado size={12} />
+                </button>
+              )}
               {onExcluir && (
                 <button
                   type="button"
@@ -2197,7 +2253,7 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
 }
 
 function Quadro({ abertaId, grupos, pessoas, agrupamento, et, etq, podeEditar, onAbrir, onMover, onCriarNaEtapa,
-  onFixarRecolhida, onExcluir, onDuplicar, selecao, onMoverSelecao }: {
+  onFixarRecolhida, onExcluir, onDuplicar, onVirarChamado, selecao, onMoverSelecao }: {
   /** A tarefa aberta na ficha ao lado: o card dela acende. */
   abertaId?: number | null;
   grupos: Grupo[];
@@ -2213,6 +2269,8 @@ function Quadro({ abertaId, grupos, pessoas, agrupamento, et, etq, podeEditar, o
   onFixarRecolhida?: (etapaId: number) => void;
   onExcluir?: (t: TarefaComProjeto) => void;
   onDuplicar?: (t: TarefaComProjeto) => void;
+  /** Transformar em chamado: só na tarefa de projeto que ainda não é um. */
+  onVirarChamado?: (t: TarefaComProjeto) => void;
   selecao?: Selecao;
   /** Arrastar um card marcado leva todos os marcados para a coluna. */
   onMoverSelecao?: (campo: 'status' | 'prioridade', valor: string) => void;
@@ -2258,6 +2316,7 @@ function Quadro({ abertaId, grupos, pessoas, agrupamento, et, etq, podeEditar, o
           onFixarRecolhida={onFixarRecolhida}
           onExcluir={onExcluir}
           onDuplicar={onDuplicar}
+          onVirarChamado={onVirarChamado}
           selecao={selecao}
           abertaId={abertaId}
         />

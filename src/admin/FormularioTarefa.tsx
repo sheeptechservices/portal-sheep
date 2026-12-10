@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { useToast } from '../lib/toast';
 import { iniciais } from '../lib/nomes';
 import {
-  IconAlert, IconAlfinete, IconArrastar, IconCheck, IconChevronDown, IconClipboard, IconDrive, IconDuplicar, IconLink,
+  IconAlert, IconAlfinete, IconArrastar, IconChamado, IconCheck, IconChevronDown, IconClipboard, IconDrive, IconDuplicar, IconLink,
   IconPlus, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { SelectSistema } from '../components/SelectSistema';
@@ -892,7 +892,8 @@ export function SeletorEtiquetas({ valor, opcoes, etq, onChange, desabilitado }:
  *  posta por quem a cria (o painel e o abrir_chamado). Excluir a tarefa tira o
  *  chamado do painel, e a confirmação avisa. */
 // A regra mora com o filtro das tarefas, que o servidor também aplica.
-export { veioDeChamado } from '../lib/filtroDeTarefas';
+import { veioDeChamado } from '../lib/filtroDeTarefas';
+export { veioDeChamado };
 export const AVISO_DO_CHAMADO = 'O chamado do cliente que gerou esta tarefa também sai do painel de chamados dele.';
 export const AVISO_DOS_CHAMADOS = 'Os chamados de cliente que geraram alguma delas também saem do painel de chamados.';
 
@@ -900,7 +901,7 @@ export const AVISO_DOS_CHAMADOS = 'Os chamados de cliente que geraram alguma del
 
 export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etiquetaPorPapel,
   usuarioId, etq, pessoas, salvando, descricaoCarregando, somenteLeitura, podeComentar, api,
-  onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onEntregaCriada, onConversaMudou, embutida, semEntrada,
+  onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onVirarChamado, onEntregaCriada, onConversaMudou, embutida, semEntrada,
   externo }: {
   /** A ficha aberta pelo cliente, no quadro do projeto dele: a mesma tarefa,
    *  sem o que é do time - o link, o alfinete e a cópia em markdown, a escolha
@@ -945,6 +946,8 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   onExcluir?: () => void;
   /** Cria uma cópia da tarefa. Ausente para quem não pode criar. */
   onDuplicar?: () => void;
+  /** Transformar a tarefa em chamado do cliente: só quando ela ainda não é um. */
+  onVirarChamado?: () => void;
 }) {
   const set = <K extends keyof Rascunho>(k: K, v: Rascunho[K]) => onMudar({ ...rascunho, [k]: v });
   const projeto = projetos.find(p => p.id === rascunho.projeto_id);
@@ -1381,7 +1384,9 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
 
           {/* De onde a tarefa veio, quando veio de um chamado do cliente: quem
               pediu e cada reabertura, acima do enunciado. */}
-          {rascunho.id != null && api && !externo && <ChamadoDaTarefa tarefaId={rascunho.id} api={api} />}
+          {rascunho.id != null && api && !externo && (
+            <ChamadoDaTarefa key={veioDeChamado(rascunho) ? 'chamado' : 'tarefa'} tarefaId={rascunho.id} api={api} />
+          )}
 
           <div className="form-group bloco-descricao">
             {embutida && <p className="detalhe-secao">Descrição</p>}
@@ -1721,6 +1726,13 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 title="Duplicar tarefa" aria-label="Duplicar tarefa"
                 disabled={salvando} onClick={onDuplicar}>
                 <IconDuplicar size={15} />
+              </button>
+            )}
+            {rascunho.id != null && onVirarChamado && (
+              <button type="button" className="rodape-icone surge"
+                title="Transformar em chamado" aria-label="Transformar em chamado"
+                disabled={salvando} onClick={onVirarChamado}>
+                <IconChamado size={15} />
               </button>
             )}
           </span>

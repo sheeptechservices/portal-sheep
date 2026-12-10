@@ -316,6 +316,7 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   // apagar a resposta segue a mesma porta (o servidor limita a quem escreveu).
   // Abrir chamado por dentro cria a tarefa do chamado: é criar tarefa.
   abrir_chamado_cliente: 'tarefas:editar',
+  tarefa_virar_chamado: 'tarefas:editar',
   responder_chamado_cliente: 'tarefas:comentar',
   editar_resposta_chamado_cliente: 'tarefas:comentar',
   apagar_resposta_chamado_cliente: 'tarefas:comentar',

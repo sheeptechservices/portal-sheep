@@ -8728,6 +8728,75 @@ function faltaEmProjeto(p: any): string | null {
       };
     }
 
+    // ── Tarefa que vira chamado ──────────────────────────────────────────────
+    // A própria tarefa ganha a cópia do cliente no painel de chamados do projeto
+    // dela, em vez de nascer outra: ela fica com a etapa, o prazo, os
+    // responsáveis e o histórico, e ganha as etiquetas que todo chamado tem.
+    // É o que o time fazia por script quando o cliente pedia por fora (no
+    // WhatsApp, numa reunião) algo que já estava no quadro.
+    if (action === 'tarefa_virar_chamado') {
+      if (!usuario) return { status: 403, body: { error: 'Precisa de uma pessoa na sessão.' } };
+      const tarefaId = Number(body?.tarefa_id);
+      if (!Number.isFinite(tarefaId)) return { status: 400, body: { error: 'tarefa_id ausente.' } };
+      { const barrado = await guardaDaEquipe(db, usuario, tarefaId, 'tarefa'); if (barrado) return barrado; }
+      const solicitante = String(body?.solicitante ?? '').trim().slice(0, 120);
+      const email = String(body?.email ?? '').trim().toLowerCase().slice(0, 160) || null;
+      const tipo = String(body?.tipo ?? '');
+      const NOME_DO_TIPO: Record<string, string> = { bug: 'Bug', melhoria: 'Melhoria' };
+      if (!solicitante) return { status: 400, body: { error: 'Diga quem do cliente pediu.' } };
+      if (!NOME_DO_TIPO[tipo]) return { status: 400, body: { error: 'Escolha se é bug ou melhoria.' } };
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { status: 400, body: { error: 'Confira o e-mail de quem pediu.' } };
+      const t = (await db.execute({
+        sql: 'SELECT id, projeto_id, titulo, descricao, prioridade, etiquetas, criado_em FROM projeto_tarefas WHERE id = ?',
+        args: [tarefaId],
+      })).rows[0];
+      if (!t) return { status: 404, body: { error: 'Tarefa não encontrada.' } };
+      const projetoId = t.projeto_id != null ? String(t.projeto_id) : '';
+      if (!projetoId) return { status: 400, body: { error: 'A tarefa precisa estar num projeto para virar chamado.' } };
+      const ja = await db.execute({ sql: 'SELECT numero FROM chamados_cliente WHERE tarefa_id = ?', args: [tarefaId] });
+      if (ja.rows[0]) return { status: 409, body: { error: `Esta tarefa já é o chamado nº ${ja.rows[0].numero}.` } };
+      const p = await db.execute({ sql: 'SELECT nome, chamados_token FROM projetos WHERE id = ?', args: [projetoId] });
+      if (!p.rows[0]) return { status: 404, body: { error: 'Projeto não encontrado.' } };
+      // O projeto que ainda não tem o painel ganha aqui, como na abertura por
+      // dentro: o chamado precisa de onde o cliente o acompanhar.
+      if (p.rows[0].chamados_token == null) {
+        await db.execute({
+          sql: `UPDATE projetos SET chamados_token = ?, chamados_ativado_em = ?, chamados_ativado_por = ?
+                WHERE id = ? AND chamados_token IS NULL`,
+          args: [randomUUID().replace(/-/g, ''), new Date().toISOString(), usuario.nome, projetoId],
+        });
+      }
+      // O que o cliente lê: a descrição da tarefa, sem a nota de origem do time.
+      const descricao = String(t.descricao ?? '').split('\n\nOrigem:')[0].trim() || String(t.titulo);
+      const urgencia = ['Baixa', 'Média', 'Alta', 'Urgente'].includes(String(t.prioridade)) ? String(t.prioridade) : 'Média';
+      const chamado = await db.execute({
+        sql: `INSERT INTO chamados_cliente (projeto_id, numero, tarefa_id, titulo, descricao, solicitante, email,
+                                            urgencia, tipo, links, criado_em)
+              SELECT ?, COALESCE(MAX(numero), 0) + 1, ?, ?, ?, ?, ?, ?, ?, '[]', ?
+              FROM chamados_cliente WHERE projeto_id = ?
+              RETURNING numero`,
+        args: [projetoId, tarefaId, String(t.titulo), descricao, solicitante, email, urgencia, tipo,
+          new Date().toISOString(), projetoId],
+      });
+      const numero = Number(chamado.rows[0]?.numero);
+      let antes: string[] = [];
+      try { antes = JSON.parse(String(t.etiquetas ?? '[]')); } catch { antes = []; }
+      const etiquetas = [...antes];
+      for (const e of ['Cliente', 'Chamado', NOME_DO_TIPO[tipo]]) if (!etiquetas.includes(e)) etiquetas.push(e);
+      const agora = new Date().toISOString();
+      await db.batch([
+        { sql: 'UPDATE projeto_tarefas SET etiquetas = ? WHERE id = ?', args: [JSON.stringify(etiquetas), tarefaId] },
+        // O diário registra a troca de etiquetas, no formato da gravação pela tela.
+        {
+          sql: `INSERT INTO tarefa_eventos (tarefa_id, usuario_id, usuario_nome, acao, campo, de, para, criado_em)
+                VALUES (?, ?, ?, 'alterou', 'etiquetas', ?, ?, ?)`,
+          args: [tarefaId, usuario.id, usuario.nome, antes.join(', ') || null, etiquetas.join(', '), agora],
+        },
+      ], 'write');
+      await registrarAuditoria(db, usuario, 'tarefa_virar_chamado', `${String(p.rows[0].nome)} - tarefa ${tarefaId} virou o chamado ${numero}`);
+      return { status: 200, body: { ok: true, numero, etiquetas } };
+    }
+
     // ── Resposta ao cliente, pelo chamado da tarefa ─────────────────────────
     // O que o time escreve aqui aparece no painel de chamados do cliente, dentro
     // do chamado. É a única coisa da conversa do time que sai para fora: o
