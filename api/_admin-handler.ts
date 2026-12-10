@@ -1,7 +1,7 @@
 import type { Client } from '@libsql/client';
 import { randomUUID, randomBytes, scrypt, timingSafeEqual, createHash } from 'crypto';
 import {
-  ANTHROPIC_KEY, DEFAULT_ANTHROPIC_MODEL, FIREFLIES_KEY,
+  ANTHROPIC_KEY, CARTESIA_KEY, DEFAULT_ANTHROPIC_MODEL, FIREFLIES_KEY, validateCartesiaKey,
   getIntegrationCredential, saveIntegrationCredential, encryptSecret, decryptSecret,
   RESEND_KEY, validateResendKey,
   updateIntegrationMeta, removeIntegrationCredential, validateAnthropicKey,
@@ -20,6 +20,7 @@ import {
   casaComOFiltro, compararTarefas, etapasDoArquivo, type FiltroDeTarefas,
 } from '../src/lib/filtroDeTarefas.js';
 import { narrarApresentacao, narrarTrecho } from './_narracao.js';
+import { VOZES } from '../src/lib/proposta/apresentacao/voz.js';
 import { guardarBanner, TETO_DO_BANNER } from './_cartao-da-proposta.js';
 import { GITHUB_HUB_KEY, publicarNoHub, validarTokenDoHub } from './_hub-apresentacoes.js';
 import { validarChaveAws } from './_aws-precos.js';
@@ -6566,6 +6567,20 @@ async function despacharAdminData(
       return { status: 200, body: { estado: estado.estado, numero: perfil.numero, perfil: perfil.nome } };
     }
 
+    // ── Cartesia: a voz principal da narração ────────────────────────────────
+    if (action === 'cartesia_config') {
+      const cred = await getIntegrationCredential(db, CARTESIA_KEY);
+      if (!cred?.value) return { status: 200, body: { has_key: false, connected: false, updated_at: null } };
+      const teste = await validateCartesiaKey(cred.value, VOZES.cartesia.id);
+      return {
+        status: 200,
+        body: {
+          has_key: true, connected: teste.ok, error: teste.ok ? null : (teste.error ?? 'Conexão inválida.'),
+          updated_at: cred.updatedAt ?? null,
+        },
+      };
+    }
+
     // ── GitHub: o hub de apresentações ────────────────────────────────────────
     if (action === 'github_hub_config') {
       const cred = await getIntegrationCredential(db, GITHUB_HUB_KEY);
@@ -12911,6 +12926,21 @@ function faltaEmProjeto(p: any): string | null {
       return { status: 200, body: { ok: true } };
     }
 
+    // ── Cartesia: a voz principal da narração ────────────────────────────────
+    if (action === 'save_cartesia_key') {
+      const key = String(body?.key ?? '').trim();
+      if (!key) return { status: 400, body: { error: 'Informe a chave da API.' } };
+      const teste = await validateCartesiaKey(key, VOZES.cartesia.id);
+      if (!teste.ok) return { status: 400, body: { error: teste.error ?? 'Chave inválida.' } };
+      await saveIntegrationCredential(db, CARTESIA_KEY, key, { validated_at: new Date().toISOString() });
+      return { status: 200, body: { ok: true, connected: true } };
+    }
+
+    if (action === 'remove_cartesia_key') {
+      await removeIntegrationCredential(db, CARTESIA_KEY);
+      return { status: 200, body: { ok: true } };
+    }
+
     // ── GitHub: o hub de apresentações ────────────────────────────────────────
     if (action === 'save_github_hub_key') {
       const key = String(body?.key ?? '').trim();
@@ -12959,7 +12989,7 @@ function faltaEmProjeto(p: any): string | null {
     if (action === 'narrar_trecho') {
       const r = await narrarTrecho(db, String(body?.texto ?? ''));
       if (!r.ok) return { status: r.status, body: { error: r.erro } };
-      return { status: 200, body: { chave: r.chave, duracao: r.duracao, nova: r.nova } };
+      return { status: 200, body: { chave: r.chave, duracao: r.duracao, nova: r.nova, voz: r.voz } };
     }
 
     if (action === 'remove_fireflies_key') {

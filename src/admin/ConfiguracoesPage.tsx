@@ -10,7 +10,7 @@ import { ancorarCaixa } from '../lib/ancorar';
 import {
   IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo,
   IconClipboard, IconEntrada, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
-  IconLink, IconSpinner, IconTrash, IconUser, IconX,
+  IconLink, IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { Chave } from '../components/Chave';
 import { Dialogo } from '../components/Dialogo';
@@ -1224,6 +1224,26 @@ const GITHUB_HUB: ChaveSimples = {
   removerTexto: 'O token sai do cofre. O que já foi publicado continua no ar; só não dá para publicar de novo daqui.',
 };
 
+const CARTESIA: ChaveSimples = {
+  servico: 'Cartesia',
+  acaoSalvar: 'save_cartesia_key',
+  acaoRemover: 'remove_cartesia_key',
+  placeholder: 'Cole a chave (sk_car_...)',
+  dica: <>Gere a chave em <strong>play.cartesia.ai</strong> › API Keys. A conta precisa ter a voz
+    <strong> João</strong>, a mesma das apresentações da skill. Fica criptografada no banco, como as demais.</>,
+  detalhe: 'Voz João, Sonic 3.5',
+  conectadaTexto: 'A narração das apresentações sai na voz da Cartesia.',
+  removerTexto: 'A chave sai do cofre. As falas já gravadas continuam; as novas saem na voz de reserva (Kokoro).',
+};
+
+function CartesiaIntegrationCard(props: {
+  api: ReturnType<typeof useApi>;
+  inicial: EstadoIntegracao;
+  onEstado: (e: EstadoIntegracao) => void;
+}) {
+  return <ChaveSimplesCard {...props} c={CARTESIA} />;
+}
+
 function GithubHubIntegrationCard(props: {
   api: ReturnType<typeof useApi>;
   inicial: EstadoIntegracao;
@@ -2374,6 +2394,16 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
       setEvolution(d);
       setEstados(m => ({ ...m, evolution: estadoDaEvolution(d) }));
     }).catch(() => {});
+    api('?action=cartesia_config').then(d => {
+      if (!vivo || !d) return;
+      setEstados(m => ({ ...m, cartesia: {
+        temChave: !!d.has_key,
+        conectada: !!d.connected,
+        detalhe: d.has_key ? 'Voz João, Sonic 3.5' : null,
+        em: d.updated_at ?? null,
+        carregando: false,
+      } }));
+    }).catch(() => {});
     api('?action=github_hub_config').then(d => {
       if (!vivo || !d) return;
       setEstados(m => ({ ...m, github_hub: {
@@ -2444,6 +2474,18 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
             onAlternar={() => alternar('fireflies')}>
             <FirefliesIntegrationCard api={api} inicial={estadoDe('fireflies')}
               onEstado={e => anotar('fireflies', e)} />
+          </LinhaIntegracao>
+
+          <LinhaIntegracao
+            nome="Cartesia"
+            categoria="Apresentações"
+            descricao="A voz que narra as apresentações. Sem ela, a narração sai na voz de reserva (Kokoro)."
+            logo={<span className="integracao-logo" style={{ background: 'var(--gray4)', border: '1px solid var(--gray3)', color: 'var(--black)' }}><IconMicrofone size={17} /></span>}
+            estado={estadoDe('cartesia')}
+            aberta={aberta === 'cartesia'}
+            onAlternar={() => alternar('cartesia')}>
+            <CartesiaIntegrationCard api={api} inicial={estadoDe('cartesia')}
+              onEstado={e => anotar('cartesia', e)} />
           </LinhaIntegracao>
 
           <LinhaIntegracao

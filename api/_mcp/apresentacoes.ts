@@ -14,7 +14,7 @@
 import { handleAdminData, registrarAuditoria } from '../_admin-handler.js';
 import { enderecoDoPortal } from '../_email.js';
 import { preencherProposta } from '../_proposta-ia.js';
-import { chaveDoTrecho, duracoesDosTrechos, narrarTrecho } from '../_narracao.js';
+import { narrarApresentacao } from '../_narracao.js';
 import { roteiroDaApresentacao } from '../../src/lib/proposta/apresentacao/montar.js';
 import { slidesDaApresentacao, semMarca } from '../../src/lib/proposta/apresentacao/slides.js';
 import { APRESENTADO_POR, VALIDADE_DIAS, type DadosProposta } from '../../src/lib/proposta/tipos.js';
@@ -277,9 +277,9 @@ export const FERRAMENTAS_DE_APRESENTACAO: Ferramenta<Ctx>[] = [
   {
     name: 'narrar_apresentacao',
     title: 'Gerar a voz de uma apresentação',
-    description: 'Gera, na voz da casa (Kokoro), os trechos do roteiro que ainda não têm áudio. Faz o que couber '
-      + 'em cerca de um minuto e meio e diz quantos faltam: chamar de novo continua de onde parou. Trecho que '
-      + 'não mudou nunca é gerado de novo.',
+    description: 'Gera, na voz da casa (Cartesia, com o Kokoro de reserva), os trechos do roteiro que ainda não '
+      + 'têm áudio. Faz o que couber em cerca de um minuto e meio e diz quantos faltam: chamar de novo continua '
+      + 'de onde parou. Trecho que não mudou nunca é gerado de novo.',
     inputSchema: {
       type: 'object', required: ['proposta_id'],
       properties: { proposta_id: { type: 'integer', description: 'O id da proposta.' } },
@@ -288,30 +288,18 @@ export const FERRAMENTAS_DE_APRESENTACAO: Ferramenta<Ctx>[] = [
     acoes: ['proposta_dados', 'narrar_trecho'],
     async executar(a, ctx) {
       const { id, dados } = await propostaDe(ctx, a.proposta_id);
-      const inicio = Date.now();
-      const trechos = roteiroDaApresentacao(dados).map(([k, texto]) => ({ k, texto, chave: chaveDoTrecho(texto) }));
-      const gravadas = await duracoesDosTrechos(ctx.db, trechos.map(t => t.chave));
-      const faltando = [...new Map(trechos.filter(t => !gravadas[t.chave]).map(t => [t.chave, t])).values()];
-      const erros: string[] = [];
-      let feitos = 0;
-      for (const t of faltando) {
-        if (Date.now() - inicio > ORCAMENTO_DA_VOZ_MS) break;
-        const r = await narrarTrecho(ctx.db, t.texto);
-        if (r.ok) feitos += 1;
-        else erros.push(`${t.k}: ${r.erro}`);
-      }
-      const agora = await duracoesDosTrechos(ctx.db, trechos.map(t => t.chave));
-      const comVoz = trechos.filter(t => agora[t.chave]).length;
+      const v = await narrarApresentacao(ctx.db, dados, ORCAMENTO_DA_VOZ_MS);
       return {
         proposta_id: id,
-        trechos: trechos.length,
-        com_voz: comVoz,
-        faltam: trechos.length - comVoz,
-        gerados_agora: feitos,
-        segundos_de_audio: Math.round(trechos.reduce((s, t) => s + (agora[t.chave] ?? 0), 0)),
-        ...(erros.length ? { erros: erros.slice(0, 5) } : {}),
-        proximo: trechos.length - comVoz > 0 && !erros.length
-          ? 'Faltam trechos: chame narrar_apresentacao de novo.'
+        trechos: v.total,
+        com_voz: v.comVoz,
+        faltam: v.faltam,
+        ...(v.faltam > 0 ? { reserva_completa: v.reserva } : {}),
+        ...(v.erro ? { erro: v.erro } : {}),
+        proximo: v.faltam > 0
+          ? (v.reserva
+            ? 'A Cartesia não gerou tudo: a apresentação toca inteira na voz de reserva. Chame narrar_apresentacao de novo mais tarde.'
+            : 'Faltam trechos: chame narrar_apresentacao de novo.')
           : 'Voz pronta. compartilhar_apresentacao dá o link.',
       };
     },

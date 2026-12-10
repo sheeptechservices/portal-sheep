@@ -185,6 +185,10 @@ export function IconCheck({ size = 14 }: { size?: number }) {
 export function IconMenos({ size = 14 }: { size?: number }) {
   return <Ico size={size}><path d="M6 12h12" /></Ico>;
 }
+// Voz e narração - microfone de cápsula com o arco e o pé.
+export function IconMicrofone({ size = 14 }: { size?: number }) {
+  return <Ico size={size}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M9 21h6" /></Ico>;
+}
 // Aprovado / salvo com sucesso.
 export function IconCheckCircle({ size = 14 }: { size?: number }) {
   return <Ico size={size}><circle cx="12" cy="12" r="9" /><path d="M8 12.3l2.7 2.7L16.2 9.4" /></Ico>;

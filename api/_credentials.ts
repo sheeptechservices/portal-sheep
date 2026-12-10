@@ -572,3 +572,27 @@ async function chavePodeEnviar(chave: string): Promise<{ ok: boolean; error?: st
     return { ok: false, error: e?.message || 'Sem conexão com o Resend.' };
   }
 }
+
+// ── Cartesia: a voz principal da narração ──────────────────────────────────
+/** Identificador da Cartesia no cofre. */
+export const CARTESIA_KEY = 'cartesia';
+/** A versão da API da Cartesia que o portal fala. */
+export const CARTESIA_VERSAO = '2026-08-14';
+
+/** A chave da Cartesia vale se a API devolve a voz da casa com ela: confere a
+ *  chave e a voz numa ida só. */
+export async function validateCartesiaKey(apiKey: string, vozId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!apiKey || !apiKey.trim()) return { ok: false, error: 'Chave ausente.' };
+  try {
+    const r = await fetch(`https://api.cartesia.ai/voices/${encodeURIComponent(vozId)}`, {
+      headers: { Authorization: `Bearer ${apiKey.trim()}`, 'Cartesia-Version': CARTESIA_VERSAO },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (r.status === 401 || r.status === 403) return { ok: false, error: 'A Cartesia recusou a chave.' };
+    if (r.status === 404) return { ok: false, error: 'A chave vale, mas a voz da casa não foi encontrada nesta conta.' };
+    if (!r.ok) return { ok: false, error: `A Cartesia respondeu ${r.status}.` };
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'A Cartesia não respondeu. Tente de novo.' };
+  }
+}

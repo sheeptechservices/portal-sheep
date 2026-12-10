@@ -8,20 +8,25 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type { DadosProposta } from '../tipos';
 import { roteiroDaApresentacao, type Narracao } from './montar';
-import { assinaturaDoTrecho, enderecoDoAudio } from './voz';
+import { ORDEM_DAS_VOZES, assinaturaDoTrecho, enderecoDoAudio, vozDosTrechos, type NomeDaVoz } from './voz';
 
-/** A chave de um trecho, no navegador. A mesma conta do servidor. */
-export async function chaveDoTrecho(texto: string): Promise<string> {
-  const bytes = new TextEncoder().encode(assinaturaDoTrecho(texto));
+/** A chave de um trecho numa voz, no navegador. A mesma conta do servidor. */
+export async function chaveDoTrecho(texto: string, voz: NomeDaVoz = 'cartesia'): Promise<string> {
+  const bytes = new TextEncoder().encode(assinaturaDoTrecho(texto, voz));
   const hash = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Os trechos da proposta, cada um com a chave dele. */
-export async function trechosComChave(d: DadosProposta): Promise<{ trecho: string; texto: string; chave: string }[]> {
+/** Os trechos da proposta, cada um com a chave dele em cada voz. `chave` é a
+ *  da voz principal. */
+export async function trechosComChave(d: DadosProposta)
+  : Promise<{ trecho: string; texto: string; chave: string; chaves: Record<NomeDaVoz, string> }[]> {
   const roteiro = roteiroDaApresentacao(d);
-  const chaves = await Promise.all(roteiro.map(([, texto]) => chaveDoTrecho(texto)));
-  return roteiro.map(([trecho, texto], i) => ({ trecho, texto, chave: chaves[i] }));
+  return Promise.all(roteiro.map(async ([trecho, texto]) => {
+    const pares = await Promise.all(ORDEM_DAS_VOZES.map(async v => [v, await chaveDoTrecho(texto, v)] as const));
+    const chaves = Object.fromEntries(pares) as Record<NomeDaVoz, string>;
+    return { trecho, texto, chave: chaves[ORDEM_DAS_VOZES[0]], chaves };
+  }));
 }
 
 /** As durações dos trechos já gravados. Público: o link do cliente pergunta
@@ -44,8 +49,12 @@ export async function duracoes(chaves: string[]): Promise<Record<string, number>
 /** A narração gravada da proposta, no formato que o motor toca. */
 export async function narracaoDaProposta(d: DadosProposta): Promise<Narracao> {
   const trechos = await trechosComChave(d);
-  const gravadas = await duracoes([...new Set(trechos.map(t => t.chave))]);
-  return Object.fromEntries(trechos
-    .filter(t => gravadas[t.chave])
-    .map(t => [t.trecho, [enderecoDoAudio(window.location.origin, t.chave), gravadas[t.chave]]]));
+  const gravadas = await duracoes([...new Set(trechos.flatMap(t => Object.values(t.chaves)))]);
+  const vozes = vozDosTrechos(trechos, gravadas);
+  return Object.fromEntries(trechos.flatMap((t, i) => {
+    const v = vozes[i];
+    if (!v) return [];
+    const chave = t.chaves[v];
+    return [[t.trecho, [enderecoDoAudio(window.location.origin, chave), gravadas[chave]]]];
+  }));
 }

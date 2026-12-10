@@ -25,6 +25,7 @@ import {
 import { semMarca } from '../src/lib/proposta/apresentacao/slides.js';
 import type { DadosProposta } from '../src/lib/proposta/tipos.js';
 import { chaveDoTrecho } from './_narracao.js';
+import { ORDEM_DAS_VOZES, vozDosTrechos, type NomeDaVoz } from '../src/lib/proposta/apresentacao/voz.js';
 
 /** Identificador do token do GitHub no cofre. */
 export const GITHUB_HUB_KEY = 'github_hub';
@@ -102,17 +103,25 @@ async function lerBase(): Promise<BaseDaApresentacao> {
 /** A narração gravada, embutida no arquivo: o hub publica um arquivo só, que
  *  toca a voz sem depender do portal. */
 async function narracaoEmbutida(db: Client, d: DadosProposta): Promise<Narracao> {
-  const trechos = roteiroDaApresentacao(d).map(([k, texto]) => ({ k, chave: chaveDoTrecho(texto) }));
+  const trechos = roteiroDaApresentacao(d).map(([k, texto]) => ({
+    k,
+    chaves: Object.fromEntries(ORDEM_DAS_VOZES.map(v => [v, chaveDoTrecho(texto, v)])) as Record<NomeDaVoz, string>,
+  }));
   if (!trechos.length) return {};
-  const chaves = [...new Set(trechos.map(t => t.chave))];
+  const chaves = [...new Set(trechos.flatMap(t => Object.values(t.chaves)))];
   const r = await db.execute({
     sql: `SELECT chave, base64, duracao FROM narracao_trechos WHERE chave IN (${chaves.map(() => '?').join(',')})`,
     args: chaves,
   }).catch(() => ({ rows: [] as Record<string, unknown>[] }));
   const porChave = new Map(r.rows.map(x => [String(x.chave), x]));
-  return Object.fromEntries(trechos.filter(t => porChave.has(t.chave)).map(t => {
-    const x = porChave.get(t.chave)!;
-    return [t.k, [`data:audio/mpeg;base64,${String(x.base64)}`, Number(x.duracao)]];
+  // Uma voz só na apresentação inteira: a mesma regra do link do cliente.
+  const gravadas = Object.fromEntries([...porChave].map(([c, x]) => [c, Number(x.duracao)]));
+  const vozes = vozDosTrechos(trechos, gravadas);
+  return Object.fromEntries(trechos.flatMap((t, i) => {
+    const v = vozes[i];
+    if (!v) return [];
+    const x = porChave.get(t.chaves[v])!;
+    return [[t.k, [`data:audio/mpeg;base64,${String(x.base64)}`, Number(x.duracao)]]];
   }));
 }
 

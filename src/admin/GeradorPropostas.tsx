@@ -985,7 +985,7 @@ function PassoDaNarracao({ d, onChange, api }: {
 
   // A voz é gravada pelo texto final de cada trecho: o que a proposta grava é
   // `limpar(d, false)`, e é dele que saem as chaves.
-  const [trechos, setTrechos] = useState<{ trecho: string; texto: string; chave: string }[]>([]);
+  const [trechos, setTrechos] = useState<Awaited<ReturnType<typeof trechosComChave>>>([]);
   const [gravadas, setGravadas] = useState<Record<string, number>>({});
   const [gerando, setGerando] = useState<{ feitos: number; total: number } | null>(null);
   useEffect(() => {
@@ -993,7 +993,7 @@ function PassoDaNarracao({ d, onChange, api }: {
     // Um respiro depois da digitação: cada letra mudaria a chave de um trecho.
     const t = setTimeout(async () => {
       const lista = await trechosComChave(limpar(d, false));
-      const ja = await duracoes([...new Set(lista.map(x => x.chave))]);
+      const ja = await duracoes([...new Set(lista.flatMap(x => Object.values(x.chaves)))]);
       if (!vivo) return;
       setTrechos(lista);
       setGravadas(g => ({ ...g, ...ja }));
@@ -1010,6 +1010,7 @@ function PassoDaNarracao({ d, onChange, api }: {
     const pendentes = [...new Map(faltam.map(t => [t.chave, t])).values()];
     setGerando({ feitos: 0, total: pendentes.length });
     const erros: string[] = [];
+    let naReserva = 0;
     let feitos = 0;
     // Dois de cada vez: o serviço de voz fala um trecho por vez, e o segundo
     // pedido já espera na fila dele, sem o vão da ida e volta entre um e outro.
@@ -1017,8 +1018,10 @@ function PassoDaNarracao({ d, onChange, api }: {
     const trabalhar = async () => {
       for (let t = fila.shift(); t; t = fila.shift()) {
         const r = await api('', 'POST', { action: 'narrar_trecho', texto: t.texto }).catch(() => null);
-        if (r?.chave) setGravadas(g => ({ ...g, [r.chave]: Number(r.duracao) }));
-        else erros.push(r?.error ?? 'A conexão caiu.');
+        if (r?.chave) {
+          setGravadas(g => ({ ...g, [r.chave]: Number(r.duracao) }));
+          if (r.voz === 'kokoro') naReserva += 1;
+        } else erros.push(r?.error ?? 'A conexão caiu.');
         feitos += 1;
         setGerando({ feitos, total: pendentes.length });
       }
@@ -1027,6 +1030,9 @@ function PassoDaNarracao({ d, onChange, api }: {
     setGerando(null);
     if (erros.length) {
       toast('error', `${erros.length} ${erros.length === 1 ? 'trecho ficou' : 'trechos ficaram'} sem voz`, erros[0]);
+    } else if (naReserva) {
+      toast('error', 'A Cartesia não respondeu',
+        `${naReserva} ${naReserva === 1 ? 'trecho saiu' : 'trechos saíram'} na voz de reserva. Gravar a proposta de novo tenta a Cartesia outra vez.`);
     } else {
       toast('success', 'Narração gravada', 'O modo apresentação toca a voz no portal e no link do cliente.');
     }
@@ -1035,7 +1041,11 @@ function PassoDaNarracao({ d, onChange, api }: {
   const situacao = (k: string) => {
     const t = trechos.find(x => x.trecho === k);
     if (!t) return undefined;
-    return gravadas[t.chave] ? `Com voz, ${gravadas[t.chave].toFixed(1).replace('.', ',')} s` : 'Sem voz ainda';
+    const s = (n: number) => `${n.toFixed(1).replace('.', ',')} s`;
+    if (gravadas[t.chave]) return `Com voz, ${s(gravadas[t.chave])}`;
+    // A voz de reserva (Kokoro) vale até a Cartesia gerar este trecho.
+    if (gravadas[t.chaves.kokoro]) return `Na voz de reserva, ${s(gravadas[t.chaves.kokoro])}`;
+    return 'Sem voz ainda';
   };
 
   return (

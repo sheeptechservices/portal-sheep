@@ -1,22 +1,27 @@
 // ─────────────────────────────────────────────────────────────────────────────
-//  A narração das apresentações: a voz do Kokoro, gerada na VPS e guardada aqui.
+//  A narração das apresentações: a voz gerada e guardada aqui.
 //
-//  O Kokoro não cabe numa função da Vercel (modelo de 300 MB, Python e espeak),
-//  então ele roda na VPS da Sheep, ao lado do bot (`servicos/voz`). O portal
-//  pede cada trecho a ele e guarda o mp3 pela chave que sai do próprio texto
-//  (ver `src/lib/proposta/apresentacao/voz`): um trecho que não mudou nunca é
-//  pedido de novo.
+//  A voz principal é a Cartesia (João, Sonic 3.5), a mesma da skill de
+//  apresentações, em mp3 de 44,1 kHz a 128 kbps. A chave fica no cofre
+//  (Configurações > Integrações).
 //
-//  Sem chave entre os dois: cada pedido leva um tíquete de uso único, criado
-//  aqui na hora, que o serviço de voz confere de volta no portal
-//  (`voz-ticket`) e que morre no uso ou em dois minutos.
+//  A reserva é o Kokoro, que roda na VPS da Sheep, ao lado do bot
+//  (`servicos/voz`): ele não cabe numa função da Vercel (modelo de 300 MB,
+//  Python e espeak). Sem chave entre os dois: cada pedido leva um tíquete de
+//  uso único, criado aqui na hora, que o serviço de voz confere de volta no
+//  portal (`voz-ticket`) e que morre no uso ou em dois minutos. O áudio dele
+//  sai em mp3 mono de 24 kHz a 64 kbps.
 //
-//  O áudio sai em mp3 mono de 24 kHz a 64 kbps: é a faixa de voz, e um trecho
-//  de dez segundos fica perto de 80 kB.
+//  Cada trecho é guardado pela chave que sai do próprio texto e da voz (ver
+//  `src/lib/proposta/apresentacao/voz`): um trecho que não mudou nunca é
+//  pedido de novo, e as duas vozes moram lado a lado.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Client } from '@libsql/client';
 import { createHash, randomBytes } from 'crypto';
-import { VOZ, assinaturaDoTrecho, chaveValida, textoParaVoz } from '../src/lib/proposta/apresentacao/voz.js';
+import {
+  ORDEM_DAS_VOZES, VOZES, assinaturaDoTrecho, chaveValida, textoParaVoz, type NomeDaVoz,
+} from '../src/lib/proposta/apresentacao/voz.js';
+import { CARTESIA_KEY, CARTESIA_VERSAO, getIntegrationCredential } from './_credentials.js';
 import { roteiroDaApresentacao } from '../src/lib/proposta/apresentacao/montar.js';
 import type { DadosProposta } from '../src/lib/proposta/tipos.js';
 
@@ -25,8 +30,8 @@ import type { DadosProposta } from '../src/lib/proposta/tipos.js';
 const SERVICO_DE_VOZ = (process.env.VOZ_URL ?? 'https://evolutionapi.sheeptechnology.com.br').replace(/\/+$/, '');
 const VIDA_DO_TICKET_MS = 2 * 60_000;
 
-export const chaveDoTrecho = (texto: string) =>
-  createHash('sha256').update(assinaturaDoTrecho(texto), 'utf8').digest('hex');
+export const chaveDoTrecho = (texto: string, voz: NomeDaVoz = 'cartesia') =>
+  createHash('sha256').update(assinaturaDoTrecho(texto, voz), 'utf8').digest('hex');
 
 let tabelaPronta: Promise<unknown> | null = null;
 
@@ -118,26 +123,50 @@ export async function queimarTicket(db: Client, ticket: unknown): Promise<boolea
   return r.rows.length === 1;
 }
 
-/**
- * O trecho narrado: o que já está gravado, ou gerado agora no serviço de voz.
- * Devolve a chave e a duração, que é o que a apresentação precisa para tocar.
- */
-export async function narrarTrecho(db: Client, texto: string)
-  : Promise<{ ok: true; chave: string; duracao: number; nova: boolean } | { ok: false; status: number; erro: string }> {
-  const fala = textoParaVoz(texto);
-  if (fala.length < 2) return { ok: false, status: 400, erro: 'Trecho sem texto.' };
-  if (fala.length > 600) return { ok: false, status: 400, erro: 'Trecho longo demais para um só áudio. Divida em frases menores.' };
-  await garantirTabela(db);
-  const chave = chaveDoTrecho(texto);
-  const ja = await db.execute({ sql: 'SELECT duracao FROM narracao_trechos WHERE chave = ?', args: [chave] });
-  if (ja.rows[0]) return { ok: true, chave, duracao: Number(ja.rows[0].duracao), nova: false };
+type Gerado = { ok: true; bytes: Uint8Array } | { ok: false; status: number; erro: string };
 
+/** O trecho na voz da Cartesia. Sem chave no cofre, nem tenta. */
+async function gerarNaCartesia(db: Client, fala: string): Promise<Gerado> {
+  const cred = await getIntegrationCredential(db, CARTESIA_KEY).catch(() => null);
+  if (!cred?.value) return { ok: false, status: 503, erro: 'A Cartesia não está conectada em Configurações > Integrações.' };
+  const v = VOZES.cartesia;
+  let r: Response;
+  try {
+    r = await fetch('https://api.cartesia.ai/tts/bytes', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cred.value}`,
+        'Cartesia-Version': CARTESIA_VERSAO,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model_id: v.modelo,
+        transcript: fala,
+        voice: { id: v.id },
+        language: v.idioma,
+        output_format: { container: 'mp3', sample_rate: 44100, bit_rate: 128000 },
+      }),
+      signal: AbortSignal.timeout(45_000),
+    });
+  } catch {
+    return { ok: false, status: 502, erro: 'A Cartesia não respondeu.' };
+  }
+  if (!r.ok) {
+    const corpo = await r.text().catch(() => '');
+    console.error('[narracao] cartesia', r.status, corpo.slice(0, 300));
+    return { ok: false, status: 502, erro: `A Cartesia respondeu ${r.status}.` };
+  }
+  return { ok: true, bytes: new Uint8Array(await r.arrayBuffer()) };
+}
+
+/** O trecho na voz do Kokoro, pelo serviço da VPS. */
+async function gerarNoKokoro(db: Client, fala: string): Promise<Gerado> {
   let r: Response;
   try {
     r = await fetch(`${SERVICO_DE_VOZ}/voz/falar`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto: fala, voz: VOZ.id, ticket: await criarTicket(db) }),
+      body: JSON.stringify({ texto: fala, voz: VOZES.kokoro.id, ticket: await criarTicket(db) }),
       // O Kokoro leva alguns segundos por trecho, e os pedidos fazem fila lá.
       signal: AbortSignal.timeout(90_000),
     });
@@ -149,20 +178,57 @@ export async function narrarTrecho(db: Client, texto: string)
     console.error('[narracao] servico de voz', r.status, corpo.slice(0, 300));
     return { ok: false, status: 502, erro: `O serviço de voz respondeu ${r.status}.` };
   }
-  const bytes = new Uint8Array(await r.arrayBuffer());
-  const duracao = duracaoDoMp3(bytes);
-  if (!duracao) return { ok: false, status: 502, erro: 'O serviço de voz devolveu um áudio vazio.' };
+  return { ok: true, bytes: new Uint8Array(await r.arrayBuffer()) };
+}
+
+type Narrado = { ok: true; chave: string; duracao: number; nova: boolean; voz: NomeDaVoz }
+  | { ok: false; status: number; erro: string };
+
+/** Um trecho numa voz: o que já está gravado, ou gerado agora e guardado. */
+async function narrarNaVoz(db: Client, texto: string, voz: NomeDaVoz): Promise<Narrado> {
+  const fala = textoParaVoz(texto);
+  await garantirTabela(db);
+  const chave = chaveDoTrecho(texto, voz);
+  const ja = await db.execute({ sql: 'SELECT duracao FROM narracao_trechos WHERE chave = ?', args: [chave] });
+  if (ja.rows[0]) return { ok: true, chave, duracao: Number(ja.rows[0].duracao), nova: false, voz };
+  const g = voz === 'cartesia' ? await gerarNaCartesia(db, fala) : await gerarNoKokoro(db, fala);
+  if (!g.ok) return g;
+  const duracao = duracaoDoMp3(g.bytes);
+  if (!duracao) return { ok: false, status: 502, erro: 'A voz voltou com um áudio vazio.' };
   await db.execute({
     sql: `INSERT INTO narracao_trechos (chave, texto, base64, duracao, criado_em) VALUES (?,?,?,?,?)
           ON CONFLICT(chave) DO NOTHING`,
-    args: [chave, fala, Buffer.from(bytes).toString('base64'), duracao, new Date().toISOString()],
+    args: [chave, fala, Buffer.from(g.bytes).toString('base64'), duracao, new Date().toISOString()],
   });
-  return { ok: true, chave, duracao, nova: true };
+  return { ok: true, chave, duracao, nova: true, voz };
+}
+
+/** O texto que a voz aceita, ou o motivo de não aceitar. */
+function falaRecusada(texto: string): string | null {
+  const fala = textoParaVoz(texto);
+  if (fala.length < 2) return 'Trecho sem texto.';
+  if (fala.length > 600) return 'Trecho longo demais para um só áudio. Divida em frases menores.';
+  return null;
+}
+
+/**
+ * O trecho narrado: na Cartesia, e no Kokoro quando ela falha. Devolve a
+ * chave, a duração e a voz que ficou, que é o que a tela precisa.
+ */
+export async function narrarTrecho(db: Client, texto: string): Promise<Narrado> {
+  const recusa = falaRecusada(texto);
+  if (recusa) return { ok: false, status: 400, erro: recusa };
+  let ultimo: Narrado | null = null;
+  for (const voz of ORDEM_DAS_VOZES) {
+    ultimo = await narrarNaVoz(db, texto, voz);
+    if (ultimo.ok) return ultimo;
+  }
+  return ultimo ?? { ok: false, status: 502, erro: 'Nenhuma voz respondeu.' };
 }
 
 /** As durações dos trechos já gravados, entre as chaves pedidas. */
 export async function duracoesDosTrechos(db: Client, chaves: unknown): Promise<Record<string, number>> {
-  const lista = (Array.isArray(chaves) ? chaves : []).filter(chaveValida).slice(0, 80) as string[];
+  const lista = (Array.isArray(chaves) ? chaves : []).filter(chaveValida).slice(0, 160) as string[];
   if (!lista.length) return {};
   await garantirTabela(db);
   const r = await db.execute({
@@ -182,31 +248,50 @@ export async function audioDoTrecho(db: Client, chave: string): Promise<Buffer |
 }
 
 /**
- * A voz que falta numa apresentação inteira: os trechos do roteiro sem áudio,
- * dois de cada vez, dentro do orçamento de tempo. Trecho que não mudou nunca é
- * pedido de novo, então chamar de novo continua de onde parou.
+ * A voz que falta numa apresentação inteira, dentro do orçamento de tempo.
+ * Trecho que não mudou nunca é pedido de novo, então chamar de novo continua
+ * de onde parou.
  *
- * É o que impede o link do cliente de sair mudo: antes a voz era um botão do
- * gerador que dava para esquecer, e a apresentação ia sem narração.
+ * Primeiro tudo na Cartesia. Se algum trecho não sair nela, a apresentação
+ * inteira ganha também a voz do Kokoro: quem toca é uma voz só (ver
+ * `vozDosTrechos`), e a reserva tem de estar completa para valer. A próxima
+ * chamada tenta de novo a Cartesia no que faltou, e quando ela fecha, a
+ * apresentação passa a tocar nela.
  */
 export async function narrarApresentacao(db: Client, dados: DadosProposta, orcamentoMs = 90_000):
-  Promise<{ total: number; comVoz: number; faltam: number; erro: string | null }> {
+  Promise<{ total: number; comVoz: number; faltam: number; reserva: boolean; erro: string | null }> {
   const inicio = Date.now();
-  const trechos = roteiroDaApresentacao(dados).map(([, texto]) => ({ texto, chave: chaveDoTrecho(texto) }));
-  const unicos = [...new Map(trechos.map(t => [t.chave, t])).values()];
-  const gravadas = await duracoesDosTrechos(db, unicos.map(t => t.chave));
-  const fila = unicos.filter(t => !gravadas[t.chave]);
-  let feitos = 0;
+  const textos = [...new Set(roteiroDaApresentacao(dados).map(([, texto]) => texto))]
+    .filter(t => !falaRecusada(t));
   let erro: string | null = null;
-  const trabalhar = async () => {
-    for (let t = fila.shift(); t; t = fila.shift()) {
-      if (Date.now() - inicio > orcamentoMs) { fila.unshift(t); return; }
-      const r = await narrarTrecho(db, t.texto).catch(() => null);
-      if (r?.ok) feitos += 1;
-      else erro = r && !r.ok ? r.erro : 'O serviço de voz não respondeu.';
-    }
+
+  // Dois de cada vez: o segundo pedido já espera enquanto o primeiro volta.
+  const rodar = async (voz: NomeDaVoz, fila: string[]) => {
+    const feitos = new Set<string>();
+    const trabalhar = async () => {
+      for (let t = fila.shift(); t !== undefined; t = fila.shift()) {
+        if (Date.now() - inicio > orcamentoMs) return;
+        const r = await narrarNaVoz(db, t, voz).catch(() => null);
+        if (r?.ok) feitos.add(t);
+        else erro = r && !r.ok ? r.erro : 'A voz não respondeu.';
+      }
+    };
+    await Promise.all([trabalhar(), trabalhar()]);
+    return feitos;
   };
-  await Promise.all([trabalhar(), trabalhar()]);
-  const faltam = unicos.length - Object.keys(gravadas).length - feitos;
-  return { total: unicos.length, comVoz: unicos.length - faltam, faltam, erro: faltam > 0 ? erro : null };
+
+  const chavesDe = (voz: NomeDaVoz) => textos.map(t => chaveDoTrecho(t, voz));
+  const jaCartesia = await duracoesDosTrechos(db, chavesDe('cartesia'));
+  const semCartesia = textos.filter(t => !jaCartesia[chaveDoTrecho(t, 'cartesia')]);
+  const feitosCartesia = await rodar('cartesia', [...semCartesia]);
+  const faltam = semCartesia.length - feitosCartesia.size;
+
+  let reserva = false;
+  if (faltam > 0) {
+    const jaKokoro = await duracoesDosTrechos(db, chavesDe('kokoro'));
+    const semKokoro = textos.filter(t => !jaKokoro[chaveDoTrecho(t, 'kokoro')]);
+    const feitosKokoro = await rodar('kokoro', [...semKokoro]);
+    reserva = feitosKokoro.size === semKokoro.length;
+  }
+  return { total: textos.length, comVoz: textos.length - faltam, faltam, reserva, erro: faltam > 0 ? erro : null };
 }
