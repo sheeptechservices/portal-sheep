@@ -19327,6 +19327,21 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   transition: transform var(--transition-spring), box-shadow var(--transition-spring);
 }
 .prop-publica-baixar:hover { transform: translateY(-2px); box-shadow: var(--shadow-card-hover); }
+/* O PDF da apresentação: o botão no canto, e o erro ao lado dele quando a
+   conversão falha. Fica acima do deck, que ocupa a janela inteira. */
+.prop-publica-pdf {
+  position: fixed; right: 16px; bottom: 16px; z-index: 5;
+  display: flex; align-items: center; gap: 10px;
+}
+.prop-publica-baixar.estatico { position: static; }
+/* Com o botão dentro do deck, sobra só o aviso de erro, no meio, acima da barra. */
+.prop-publica-pdf.na-barra { left: 0; right: 0; justify-content: center; bottom: 72px; pointer-events: none; }
+.prop-publica-baixar:disabled { cursor: default; opacity: .85; transform: none; }
+.prop-publica-pdf-erro {
+  max-width: 280px; padding: 8px 12px; border-radius: var(--radius-md);
+  background: var(--white); border: 1px solid var(--gray3); box-shadow: var(--shadow-card);
+  font-size: 12px; color: var(--red);
+}
 .prop-publica-cartao {
   display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
   padding: 32px 28px; margin: 0 16px; border-radius: var(--radius-lg);

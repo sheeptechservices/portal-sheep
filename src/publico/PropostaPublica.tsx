@@ -11,9 +11,10 @@
 //  (PowerPoint, Keynote) aparece como o arquivo para baixar.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState } from 'react';
-import { IconDownload } from '../components/icons';
+import { IconDownload, IconSpinner } from '../components/icons';
 import { htmlDaProposta } from '../lib/proposta/gerar';
 import { abreNaPrevia, baixarPartes, salvarArquivo } from '../lib/proposta/arquivo';
+import { baixarPdfDaProposta } from '../lib/proposta/pdf';
 import type { DadosProposta } from '../lib/proposta/tipos';
 
 interface ArquivoDoLink { nome: string; tipo: string; partes: number; cliente: string }
@@ -32,7 +33,69 @@ export default function PropostaPublica({ token }: { token: string }) {
   const [arquivo, setArquivo] = useState<(ArquivoDoLink & { base64: string; url: string }) | null>(null);
   const [titulo, setTitulo] = useState('Proposta · Sheep Technology');
   const [erro, setErro] = useState('');
+  /** A proposta do gerador, para montar o PDF quando o cliente pedir. */
+  const [dados, setDados] = useState<DadosProposta | null>(null);
+  const [baixando, setBaixando] = useState(false);
+  const [erroDoPdf, setErroDoPdf] = useState('');
   const quadro = useRef<HTMLIFrameElement>(null);
+  /** O botão de PDF entrou na barra de controles do próprio deck. Sem a barra
+   *  (o deck antigo), ele fica no canto da página. */
+  const [naBarra, setNaBarra] = useState(false);
+  const botaoNoDeck = useRef<HTMLButtonElement | null>(null);
+  const baixarAgora = useRef<() => void>(() => {});
+
+  /** O PDF da proposta: o mesmo HTML, na versão leve (sem som), convertido
+   *  no servidor. Leva alguns segundos, e o botão gira enquanto isso. */
+  async function baixarPdf() {
+    if (!dados || baixando) return;
+    setBaixando(true);
+    setErroDoPdf('');
+    const leve = await htmlDaProposta(dados, { leve: true });
+    const nome = `Proposta - ${dados.cliente || 'Sheep Technology'}`.replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    const r = leve ? await baixarPdfDaProposta(leve, nome, undefined, token) : { ok: false as const, erro: 'Não foi possível montar o PDF.' };
+    setBaixando(false);
+    if (!r.ok) setErroDoPdf(r.erro);
+  }
+  baixarAgora.current = () => void baixarPdf();
+
+  /**
+   * Põe o botão de PDF na barra de controles da apresentação, ao lado da tela
+   * cheia, com a classe e o traço dos vizinhos: no canto da página ele cobriria
+   * esses mesmos controles. O deck é da casa e mora na mesma origem.
+   */
+  function porNaBarra() {
+    const doc = quadro.current?.contentDocument;
+    const barra = doc?.getElementById('ctrl');
+    if (!doc || !barra || deFora) return;
+    if (!doc.getElementById('b-pdf')) {
+      const estilo = doc.createElement('style');
+      estilo.textContent = '@keyframes pdfgira{to{transform:rotate(360deg)}}#b-pdf .gira{animation:pdfgira .8s linear infinite;transform-origin:center}'
+        + '@media (prefers-reduced-motion: reduce){#b-pdf .gira{animation:none}}';
+      doc.head.appendChild(estilo);
+      const b = doc.createElement('button');
+      b.id = 'b-pdf';
+      b.className = 'ixb';
+      b.type = 'button';
+      b.setAttribute('aria-label', 'Baixar em PDF');
+      b.title = 'Baixar em PDF';
+      b.addEventListener('click', () => baixarAgora.current());
+      barra.insertBefore(b, doc.getElementById('b-full') ?? null);
+      botaoNoDeck.current = b;
+    }
+    setNaBarra(true);
+  }
+
+  // O desenho do botão no deck acompanha o estado: a seta de baixar, ou o giro
+  // enquanto o PDF é montado.
+  useEffect(() => {
+    const b = botaoNoDeck.current;
+    if (!b) return;
+    const svg = (miolo: string, classe = '') => `<svg class="ic${classe}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${miolo}</svg>`;
+    b.innerHTML = baixando
+      ? svg('<path d="M21 12a9 9 0 1 1-6.2-8.6"/>', ' gira')
+      : svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>');
+    b.disabled = baixando;
+  }, [baixando, naBarra]);
 
   useEffect(() => {
     let vivo = true;
@@ -62,6 +125,7 @@ export default function PropostaPublica({ token }: { token: string }) {
         if (!vivo) return;
         if (!pronto) { setErro('Não foi possível abrir esta proposta.'); return; }
         setTitulo(`Proposta · ${dados.cliente} · Sheep Technology`);
+        setDados(dados);
         setHtml(pronto);
       })
       .catch(() => { if (vivo) setErro('Não foi possível abrir esta proposta.'); });
@@ -118,8 +182,24 @@ export default function PropostaPublica({ token }: { token: string }) {
   // O HTML subido de fora roda isolado da página: sem `allow-same-origin`, ele
   // não alcança nada do portal.
   return (
-    <iframe ref={quadro} className="prop-publica-deck" srcDoc={html} title={titulo}
-      sandbox={deFora ? 'allow-scripts allow-popups allow-popups-to-escape-sandbox' : undefined}
-      onLoad={() => quadro.current?.contentWindow?.focus()} />
+    <>
+      <iframe ref={quadro} className="prop-publica-deck" srcDoc={html} title={titulo}
+        sandbox={deFora ? 'allow-scripts allow-popups allow-popups-to-escape-sandbox' : undefined}
+        onLoad={() => { quadro.current?.contentWindow?.focus(); if (dados) porNaBarra(); }} />
+      {/* A apresentação também sai em PDF, para guardar e circular por dentro
+          da empresa do cliente. Só na proposta do gerador: a de fora já é o
+          próprio arquivo. */}
+      {dados && (
+        <div className={`prop-publica-pdf surge${naBarra ? ' na-barra' : ''}`}>
+          {erroDoPdf && <span className="prop-publica-pdf-erro surge">{erroDoPdf}</span>}
+          {!naBarra && (
+            <button type="button" className="prop-publica-baixar estatico" onClick={() => void baixarPdf()}
+              disabled={baixando} aria-label="Baixar a proposta em PDF">
+              {baixando ? <IconSpinner size={14} /> : <IconDownload size={14} />} {baixando ? 'Gerando o PDF' : 'Baixar PDF'}
+            </button>
+          )}
+        </div>
+      )}
+    </>
   );
 }

@@ -9,18 +9,20 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Pede o PDF ao servidor e baixa com o nome dado (sem a extensão). */
-export async function baixarPdfDaProposta(html: string, nome: string, token?: string)
+export async function baixarPdfDaProposta(html: string, nome: string, token?: string,
+  /** O token do link público: quem baixa é o cliente, sem sessão do portal. */
+  tokenPublico?: string)
   : Promise<{ ok: true } | { ok: false; erro: string }> {
   let sessao = token ?? '';
-  if (!sessao) {
+  if (!sessao && !tokenPublico) {
     try { sessao = localStorage.getItem('dux_admin_token') ?? ''; } catch { /* sem armazenamento */ }
   }
   let res: Response;
   try {
     res = await fetch('/api/proposta-pdf', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-admin-session': sessao },
-      body: JSON.stringify({ html }),
+      headers: { 'Content-Type': 'application/json', ...(tokenPublico ? {} : { 'x-admin-session': sessao }) },
+      body: JSON.stringify(tokenPublico ? { html, token_publico: tokenPublico } : { html }),
     });
   } catch {
     return { ok: false, erro: 'A conexão caiu. Tente de novo.' };

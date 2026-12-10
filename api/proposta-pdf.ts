@@ -3,6 +3,7 @@ import { createClient } from '@libsql/client';
 import { getAdminSession } from './_admin-handler.js';
 import { exigirFerramenta } from './_permissoes.js';
 import { htmlEmPdf } from './_pdf-da-proposta.js';
+import { propostaPublica, tokenDeProposta } from './_proposta-publica.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  /api/proposta-pdf
@@ -28,16 +29,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const db = getDb();
-  const token = String(req.headers['x-admin-session'] ?? '');
-  const sessao = await getAdminSession(db, token).catch(() => null);
-  if (!sessao) return res.status(401).json({ error: 'Unauthorized' });
+  // O cliente baixa pelo link que recebeu: o token da proposta faz o papel da
+  // sessão, e só vale enquanto a proposta existir e for do gerador.
+  const publico = String(req.body?.token_publico ?? '');
+  if (publico) {
+    const p = tokenDeProposta(publico) ? await propostaPublica(db, publico).catch(() => null) : null;
+    if (!p || !('dados' in p)) return res.status(404).json({ error: 'Esta proposta não está mais disponível.' });
+  } else {
+    const token = String(req.headers['x-admin-session'] ?? '');
+    const sessao = await getAdminSession(db, token).catch(() => null);
+    if (!sessao) return res.status(401).json({ error: 'Unauthorized' });
 
-  // Baixar uma proposta é ver uma proposta: vale para quem monta e para quem
-  // abre a do card da oportunidade.
-  const recusaGerador = await exigirFerramenta(db, sessao.usuario, 'propostas:ver');
-  if (recusaGerador) {
-    const recusaFunil = await exigirFerramenta(db, sessao.usuario, 'oportunidades:ver');
-    if (recusaFunil) return res.status(recusaGerador.status).json(recusaGerador.body);
+    // Baixar uma proposta é ver uma proposta: vale para quem monta e para quem
+    // abre a do card da oportunidade.
+    const recusaGerador = await exigirFerramenta(db, sessao.usuario, 'propostas:ver');
+    if (recusaGerador) {
+      const recusaFunil = await exigirFerramenta(db, sessao.usuario, 'oportunidades:ver');
+      if (recusaFunil) return res.status(recusaGerador.status).json(recusaGerador.body);
+    }
   }
 
   const html = typeof req.body?.html === 'string' ? req.body.html : '';
