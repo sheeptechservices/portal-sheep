@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 /**
@@ -69,6 +69,25 @@ export function useDicaRica<T extends HTMLElement>(
     return () => { window.removeEventListener('scroll', sair, true); window.removeEventListener('keydown', tecla); };
   }, [!!pos]);
 
+  // A altura so se sabe com o cartao montado: medida antes de pintar, ela
+  // decide o lado (acima se couber, senao abaixo) e prende o cartao dentro da
+  // janela. Sem isso, uma dica alta perto do topo nascia cortada pela borda.
+  const caixa = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!pos || !el || !caixa.current) return;
+    const h = caixa.current.offsetHeight;
+    const r = el.getBoundingClientRect();
+    const alto = window.innerHeight;
+    const cabeAcima = r.top - 10 - h >= MARGEM;
+    const cabeAbaixo = r.bottom + 10 + h <= alto - MARGEM;
+    const acima = cabeAcima ? true : cabeAbaixo ? false : r.top > alto - r.bottom;
+    const y = acima
+      ? Math.min(Math.max(r.top - 10, h + MARGEM), alto - MARGEM)
+      : Math.max(Math.min(r.bottom + 10, alto - MARGEM - h), MARGEM);
+    if (y !== pos.y || acima !== pos.acima) setPos(p => (p ? { ...p, y, acima } : p));
+  }, [pos]);
+
   const quadro = useRef(0);
   const gatilho = {
     ref: (el: T | null) => { ref.current = el; },
@@ -85,7 +104,7 @@ export function useDicaRica<T extends HTMLElement>(
   };
 
   const dica = pos ? createPortal(
-    <div role="tooltip"
+    <div role="tooltip" ref={caixa}
       className={`dica-rica${pos.acima ? ' acima' : ' abaixo'}${saindo ? ' saindo' : ''}`}
       style={{ left: pos.x, top: pos.y, width: largura }}>
       <div className="dica-rica-corpo">{conteudo()}</div>
