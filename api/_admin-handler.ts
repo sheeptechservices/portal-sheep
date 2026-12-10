@@ -20,6 +20,7 @@ import {
   casaComOFiltro, compararTarefas, etapasDoArquivo, type FiltroDeTarefas,
 } from '../src/lib/filtroDeTarefas.js';
 import { narrarApresentacao, narrarTrecho } from './_narracao.js';
+import { guardarBanner, TETO_DO_BANNER } from './_cartao-da-proposta.js';
 import { GITHUB_HUB_KEY, publicarNoHub, validarTokenDoHub } from './_hub-apresentacoes.js';
 import { validarChaveAws } from './_aws-precos.js';
 import { lerCurriculo } from './_leitura-curriculo.js';
@@ -11715,6 +11716,23 @@ function faltaEmProjeto(p: any): string | null {
       return { status: 200, body: { ok: true, token: String(token) } };
     }
 
+    /**
+     * A imagem do cartão do link, desenhada na tela de quem compartilha. É o
+     * que o WhatsApp mostra quando o link da proposta é colado numa conversa.
+     */
+    if (action === 'banner_proposta') {
+      const id = Number(body?.id);
+      const assinatura = String(body?.assinatura ?? '').slice(0, 600);
+      const jpeg = String(body?.jpeg ?? '');
+      if (!Number.isFinite(id) || id <= 0) return { status: 400, body: { error: 'id inválido.' } };
+      if (!assinatura || !jpeg || jpeg.length > TETO_DO_BANNER || !/^[A-Za-z0-9+/=]+$/.test(jpeg)) {
+        return { status: 400, body: { error: 'Imagem inválida.' } };
+      }
+      const existe = await db.execute({ sql: 'SELECT 1 FROM propostas_geradas WHERE id = ?', args: [id] });
+      if (!existe.rows[0]) return { status: 404, body: { error: 'Proposta não encontrada.' } };
+      await guardarBanner(db, id, assinatura, jpeg);
+      return { status: 200, body: { ok: true } };
+    }
 
     /**
      * A voz que falta numa apresentação narrada, gerada em segundo plano. O

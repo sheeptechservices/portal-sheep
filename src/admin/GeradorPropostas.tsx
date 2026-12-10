@@ -46,6 +46,7 @@ import { montarPrevia, montarProposta, type Conferencia } from '../lib/proposta/
 import { infraEmBranco, propostaEmBranco } from '../lib/proposta/exemplo';
 import { emBase64, htmlDaProposta, lerTemplate } from '../lib/proposta/gerar';
 import { baixarPdfDaProposta } from '../lib/proposta/pdf';
+import { assinaturaDoBanner, desenharBanner } from '../lib/proposta/banner';
 import {
   abreNaPrevia, baixarPartes, pesoDoArquivo, rotuloDoFormato, salvarArquivo, subirArquivo, tipoDoArquivo,
   type ArquivoDaProposta,
@@ -2465,7 +2466,16 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
    * editá-la depois muda o que o cliente vê.
    */
   async function compartilharDoHistorico(p: PropostaGerada) {
+    // Por baixo, sem ninguém esperar: o cartão que o WhatsApp mostra ao colar
+    // o link, com o nome do cliente, e a voz que faltar na apresentação.
+    const prepararLink = () => {
+      void desenharBanner(p.cliente, p.subtitulo).then(jpeg => (jpeg
+        ? api('', 'POST', { action: 'banner_proposta', id: p.id, assinatura: assinaturaDoBanner(p.cliente, p.subtitulo), jpeg })
+        : null)).catch(() => null);
+      if (p.narrada) void api('', 'POST', { action: 'garantir_voz_proposta', id: p.id }).catch(() => null);
+    };
     const copiar = async (tokenPublico: string) => {
+      prepararLink();
       const link = linkDaProposta(tokenPublico);
       try {
         await navigator.clipboard.writeText(link);

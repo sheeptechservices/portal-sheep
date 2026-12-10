@@ -15,6 +15,9 @@
 //    (`/p/<token>`) é levado ao painel de chamados do mesmo projeto, e só isso:
 //    a página em si não existe mais.
 //
+//  - `cartao` e `banner`: o cartão do link da proposta para o robô de prévia
+//    do WhatsApp e afins, e a imagem dele (`_cartao-da-proposta.ts`).
+//
 //  Modo que não é nenhum desses é 404.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { VercelRequest, VercelResponse } from '@vercel/node';
@@ -22,12 +25,14 @@ import { createClient } from '@libsql/client';
 import { atenderChamados } from './_chamados-publico.js';
 import { atenderLogos } from './_logos-de-clientes.js';
 import { atenderHub } from './_hub-cliente.js';
+import { atenderCartao } from './_cartao-da-proposta.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.query.modo === 'chamados') return atenderChamados(req, res);
   if (req.query.modo === 'marcas' || req.query.modo === 'logo') return atenderLogos(req, res);
   if (req.query.modo === 'hub') return atenderHub(req, res);
   if (req.query.modo === 'antigo') return linkAntigo(req, res);
+  if (req.query.modo === 'cartao' || req.query.modo === 'banner') return atenderCartao(req, res);
   return res.status(404).json({ error: 'Não encontrado.' });
 }
 

@@ -376,6 +376,7 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   renomear_proposta: 'propostas:ver',
   // Mandar o link é mandar a proposta: a mesma porta de baixar o PDF dela.
   compartilhar_proposta: 'propostas:ver',
+  banner_proposta: 'propostas:ver',
   // Subir uma proposta feita fora, e ler o arquivo dela: a mesma porta do
   // historico, onde ela mora.
   enviar_parte_proposta: 'propostas:ver',

@@ -19,6 +19,11 @@
     { "source": "/.well-known/openid-configuration(.*)", "destination": "/api/mcp-oauth?etapa=servidor" },
     { "source": "/api/mcp-oauth/:etapa", "destination": "/api/mcp-oauth?etapa=:etapa" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
+    {
+      "source": "/proposta/:token",
+      "has": [{ "type": "header", "key": "user-agent", "value": "(?i).*(whatsapp|facebookexternalhit|facebookcatalog|twitterbot|linkedinbot|slackbot|telegrambot|discordbot|skypeuripreview|microsoftpreview|teams|googlebot|applebot|pinterest|redditbot|embedly|iframely).*" }],
+      "destination": "/api/projeto-publico?modo=cartao&token=:token"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
