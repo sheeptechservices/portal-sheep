@@ -1257,6 +1257,9 @@ interface AcoesEmMassa {
   /** Há uma gaveta ou um diálogo por cima: o Esc é de quem está aberto. */
   ocupado: boolean;
   alterar: (ts: Tarefa[], campos: Record<string, unknown>, feito: (n: number) => string) => void;
+  /** Campos diferentes em cada tarefa, calculados a partir dela: somar e tirar
+   *  responsáveis mantém quem já estava em cada uma. */
+  alterarCada: (ts: Tarefa[], calcular: (t: Tarefa) => Record<string, unknown>, feito: (n: number) => string) => void;
   /** Pede a confirmação; quem confirma é o diálogo da página. */
   excluir: (ts: Tarefa[]) => void;
 }
@@ -1582,20 +1585,33 @@ function QuadroDeTarefasSemRegra({ tarefas, etapas, pessoas, podeEditar, onAbrir
                 n => `${nTarefas(n)} com prioridade ${v}`)} />
           )}
           {acoes.podeEditar && (
-            <AcaoDaBarra rotulo="Responsável" icone={<IconUser size={13} />}
+            <AcaoDaBarra rotulo="Responsáveis" icone={<IconUser size={13} />} multipla
               opcoes={[
                 { valor: '', label: 'Sem responsável', icone: <AvatarVazio size={18} /> },
-                ...pessoas.map(x => ({
-                  valor: x.id, label: x.nome, icone: <Avatar nome={x.nome} foto={x.foto_url} size={18} />,
-                })),
+                // Cada pessoa diz se já está em todas as marcadas, em algumas
+                // ou em nenhuma: o clique põe em todas, ou tira de todas quando
+                // ela já estava em todas. A lista fica aberta para somar várias.
+                ...pessoas.map(x => {
+                  const em = sel.selecionadas.filter(t => donosDe(t).includes(x.id)).length;
+                  return {
+                    valor: x.id, label: x.nome, icone: <Avatar nome={x.nome} foto={x.foto_url} size={18} />,
+                    marca: (em === 0 ? 'nenhuma' : em === sel.selecionadas.length ? 'todas' : 'algumas') as 'todas' | 'algumas' | 'nenhuma',
+                  };
+                }),
               ]}
               onEscolher={v => {
-                // Troca o dono, e não acrescenta: é o mesmo que escolher uma
-                // pessoa só no campo da tarefa.
-                const dono = pessoas.find(x => x.id === v);
-                acoes.alterar(sel.selecionadas,
-                  { responsaveis: dono ? [dono.id] : [], responsavel_id: dono?.id ?? null },
-                  n => (dono ? `${nTarefas(n)} com ${dono.nome}` : `${nTarefas(n)} sem responsável`));
+                if (!v) {
+                  acoes.alterar(sel.selecionadas, { responsaveis: [], responsavel_id: null }, n => `${nTarefas(n)} sem responsável`);
+                  return;
+                }
+                const pessoa = pessoas.find(x => x.id === v);
+                if (!pessoa) return;
+                const emTodas = sel.selecionadas.every(t => donosDe(t).includes(v));
+                acoes.alterarCada(sel.selecionadas, t => {
+                  const atual = donosDe(t);
+                  const lista = emTodas ? atual.filter(x => x !== v) : atual.includes(v) ? atual : [...atual, v];
+                  return { responsaveis: lista, responsavel_id: lista[0] ?? null };
+                }, n => (emTodas ? `${pessoa.nome} saiu de ${nTarefas(n)}` : `${pessoa.nome} entrou em ${nTarefas(n)}`));
               }} />
           )}
           {acoes.podeEditar && (
@@ -3717,6 +3733,11 @@ const ACESSO_EM_BRANCO = { rotulo: '', usuario: '', url: '', senha: '' };
  */
 /** Quem chama a API da casa: caminho, método e corpo. */
 type ApiDaPagina = (path: string, method?: string, body?: unknown) => Promise<any>;
+
+/** Os responsáveis de uma tarefa: a lista, ou o dono principal quando a lista
+ *  ainda não veio. */
+const donosDe = (t: { responsaveis?: string[] | null; responsavel_id?: string | null }) =>
+  t.responsaveis ?? (t.responsavel_id ? [t.responsavel_id] : []);
 
 /** O grupo escolhido vale "nenhum" quando o projeto não avisa ninguém. */
 const SEM_GRUPO = 'nenhum';
@@ -6594,6 +6615,19 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     if (n > 0) toast('success', feito(n));
   }, [etapaDeConclusao, salvarTarefa, toast]);
 
+  /** O mesmo gesto em várias tarefas, com o valor de cada uma calculado a
+   *  partir dela. A que não muda não vai ao servidor. */
+  const alterarCadaTarefa = useCallback(async (
+    ts: Tarefa[], calcular: (t: Tarefa) => Record<string, unknown>, feito: (n: number) => string,
+  ) => {
+    const pares = ts.map(t => [t, calcular(t)] as const).filter(([t, c]) => Object.keys(c).some(k =>
+      JSON.stringify((t as unknown as Record<string, unknown>)[k] ?? null) !== JSON.stringify(c[k] ?? null)));
+    if (pares.length === 0) return;
+    const certas = await Promise.all(pares.map(([t, c]) => salvarTarefa(t, c)));
+    const n = certas.filter(Boolean).length;
+    if (n > 0) toast('success', feito(n));
+  }, [salvarTarefa, toast]);
+
   /** As tarefas à espera da confirmação de exclusão em lote. */
   const [excluindoVarias, setExcluindoVarias] = useState<Tarefa[] | null>(null);
 
@@ -6632,8 +6666,9 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     podeExcluir: pode('tarefas:excluir'),
     ocupado: !!rascunhoTarefa || !!excluindoTarefa || !!excluindoVarias,
     alterar: (ts, campos, feito) => void alterarTarefas(ts, campos, feito),
+    alterarCada: (ts, calcular, feito) => void alterarCadaTarefa(ts, calcular, feito),
     excluir: ts => setExcluindoVarias(ts),
-  }), [pode, rascunhoTarefa, excluindoTarefa, excluindoVarias, alterarTarefas]);
+  }), [pode, rascunhoTarefa, excluindoTarefa, excluindoVarias, alterarTarefas, alterarCadaTarefa]);
 
   // A ficha no endereço (`/projetos/<id>`): o link abre pelo mesmo caminho da
   // busca, esperando a lista; o voltar do navegador fecha. Fechar pelo voltar

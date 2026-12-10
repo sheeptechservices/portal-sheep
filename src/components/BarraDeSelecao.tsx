@@ -12,7 +12,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { IconX } from './icons';
+import { IconCheck, IconMenos, IconX } from './icons';
 import { useRevelar } from '../lib/useRevelar';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 
@@ -101,18 +101,24 @@ export interface OpcaoDaBarra {
   valor: string;
   label: string;
   icone?: ReactNode;
+  /** Em quantas das marcadas a opção já vale: em todas, em algumas ou em
+   *  nenhuma. Com ela, a opção mostra a marca no fim da linha. */
+  marca?: 'todas' | 'algumas' | 'nenhuma';
 }
 
 /** Um botão da barra. Com `opcoes`, abre uma lista para cima - a barra mora no
  *  pé da tela, e abrir para baixo jogaria a lista para fora dela. Sem opções, é
  *  uma ação direta. */
-export function AcaoDaBarra({ rotulo, icone, opcoes, onEscolher, onClick, perigo }: {
+export function AcaoDaBarra({ rotulo, icone, opcoes, onEscolher, onClick, perigo, multipla }: {
   rotulo: string;
   icone: ReactNode;
   opcoes?: OpcaoDaBarra[];
   onEscolher?: (valor: string) => void;
   onClick?: () => void;
   perigo?: boolean;
+  /** A lista fica aberta depois da escolha, para somar e tirar várias de uma
+   *  vez (os responsáveis). Fecha no clique fora, como todo dropdown. */
+  multipla?: boolean;
 }) {
   const [aberto, setAberto] = useState(false);
   const [busca, setBusca] = useState('');
@@ -142,7 +148,7 @@ export function AcaoDaBarra({ rotulo, icone, opcoes, onEscolher, onClick, perigo
   }
 
   function escolher(valor: string) {
-    setAberto(false);
+    if (!multipla) setAberto(false);
     onEscolher?.(valor);
   }
 
@@ -174,10 +180,15 @@ export function AcaoDaBarra({ rotulo, icone, opcoes, onEscolher, onClick, perigo
             </p>
           )}
           {filtradas.map(o => (
-            <div key={o.valor} role="option" aria-selected={false} className="status-select-option"
-              onClick={() => escolher(o.valor)}>
+            <div key={o.valor} role="option" aria-selected={o.marca ? o.marca === 'todas' : false}
+              className="status-select-option" onClick={() => escolher(o.valor)}>
               {o.icone && <span style={{ display: 'inline-flex' }}>{o.icone}</span>}
               {o.label}
+              {o.marca && (
+                <span className={`barra-marca ${o.marca}`} aria-hidden="true">
+                  {o.marca === 'todas' ? <IconCheck size={12} /> : o.marca === 'algumas' ? <IconMenos size={12} /> : null}
+                </span>
+              )}
             </div>
           ))}
         </div>,

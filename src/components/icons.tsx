@@ -180,6 +180,11 @@ export function IconZip({ size = 14 }: { size?: number }) {
 export function IconCheck({ size = 14 }: { size?: number }) {
   return <Ico size={size}><path d="M4.5 12.5l5 5 10-11" /></Ico>;
 }
+// Marca parcial - o item vale para parte da seleção, e não para toda (a pessoa
+// que é responsável por algumas das tarefas marcadas).
+export function IconMenos({ size = 14 }: { size?: number }) {
+  return <Ico size={size}><path d="M6 12h12" /></Ico>;
+}
 // Aprovado / salvo com sucesso.
 export function IconCheckCircle({ size = 14 }: { size?: number }) {
   return <Ico size={size}><circle cx="12" cy="12" r="9" /><path d="M8 12.3l2.7 2.7L16.2 9.4" /></Ico>;

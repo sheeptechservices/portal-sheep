@@ -26435,3 +26435,17 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 /* ── Transformar tarefa em chamado: os três campos dentro do diálogo ── */
 .virar-chamado { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 18px; text-align: left; }
 .virar-chamado .form-group { margin: 0; }
+
+/* A marca da opção na barra de seleção em lote: em todas as marcadas (o
+   certo), em algumas (o traço) ou em nenhuma (a caixa vazia). */
+.barra-marca {
+  margin-left: auto;
+  flex: none;
+  width: 18px; height: 18px;
+  display: grid; place-items: center;
+  border: 1px solid var(--gray3);
+  border-radius: var(--radius-sm);
+  color: var(--on-yellow);
+  transition: background var(--transition), border-color var(--transition);
+}
+.barra-marca.todas, .barra-marca.algumas { background: var(--yellow); border-color: var(--yellow); }

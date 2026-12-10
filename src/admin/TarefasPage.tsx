@@ -1140,6 +1140,58 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     reconciliar();
   }
 
+  /**
+   * Soma ou tira responsáveis nas marcadas, cada uma com a lista dela: pôr uma
+   * pessoa mantém quem já estava, e tirar mantém os outros. Pinta antes, grava
+   * todas ao mesmo tempo e devolve só as recusadas, como `alterarSelecionadas`.
+   */
+  async function alterarResponsaveis(calcular: (atual: string[]) => string[], feito: (n: number) => string) {
+    const novas = new Map<number, string[]>();
+    for (const t of selecionadas) {
+      const atual = t.responsaveis ?? (t.responsavel_id ? [t.responsavel_id] : []);
+      const lista = calcular(atual);
+      if (JSON.stringify(lista) !== JSON.stringify(atual)) novas.set(t.id, lista);
+    }
+    const alvo = selecionadas.filter(t => novas.has(t.id));
+    if (alvo.length === 0) return;
+    // O dono principal é o primeiro da lista, como na gravação da tarefa.
+    const pintura = (lista: string[]) => {
+      const dono = pessoas.find(p => p.id === lista[0]);
+      return {
+        responsaveis: lista, responsavel_id: dono?.id ?? null,
+        responsavel_nome: dono?.nome ?? null, responsavel_foto: dono?.foto_url ?? null,
+      };
+    };
+    const antes = new Map(alvo.map(t => [t.id, t]));
+    mudancasRef.current++;
+    setProjetos(ps => ps.map(p => ({
+      ...p,
+      tarefas: (p.tarefas ?? []).map(x => (novas.has(x.id) ? { ...x, ...pintura(novas.get(x.id)!) } : x)),
+    })));
+    const respostas = await Promise.all(alvo.map(t => api('', 'POST', {
+      action: 'salvar_tarefa', id: t.id, projeto_id: t.projeto_id, entrega_id: t.entrega_id,
+      titulo: t.titulo, descricao: t.descricao, status: t.status, prioridade: t.prioridade,
+      responsaveis: novas.get(t.id), prazo: t.prazo, etiquetas: t.etiquetas,
+    }).catch(() => null)));
+    const falhas = alvo.filter((_, i) => !respostas[i] || respostas[i].error);
+    if (falhas.length > 0) {
+      setProjetos(ps => ps.map(p => ({
+        ...p,
+        tarefas: (p.tarefas ?? []).map(x => {
+          const original = falhas.find(f => f.id === x.id) && antes.get(x.id);
+          return original ? { ...x, ...pintura(original.responsaveis ?? []) } : x;
+        }),
+      })));
+      const motivo = respostas.find(r => r?.error)?.error;
+      toast('error',
+        falhas.length === alvo.length ? 'Nada mudou' : `${falhas.length} de ${alvo.length} não mudaram`,
+        motivo ?? 'O servidor não respondeu. Tente de novo.');
+    }
+    const certas = alvo.length - falhas.length;
+    if (certas > 0) toast('success', feito(certas));
+    reconciliar();
+  }
+
   async function excluirSelecionadas() {
     const alvo = selecionadas;
     setExcluindoLote(false);
@@ -1866,23 +1918,31 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
                 { prioridade: v }, { prioridade: v }, n => `${nTarefas(n)} com prioridade ${v}`)} />
           )}
           {podeEditar && (
-            <AcaoDaBarra rotulo="Responsável" icone={<IconUser size={13} />}
+            <AcaoDaBarra rotulo="Responsáveis" icone={<IconUser size={13} />} multipla
               opcoes={[
                 { valor: '', label: 'Sem responsável', icone: <AvatarVazio size={18} /> },
-                ...pessoas.map(p => ({
-                  valor: p.id, label: p.nome, icone: <Avatar nome={p.nome} foto={p.foto_url} size={18} />,
-                })),
+                // Cada pessoa diz se já está em todas as marcadas, em algumas
+                // ou em nenhuma: o clique põe em todas, ou tira de todas quando
+                // ela já estava em todas. A lista fica aberta para somar várias.
+                ...pessoas.map(p => {
+                  const em = selecionadas.filter(t => (t.responsaveis ?? (t.responsavel_id ? [t.responsavel_id] : [])).includes(p.id)).length;
+                  return {
+                    valor: p.id, label: p.nome, icone: <Avatar nome={p.nome} foto={p.foto_url} size={18} />,
+                    marca: (em === 0 ? 'nenhuma' : em === selecionadas.length ? 'todas' : 'algumas') as 'todas' | 'algumas' | 'nenhuma',
+                  };
+                }),
               ]}
               onEscolher={v => {
-                // Troca o dono, e não acrescenta: é o mesmo que escolher uma
-                // pessoa só no campo da tarefa.
-                const dono = pessoas.find(p => p.id === v);
-                const lista = dono ? [dono.id] : [];
-                void alterarSelecionadas({
-                  responsaveis: lista, responsavel_id: dono?.id ?? null,
-                  responsavel_nome: dono?.nome ?? null, responsavel_foto: dono?.foto_url ?? null,
-                }, { responsaveis: lista }, n => (dono
-                  ? `${nTarefas(n)} com ${dono.nome}` : `${nTarefas(n)} sem responsável`));
+                if (!v) {
+                  void alterarResponsaveis(() => [], n => `${nTarefas(n)} sem responsável`);
+                  return;
+                }
+                const pessoa = pessoas.find(p => p.id === v);
+                if (!pessoa) return;
+                const emTodas = selecionadas.every(t => (t.responsaveis ?? (t.responsavel_id ? [t.responsavel_id] : [])).includes(v));
+                void alterarResponsaveis(
+                  atual => (emTodas ? atual.filter(x => x !== v) : atual.includes(v) ? atual : [...atual, v]),
+                  n => (emTodas ? `${pessoa.nome} saiu de ${nTarefas(n)}` : `${pessoa.nome} entrou em ${nTarefas(n)}`));
               }} />
           )}
           {podeEditar && (
