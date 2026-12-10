@@ -1,18 +1,24 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth, useToast, iniciais } from './AdminApp';
 import {
-  IconAlert, IconBuilding, IconCheckCircle, IconClipboard, IconMoney, IconPino, IconSave,
-  IconSocorro, IconSpinner, IconTelefone, IconUndo, IconUser,
+  IconAlert, IconBuilding, IconCadeado, IconCheckCircle, IconClipboard, IconDownload, IconImage, IconMoney,
+  IconSave, IconSocorro, IconSparkles, IconSpinner, IconTrash, IconUndo, IconUpload, IconUser,
 } from '../components/icons';
 import { SelectSistema } from '../components/SelectSistema';
 import { AbasPilula } from '../components/FaixaDaPagina';
 import { ESTADOS_BR, lookupCEP } from '../lib/cepApi';
 import { lookupCNPJ } from '../lib/cnpjApi';
-import { mascaraCep, mascaraCnpj, mascaraCpf, mascaraData, mascaraRg, mascaraTelefone } from '../lib/mascaras';
+import { mascaraCep, mascaraCnpj, mascaraCpf, mascaraTelefone } from '../lib/mascaras';
 import {
-  CAMPOS, ESTADOS_CIVIS, SO_DIGITOS, TIPOS_PIX, VAZIO, mascaraPix, paraTela,
-  type Cadastro, type CampoCadastro,
+  ARQUIVOS_DO_CADASTRO, CAMISETAS, CAMPOS, LIMITE_DO_ARQUIVO_DO_CADASTRO, PRESENTES, REGIMES_TRIBUTARIOS,
+  SO_DIGITOS, TIPOS_CONTA, TIPOS_EMPRESA, TIPOS_PIX, VAZIO, mascaraPix, paraTela,
+  type ArquivoDoCadastro, type Cadastro, type CampoCadastro, type TipoDeArquivo,
 } from '../lib/cadastro';
+import { BANCOS } from '../lib/bancos';
+import { CAMPOS_DA_FINALIDADE, type Finalidade } from '../lib/privacidade';
+import { BlocoDeTermos, type EstadoDePrivacidade } from './Privacidade';
+import { SegSwitch } from '../components/SegSwitch';
+import { baixarPartes, pesoDoArquivo, salvarArquivo, subirArquivo } from '../lib/proposta/arquivo';
 import { rotuloPapel } from './papeis';
 import { instante as formatarData, tempoRelativo } from '../lib/datas';
 import { useSubpagina } from '../lib/subpagina';
@@ -284,32 +290,37 @@ function ConectarIa({ token }: { token: string }) {
 
 // ─── Dados cadastrais ────────────────────────────────────────────────────────
 
-/** O que conta para o cadastro estar completo. Complemento, e-mail pessoal,
- *  parentesco e a empresa ficam de fora: nem todo mundo tem, e faltar não é
- *  pendência. */
+/** O que conta para o cadastro estar completo: o que o documento de LGPD marca
+ *  como obrigatório nos blocos que a pessoa preenche (empresa, responsável e
+ *  pagamento). O endereço residencial entra só quando é diferente do fiscal, e
+ *  os dois arquivos contam junto, em `percentual`. */
 const ESSENCIAIS: CampoCadastro[] = [
-  'nome_completo', 'data_nascimento', 'cpf', 'rg', 'nacionalidade', 'estado_civil', 'celular',
+  'cnpj', 'razao_social', 'tipo_empresa', 'regime_tributario',
   'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf',
-  'pix_tipo', 'pix_chave', 'emergencia_nome', 'emergencia_telefone',
+  'nome_completo', 'cpf', 'celular', 'residencial_diferente',
+  'banco', 'agencia', 'conta', 'tipo_conta', 'conta_confirmada',
 ];
+const ESSENCIAIS_RESIDENCIAIS: CampoCadastro[] = ['res_cep', 'res_logradouro', 'res_numero', 'res_bairro', 'res_cidade', 'res_uf'];
+const ARQUIVOS_ESSENCIAIS: TipoDeArquivo[] = ['ccmei', 'comprovante'];
 
 const digitos = (v: string) => v.replace(/\D/g, '');
 
-/** "15/03/1990" vira "1990-03-15", e só se a data existir e fizer sentido. */
-function dataParaIso(v: string): string | null {
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(v.trim());
-  if (!m) return null;
-  const [, d, mes, a] = m;
-  const data = new Date(Number(a), Number(mes) - 1, Number(d));
-  if (data.getDate() !== Number(d) || data.getMonth() !== Number(mes) - 1) return null;
-  if (Number(a) < 1900 || data > new Date()) return null;
-  return `${a}-${mes}-${d}`;
+/** "1503" vira "15/03": o aniversário vai sem o ano. */
+const mascaraAniversario = (v: string) => {
+  const d = digitos(v).slice(0, 4);
+  return d.length > 2 ? `${d.slice(0, 2)}/${d.slice(2)}` : d;
+};
+function aniversarioValido(v: string) {
+  const m = /^(\d{2})\/(\d{2})$/.exec(v);
+  if (!m) return false;
+  const dia = Number(m[1]), mes = Number(m[2]);
+  return mes >= 1 && mes <= 12 && dia >= 1 && dia <= new Date(2024, mes, 0).getDate();
 }
+
 /** O que vai para o servidor: sem máscara e sem espaço sobrando. */
 function paraGravar(c: Cadastro): Cadastro {
   const g = { ...VAZIO };
   for (const k of CAMPOS) g[k] = SO_DIGITOS.includes(k) ? digitos(c[k]) : c[k].trim();
-  g.data_nascimento = c.data_nascimento.trim() ? (dataParaIso(c.data_nascimento) ?? c.data_nascimento.trim()) : '';
   return g;
 }
 
@@ -332,18 +343,34 @@ function errosDo(c: Cadastro): Partial<Record<CampoCadastro, string>> {
   if (cpf && !cpfValido(cpf)) e.cpf = cpf.length < 11 ? 'Faltam números no CPF.' : 'Este CPF não confere. Revise os números.';
   const cnpj = digitos(c.cnpj);
   if (cnpj && cnpj.length !== 14) e.cnpj = 'O CNPJ tem 14 números.';
-  const cep = digitos(c.cep);
-  if (cep && cep.length !== 8) e.cep = 'O CEP tem 8 números.';
-  if (c.data_nascimento.trim() && !dataParaIso(c.data_nascimento)) e.data_nascimento = 'Use dia, mês e ano, como 15/03/1990.';
-  if (c.email_pessoal.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email_pessoal.trim())) {
-    e.email_pessoal = 'Confira o endereço de e-mail.';
+  for (const k of ['cep', 'res_cep', 'brinde_cep'] as const) {
+    const d = digitos(c[k]);
+    if (d && d.length !== 8) e[k] = 'O CEP tem 8 números.';
   }
   for (const k of ['celular', 'emergencia_telefone'] as const) {
     const d = digitos(c[k]);
     if (d && d.length < 10) e[k] = 'Inclua o DDD e o número.';
   }
+  if (c.aniversario.trim() && !aniversarioValido(c.aniversario.trim())) e.aniversario = 'Use dia e mês, como 15/03.';
+  if ((c.banco || c.agencia.trim() || c.conta.trim()) && c.conta_confirmada !== 'sim') {
+    e.conta_confirmada = 'Confirme que a conta está em nome do CNPJ.';
+  }
+  if (c.pix_tipo === 'cpf') e.pix_tipo = 'A chave precisa ser da empresa: escolha outro tipo.';
+  const chave = c.pix_chave.trim();
+  if (chave && c.pix_tipo) {
+    const d = digitos(chave);
+    const ok = c.pix_tipo === 'cnpj' ? d.length === 14
+      : c.pix_tipo === 'celular' ? d.length >= 10
+      : c.pix_tipo === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(chave)
+      : /^[0-9a-f-]{32,36}$/i.test(chave);
+    if (!ok) e.pix_chave = 'A chave não confere com o tipo escolhido.';
+  }
   return e;
 }
+
+/** O endereço que o CEP preenche: o fiscal (sem prefixo), o residencial e o de
+ *  brindes usam a mesma busca. */
+type PrefixoDeEndereco = '' | 'res_' | 'brinde_';
 
 /** Um campo do formulário: rótulo em cima, o controle, e embaixo o erro ou a
  *  dica. `largura` é em colunas de uma grade de 12. */
@@ -388,6 +415,7 @@ export default function PerfilPage({ token }: { token: string }) {
   const [dados, setDados] = useState<{
     usuario: UsuarioPerfil | null; resumo?: Resumo; ultimas_acoes?: Acao[];
     cadastro?: Record<string, string>; cadastro_atualizado_em?: string | null;
+    privacidade?: EstadoDePrivacidade; arquivos?: ArquivoDoCadastro[];
   } | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [semFoto, setSemFoto] = useState(false);
@@ -400,16 +428,27 @@ export default function PerfilPage({ token }: { token: string }) {
   const [salvoEm, setSalvoEm] = useState<string | null>(null);
   const [tocados, setTocados] = useState<Set<CampoCadastro>>(new Set());
   const [tentouGravar, setTentouGravar] = useState(false);
-  const [buscaCep, setBuscaCep] = useState<EstadoBusca>('ocioso');
+  const [buscaCep, setBuscaCep] = useState<Record<PrefixoDeEndereco, EstadoBusca>>({ '': 'ocioso', res_: 'ocioso', brinde_: 'ocioso' });
   const [buscaCnpj, setBuscaCnpj] = useState<EstadoBusca>('ocioso');
   const [situacaoCnpj, setSituacaoCnpj] = useState<string | null>(null);
-  const ultimoCep = useRef('');
+  // Os termos aceitos e os arquivos do cadastro. Os blocos opcionais (6 a 8)
+  // só existem com a autorização correspondente.
+  const [privacidade, setPrivacidade] = useState<EstadoDePrivacidade | null>(null);
+  const [arquivos, setArquivos] = useState<ArquivoDoCadastro[]>([]);
+  const [subindo, setSubindo] = useState<Partial<Record<TipoDeArquivo, string>>>({});
+  const ultimoCep = useRef<Record<PrefixoDeEndereco, string>>({ '': '', res_: '', brinde_: '' });
   const ultimoCnpj = useRef('');
   const iniciado = useRef(false);
   const pedido = useRef(0);
-  const campoNumero = useRef<HTMLInputElement>(null);
+  const campoNumero = useRef<Record<PrefixoDeEndereco, HTMLInputElement | null>>({ '': null, res_: null, brinde_: null });
   // A foto da sessão tem precedência: é a que a última entrada gravou.
   const fotoSessao = usuarioSessao?.foto_url ?? null;
+
+  const api = (corpo: Record<string, unknown>) => fetch('/api/admin-data', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-admin-session': token },
+    body: JSON.stringify(corpo),
+  }).then(r => { if (r.status === 401) onSessionExpired(); return r.json().catch(() => null); });
 
   useEffect(() => {
     let vivo = true;
@@ -430,7 +469,9 @@ export default function PerfilPage({ token }: { token: string }) {
           setForm(inicial);
           setSalvo(inicial);
           setSalvoEm(d.cadastro_atualizado_em ?? null);
-          ultimoCep.current = digitos(inicial.cep);
+          setPrivacidade(d.privacidade ?? null);
+          setArquivos(d.arquivos ?? []);
+          ultimoCep.current = { '': digitos(inicial.cep), res_: digitos(inicial.res_cep), brinde_: digitos(inicial.brinde_cep) };
           ultimoCnpj.current = digitos(inicial.cnpj);
         }
       })
@@ -439,14 +480,37 @@ export default function PerfilPage({ token }: { token: string }) {
     return () => { vivo = false; };
   }, [token, fotoSessao, onSessionExpired]);
 
+  const autorizado = (f: Finalidade) => !!privacidade?.finalidades[f]?.aceito;
+
+  /** A autorização mudou no bloco de termos. A retirada já apagou os dados no
+   *  servidor: o formulário e o que conta como gravado esquecem os mesmos
+   *  campos, para a barra de gravar não acender com o que sumiu. */
+  function mudouPrivacidade(novo: EstadoDePrivacidade) {
+    setPrivacidade(novo);
+    for (const [f, campos] of Object.entries(CAMPOS_DA_FINALIDADE) as [Finalidade, string[]][]) {
+      if (novo.finalidades[f]?.aceito) continue;
+      const limpar = (c: Cadastro) => {
+        const n = { ...c };
+        for (const k of campos) if (k in n) n[k as CampoCadastro] = '';
+        return n;
+      };
+      setForm(limpar);
+      setSalvo(limpar);
+      if (f === 'imagem') setArquivos(a => a.filter(x => x.tipo !== 'foto'));
+    }
+  }
+
   const erros = useMemo(() => errosDo(form), [form]);
   const gravar_ = useMemo(() => paraGravar(form), [form]);
   const sujo = useMemo(() => {
     const g = paraGravar(salvo);
     return CAMPOS.some(k => g[k] !== gravar_[k]);
   }, [salvo, gravar_]);
-  const completos = ESSENCIAIS.filter(k => gravar_[k] && !erros[k]).length;
-  const percentual = Math.round((completos / ESSENCIAIS.length) * 100);
+  const exigidos = [...ESSENCIAIS, ...(form.residencial_diferente === 'sim' ? ESSENCIAIS_RESIDENCIAIS : [])];
+  const completos = exigidos.filter(k => gravar_[k] && !erros[k]).length
+    + ARQUIVOS_ESSENCIAIS.filter(t => arquivos.some(a => a.tipo === t)).length;
+  const totalExigido = exigidos.length + ARQUIVOS_ESSENCIAIS.length;
+  const percentual = Math.round((completos / totalExigido) * 100);
 
   const set = (k: CampoCadastro) => (v: string) => setForm(f => ({ ...f, [k]: v }));
   const tocar = (k: CampoCadastro) => () => setTocados(t => (t.has(k) ? t : new Set(t).add(k)));
@@ -454,40 +518,47 @@ export default function PerfilPage({ token }: { token: string }) {
 
   /** CEP completo e diferente do último: procura o endereço nas três bases, em
    *  cascata. O resultado só entra se o CEP ainda for o mesmo quando ele chegar. */
-  async function procurarCep(cep: string) {
-    ultimoCep.current = cep;
-    setBuscaCep('buscando');
+  async function procurarCep(prefixo: PrefixoDeEndereco, cep: string) {
+    ultimoCep.current[prefixo] = cep;
+    setBuscaCep(b => ({ ...b, [prefixo]: 'buscando' }));
     const r = await lookupCEP(cep);
-    if (ultimoCep.current !== cep) return;
-    if (!r) { setBuscaCep('nao_achou'); return; }
+    if (ultimoCep.current[prefixo] !== cep) return;
+    if (!r) { setBuscaCep(b => ({ ...b, [prefixo]: 'nao_achou' })); return; }
     setForm(f => ({
       ...f,
-      logradouro: r.logradouro || f.logradouro,
-      bairro: r.bairro || f.bairro,
-      cidade: r.cidade || f.cidade,
-      uf: (ESTADOS_BR as readonly string[]).includes(r.estado) ? r.estado : f.uf,
+      [`${prefixo}logradouro`]: r.logradouro || f[`${prefixo}logradouro` as CampoCadastro],
+      [`${prefixo}bairro`]: r.bairro || f[`${prefixo}bairro` as CampoCadastro],
+      [`${prefixo}cidade`]: r.cidade || f[`${prefixo}cidade` as CampoCadastro],
+      [`${prefixo}uf`]: (ESTADOS_BR as readonly string[]).includes(r.estado) ? r.estado : f[`${prefixo}uf` as CampoCadastro],
     }));
-    setBuscaCep('achou');
-    campoNumero.current?.focus();
+    setBuscaCep(b => ({ ...b, [prefixo]: 'achou' }));
+    campoNumero.current[prefixo]?.focus();
   }
-  function mudarCep(v: string) {
+  function mudarCep(prefixo: PrefixoDeEndereco, v: string) {
     const m = mascaraCep(v);
-    set('cep')(m);
+    set(`${prefixo}cep` as CampoCadastro)(m);
     const d = digitos(m);
-    if (d.length === 8 && d !== ultimoCep.current) void procurarCep(d);
-    if (d.length < 8) { ultimoCep.current = ''; setBuscaCep('ocioso'); }
+    if (d.length === 8 && d !== ultimoCep.current[prefixo]) void procurarCep(prefixo, d);
+    if (d.length < 8) { ultimoCep.current[prefixo] = ''; setBuscaCep(b => ({ ...b, [prefixo]: 'ocioso' })); }
   }
 
-  /** O CNPJ completo puxa a razão social do cadastro público. */
+  /** O CNPJ completo puxa a razão social, o nome fantasia e o endereço do
+   *  cadastro público. O que a pessoa já escreveu não é apagado. */
   async function procurarCnpj(cnpj: string) {
     ultimoCnpj.current = cnpj;
     setBuscaCnpj('buscando');
     const r = await lookupCNPJ(cnpj, token);
     if (ultimoCnpj.current !== cnpj) return;
     if (!r?.razao_social) { setBuscaCnpj('nao_achou'); setSituacaoCnpj(null); return; }
-    setForm(f => ({ ...f, razao_social: r.razao_social }));
+    setForm(f => ({ ...f, razao_social: r.razao_social, nome_fantasia: f.nome_fantasia || r.nome_fantasia || '' }));
     setSituacaoCnpj(r.descricao_situacao_cadastral || null);
     setBuscaCnpj('achou');
+    // O endereço fiscal vem do mesmo cadastro, pelo CEP dele.
+    const cepDoCnpj = digitos(String(r.cep ?? ''));
+    if (cepDoCnpj.length === 8 && !digitos(form.cep)) {
+      set('cep')(mascaraCep(cepDoCnpj));
+      void procurarCep('', cepDoCnpj);
+    }
   }
   function mudarCnpj(v: string) {
     const m = mascaraCnpj(v);
@@ -501,10 +572,10 @@ export default function PerfilPage({ token }: { token: string }) {
     setForm(salvo);
     setTocados(new Set());
     setTentouGravar(false);
-    setBuscaCep('ocioso');
+    setBuscaCep({ '': 'ocioso', res_: 'ocioso', brinde_: 'ocioso' });
     setBuscaCnpj('ocioso');
     setSituacaoCnpj(null);
-    ultimoCep.current = digitos(salvo.cep);
+    ultimoCep.current = { '': digitos(salvo.cep), res_: digitos(salvo.res_cep), brinde_: digitos(salvo.brinde_cep) };
     ultimoCnpj.current = digitos(salvo.cnpj);
   }
 
@@ -522,14 +593,8 @@ export default function PerfilPage({ token }: { token: string }) {
     setSalvo(form);
     setSalvoEm(new Date().toISOString());
     try {
-      const r = await fetch('/api/admin-data', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-admin-session': token },
-        body: JSON.stringify({ action: 'salvar_perfil_cadastro', dados: gravar_ }),
-      });
-      if (r.status === 401) { onSessionExpired(); return; }
-      const j = await r.json().catch(() => null);
-      if (!r.ok) throw new Error(j?.error ?? 'O servidor não respondeu. Tente de novo.');
+      const j = await api({ action: 'salvar_perfil_cadastro', dados: gravar_ });
+      if (!j?.ok) throw new Error(j?.error ?? 'O servidor não respondeu. Tente de novo.');
       if (meu === pedido.current && j?.atualizado_em) setSalvoEm(j.atualizado_em);
     } catch (e) {
       // Só o último pedido desfaz: um anterior que falhe depois não pode
@@ -538,6 +603,63 @@ export default function PerfilPage({ token }: { token: string }) {
       setSalvo(anterior);
       setSalvoEm(anteriorEm);
       toast('error', 'O cadastro não foi gravado', e instanceof Error ? e.message : 'Tente de novo.');
+    }
+  }
+
+  /** A foto do bloco de imagem: no mínimo 400 por 400. */
+  function dimensoesDa(f: File): Promise<{ largura: number; altura: number } | null> {
+    return new Promise(resolve => {
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      img.onload = () => { resolve({ largura: img.naturalWidth, altura: img.naturalHeight }); URL.revokeObjectURL(url); };
+      img.onerror = () => { resolve(null); URL.revokeObjectURL(url); };
+      img.src = url;
+    });
+  }
+
+  /** Sobe um arquivo do cadastro em partes e o põe no lugar do anterior. A
+   *  linha mostra o giro na hora; o que falhar volta ao que estava. */
+  async function anexar(tipo: TipoDeArquivo, f: File | undefined) {
+    if (!f) return;
+    const aceitos = ARQUIVOS_DO_CADASTRO[tipo].tipos as readonly string[];
+    if (!aceitos.includes(f.type)) {
+      toast('error', 'Formato não aceito', tipo === 'foto' ? 'A foto vai em JPG ou PNG.' : 'Mande em PDF, JPG ou PNG.');
+      return;
+    }
+    if (f.size > LIMITE_DO_ARQUIVO_DO_CADASTRO) { toast('error', 'O arquivo passa de 10 MB', 'Mande uma versão mais leve.'); return; }
+    if (tipo === 'foto') {
+      const d = await dimensoesDa(f);
+      if (!d || d.largura < 400 || d.altura < 400) {
+        toast('error', 'A foto é pequena demais', 'Ela precisa ter pelo menos 400 por 400 pixels.');
+        return;
+      }
+    }
+    setSubindo(s => ({ ...s, [tipo]: f.name }));
+    const subido = await subirArquivo(corpo => api({ ...corpo, action: 'enviar_parte_cadastro' }), f);
+    const r = subido.ok
+      ? await api({ action: 'anexar_arquivo_cadastro', tipo, envio: subido.envio, partes: subido.partes, nome: f.name, mime: f.type, tamanho: f.size })
+      : { ok: false, error: subido.erro };
+    setSubindo(s => { const n = { ...s }; delete n[tipo]; return n; });
+    if (!r?.ok) { toast('error', 'O arquivo não subiu', r?.error ?? 'Tente de novo.'); return; }
+    setArquivos(a => [...a.filter(x => x.tipo !== tipo), r.arquivo]);
+  }
+
+  async function removerArquivo(tipo: TipoDeArquivo) {
+    const antes = arquivos;
+    setArquivos(a => a.filter(x => x.tipo !== tipo));
+    const r = await api({ action: 'remover_arquivo_cadastro', tipo });
+    if (!r?.ok) { setArquivos(antes); toast('error', 'O arquivo não saiu', r?.error ?? 'Tente de novo.'); }
+  }
+
+  async function baixarArquivo(a: ArquivoDoCadastro) {
+    try {
+      const base64 = await baixarPartes(ordem => fetch(
+        `/api/admin-data?action=arquivo_cadastro_parte&tipo=${a.tipo}&ordem=${ordem}`,
+        { headers: { 'x-admin-session': token } },
+      ).then(r => r.json()), a.partes);
+      salvarArquivo(base64, a.mime, a.nome);
+    } catch (e) {
+      toast('error', 'O arquivo não desceu', e instanceof Error ? e.message : undefined);
     }
   }
 
@@ -574,16 +696,95 @@ export default function PerfilPage({ token }: { token: string }) {
   const foto = fotoSessao ?? u.foto_url;
 
   /** A linha embaixo do campo de CEP: o que a busca está fazendo ou achou. */
-  const dicaCep = buscaCep === 'buscando'
-    ? <span className="perfil-busca"><IconSpinner size={11} /> Procurando o endereço</span>
-    : buscaCep === 'achou' ? <span className="perfil-busca ok"><IconCheckCircle size={11} /> Endereço preenchido pelo CEP</span>
-    : buscaCep === 'nao_achou' ? 'Não achamos este CEP. Preencha o endereço à mão.'
-    : 'O endereço se completa sozinho.';
+  const dicaCep = (prefixo: PrefixoDeEndereco) => {
+    const b = buscaCep[prefixo];
+    return b === 'buscando'
+      ? <span className="perfil-busca"><IconSpinner size={11} /> Procurando o endereço</span>
+      : b === 'achou' ? <span className="perfil-busca ok"><IconCheckCircle size={11} /> Endereço preenchido pelo CEP</span>
+      : b === 'nao_achou' ? 'Não achamos este CEP. Preencha o endereço à mão.'
+      : 'O endereço se completa sozinho.';
+  };
   const dicaCnpj = buscaCnpj === 'buscando'
     ? <span className="perfil-busca"><IconSpinner size={11} /> Consultando a Receita</span>
     : buscaCnpj === 'achou' ? <span className="perfil-busca ok"><IconCheckCircle size={11} /> {situacaoCnpj ? `Situação ${situacaoCnpj.toLowerCase()}` : 'Razão social preenchida'}</span>
     : buscaCnpj === 'nao_achou' ? 'Não achamos este CNPJ. Escreva a razão social à mão.'
-    : 'A razão social se completa sozinha.';
+    : 'A razão social e o endereço fiscal se completam sozinhos.';
+
+  /** Os campos de um endereço, com a busca pelo CEP. */
+  const camposDeEndereco = (prefixo: PrefixoDeEndereco, rotuloCep: string) => {
+    const k = (c: string) => `${prefixo}${c}` as CampoCadastro;
+    return (
+      <>
+        <Campo rotulo={rotuloCep} largura={4} erro={erroDe(k('cep'))} dica={dicaCep(prefixo)} onBlur={tocar(k('cep'))}>
+          <span className="perfil-campo-com-giro">
+            <input className={`form-input${erroDe(k('cep')) ? ' error' : ''}`} inputMode="numeric"
+              value={form[k('cep')]} placeholder="00.000-000" autoComplete="postal-code"
+              onChange={e => mudarCep(prefixo, e.target.value)} />
+            {buscaCep[prefixo] === 'buscando' && <span className="perfil-giro surge" aria-hidden="true"><IconSpinner size={14} /></span>}
+          </span>
+        </Campo>
+        <Campo rotulo="Logradouro" largura={8}>
+          <input className="form-input" value={form[k('logradouro')]} maxLength={120} placeholder="Rua, avenida"
+            onChange={e => set(k('logradouro'))(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Número" largura={3}>
+          <input ref={el => { campoNumero.current[prefixo] = el; }} className="form-input" value={form[k('numero')]}
+            maxLength={20} placeholder="123" onChange={e => set(k('numero'))(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Complemento" largura={4}>
+          <input className="form-input" value={form[k('complemento')]} maxLength={60} placeholder="Sala, apto, bloco"
+            onChange={e => set(k('complemento'))(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Bairro" largura={5}>
+          <input className="form-input" value={form[k('bairro')]} maxLength={80}
+            onChange={e => set(k('bairro'))(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Cidade" largura={8}>
+          <input className="form-input" value={form[k('cidade')]} maxLength={80}
+            onChange={e => set(k('cidade'))(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Estado" largura={4}>
+          <SelectSistema valor={form[k('uf')]} onChange={set(k('uf'))} placeholder="UF"
+            opcoes={ESTADOS_BR.map(v => ({ valor: v, label: v }))} />
+        </Campo>
+      </>
+    );
+  };
+
+  /** O campo de um arquivo do cadastro: o que já subiu, com baixar e tirar, ou
+   *  o botão de escolher. */
+  const campoDeArquivo = (tipo: TipoDeArquivo, dica: string) => {
+    const a = arquivos.find(x => x.tipo === tipo);
+    const nomeSubindo = subindo[tipo];
+    const aceita = (ARQUIVOS_DO_CADASTRO[tipo].tipos as readonly string[]).join(',');
+    return (
+      <div className="form-group perfil-campo l12">
+        <span className="form-label">{ARQUIVOS_DO_CADASTRO[tipo].nome}</span>
+        <div className="perfil-arquivo troca" key={nomeSubindo ? 'subindo' : a ? 'tem' : 'vazio'}>
+          {nomeSubindo ? (
+            <span className="perfil-arquivo-nome"><IconSpinner size={13} /> {nomeSubindo}</span>
+          ) : a ? (
+            <>
+              <span className="perfil-arquivo-nome" title={a.nome}><IconCheckCircle size={13} /> {a.nome}</span>
+              <span className="perfil-arquivo-peso">{pesoDoArquivo(a.tamanho)}</span>
+              <button type="button" className="rodape-icone" title="Baixar" aria-label={`Baixar ${a.nome}`}
+                onClick={() => void baixarArquivo(a)}><IconDownload size={13} /></button>
+              <button type="button" className="rodape-icone perigo" title="Tirar" aria-label={`Tirar ${a.nome}`}
+                onClick={() => void removerArquivo(tipo)}><IconTrash size={13} /></button>
+            </>
+          ) : null}
+          {!nomeSubindo && (
+            <label className="btn btn-secondary btn-sm perfil-arquivo-escolher">
+              <IconUpload size={13} /> {a ? 'Trocar' : 'Escolher arquivo'}
+              <input type="file" hidden accept={aceita}
+                onChange={e => { void anexar(tipo, e.target.files?.[0]); e.target.value = ''; }} />
+            </label>
+          )}
+        </div>
+        <span className="form-hint">{dica}</span>
+      </div>
+    );
+  };
 
   return (
     <div className="admin-content-wrap pagina-cristal pagina-perfil">
@@ -670,8 +871,8 @@ export default function PerfilPage({ token }: { token: string }) {
                 <div className="perfil-cadastro-topo">
                   <p className="perfil-nota perfil-cadastro-aviso">
                     Só você edita estes dados. Além de você, só a administração do portal os vê, na
-                    ficha cadastral. Eles servem para contrato, pagamento e para saber quem avisar
-                    numa emergência.
+                    ficha cadastral. Eles servem para o contrato e os pagamentos, como diz o Aviso de
+                    Privacidade; os usos opcionais só entram com a sua autorização.
                   </p>
                   {/* O estado da gravação troca de cara, em opacidade. */}
                   <span key={sujo ? 'sujo' : 'limpo'} className={`perfil-estado troca${sujo ? ' sujo' : ''}`}>
@@ -681,85 +882,7 @@ export default function PerfilPage({ token }: { token: string }) {
                   </span>
                 </div>
 
-                <Secao icone={<IconUser size={15} />} titulo="Dados pessoais" nota="Como aparece nos documentos.">
-                  <Campo rotulo="Nome completo" largura={8} onBlur={tocar('nome_completo')}>
-                    <input className="form-input" value={form.nome_completo} maxLength={120}
-                      placeholder={u.nome} autoComplete="name"
-                      onChange={e => set('nome_completo')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Nascimento" largura={4} erro={erroDe('data_nascimento')} onBlur={tocar('data_nascimento')}>
-                    <input className={`form-input${erroDe('data_nascimento') ? ' error' : ''}`} inputMode="numeric"
-                      value={form.data_nascimento} placeholder="dd/mm/aaaa" autoComplete="bday"
-                      onChange={e => set('data_nascimento')(mascaraData(e.target.value))} />
-                  </Campo>
-                  <Campo rotulo="CPF" largura={4} erro={erroDe('cpf')} onBlur={tocar('cpf')}>
-                    <input className={`form-input${erroDe('cpf') ? ' error' : ''}`} inputMode="numeric"
-                      value={form.cpf} placeholder="000.000.000-00"
-                      onChange={e => set('cpf')(mascaraCpf(e.target.value))} />
-                  </Campo>
-                  <Campo rotulo="RG" largura={4}>
-                    <input className="form-input" value={form.rg} placeholder="00.000.000-0"
-                      onChange={e => set('rg')(mascaraRg(e.target.value))} />
-                  </Campo>
-                  <Campo rotulo="Nacionalidade" largura={4}>
-                    <input className="form-input" value={form.nacionalidade} maxLength={40} placeholder="Brasileira"
-                      onChange={e => set('nacionalidade')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Estado civil" largura={4}>
-                    <SelectSistema valor={form.estado_civil} onChange={set('estado_civil')} placeholder="Escolha"
-                      opcoes={ESTADOS_CIVIS.map(v => ({ valor: v, label: v }))} />
-                  </Campo>
-                </Secao>
-
-                <Secao icone={<IconTelefone size={15} />} titulo="Contato" nota="Fora do e-mail da empresa.">
-                  <Campo rotulo="Celular / WhatsApp" largura={5} erro={erroDe('celular')} onBlur={tocar('celular')}>
-                    <input className={`form-input${erroDe('celular') ? ' error' : ''}`} inputMode="tel" autoComplete="tel"
-                      value={form.celular} placeholder="(31) 90000-0000"
-                      onChange={e => set('celular')(mascaraTelefone(e.target.value))} />
-                  </Campo>
-                  <Campo rotulo="E-mail pessoal" largura={7} erro={erroDe('email_pessoal')} onBlur={tocar('email_pessoal')}>
-                    <input className={`form-input${erroDe('email_pessoal') ? ' error' : ''}`} type="email" inputMode="email"
-                      value={form.email_pessoal} maxLength={120} placeholder="voce@email.com" autoComplete="email"
-                      onChange={e => set('email_pessoal')(e.target.value)} />
-                  </Campo>
-                </Secao>
-
-                <Secao icone={<IconPino size={15} />} titulo="Endereço" nota="Digite o CEP e o resto vem sozinho.">
-                  <Campo rotulo="CEP" largura={4} erro={erroDe('cep')} dica={dicaCep} onBlur={tocar('cep')}>
-                    <span className="perfil-campo-com-giro">
-                      <input className={`form-input${erroDe('cep') ? ' error' : ''}`} inputMode="numeric"
-                        value={form.cep} placeholder="00.000-000" autoComplete="postal-code"
-                        onChange={e => mudarCep(e.target.value)} />
-                      {buscaCep === 'buscando' && <span className="perfil-giro surge" aria-hidden="true"><IconSpinner size={14} /></span>}
-                    </span>
-                  </Campo>
-                  <Campo rotulo="Logradouro" largura={8}>
-                    <input className="form-input" value={form.logradouro} maxLength={120} placeholder="Rua, avenida"
-                      autoComplete="address-line1" onChange={e => set('logradouro')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Número" largura={3}>
-                    <input ref={campoNumero} className="form-input" value={form.numero} maxLength={20} placeholder="123"
-                      onChange={e => set('numero')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Complemento" largura={4}>
-                    <input className="form-input" value={form.complemento} maxLength={60} placeholder="Apto, bloco"
-                      autoComplete="address-line2" onChange={e => set('complemento')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Bairro" largura={5}>
-                    <input className="form-input" value={form.bairro} maxLength={80}
-                      onChange={e => set('bairro')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Cidade" largura={8}>
-                    <input className="form-input" value={form.cidade} maxLength={80} autoComplete="address-level2"
-                      onChange={e => set('cidade')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Estado" largura={4}>
-                    <SelectSistema valor={form.uf} onChange={set('uf')} placeholder="UF"
-                      opcoes={ESTADOS_BR.map(v => ({ valor: v, label: v }))} />
-                  </Campo>
-                </Secao>
-
-                <Secao icone={<IconBuilding size={15} />} titulo="Empresa" nota="Só para quem emite nota como PJ.">
+                <Secao icone={<IconBuilding size={15} />} titulo="Empresa" nota="A pessoa jurídica que presta o serviço.">
                   <Campo rotulo="CNPJ" largura={5} erro={erroDe('cnpj')} dica={dicaCnpj} onBlur={tocar('cnpj')}>
                     <span className="perfil-campo-com-giro">
                       <input className={`form-input${erroDe('cnpj') ? ' error' : ''}`} inputMode="numeric"
@@ -772,35 +895,156 @@ export default function PerfilPage({ token }: { token: string }) {
                     <input className="form-input" value={form.razao_social} maxLength={150}
                       onChange={e => set('razao_social')(e.target.value)} />
                   </Campo>
+                  <Campo rotulo="Nome fantasia" largura={6}>
+                    <input className="form-input" value={form.nome_fantasia} maxLength={150} placeholder="Opcional"
+                      onChange={e => set('nome_fantasia')(e.target.value)} />
+                  </Campo>
+                  <Campo rotulo="Tipo de empresa" largura={3}>
+                    <SelectSistema valor={form.tipo_empresa} onChange={set('tipo_empresa')} placeholder="Escolha"
+                      opcoes={TIPOS_EMPRESA.map(v => ({ valor: v, label: v }))} />
+                  </Campo>
+                  <Campo rotulo="Regime tributário" largura={3}>
+                    <SelectSistema valor={form.regime_tributario} onChange={set('regime_tributario')} placeholder="Escolha"
+                      opcoes={REGIMES_TRIBUTARIOS.map(v => ({ valor: v, label: v }))} />
+                  </Campo>
+                  {camposDeEndereco('', 'CEP fiscal')}
+                  {campoDeArquivo('ccmei', 'PDF, JPG ou PNG, até 10 MB.')}
                 </Secao>
 
-                <Secao icone={<IconMoney size={15} />} titulo="Recebimento" nota="A chave PIX para pagamentos e reembolsos.">
-                  <Campo rotulo="Tipo de chave" largura={4}>
+                <Secao icone={<IconUser size={15} />} titulo="Responsável" nota="Quem responde pela empresa.">
+                  <Campo rotulo="Nome completo" largura={8} onBlur={tocar('nome_completo')}>
+                    <input className="form-input" value={form.nome_completo} maxLength={120}
+                      placeholder={u.nome} autoComplete="name"
+                      onChange={e => set('nome_completo')(e.target.value)} />
+                  </Campo>
+                  <Campo rotulo="CPF" largura={4} erro={erroDe('cpf')} onBlur={tocar('cpf')}>
+                    <input className={`form-input${erroDe('cpf') ? ' error' : ''}`} inputMode="numeric"
+                      value={form.cpf} placeholder="000.000.000-00"
+                      onChange={e => set('cpf')(mascaraCpf(e.target.value))} />
+                  </Campo>
+                  <Campo rotulo="E-mail" largura={7} dica="É o seu login no portal.">
+                    <input className="form-input" value={u.email} readOnly />
+                  </Campo>
+                  <Campo rotulo="WhatsApp" largura={5} erro={erroDe('celular')} onBlur={tocar('celular')}>
+                    <input className={`form-input${erroDe('celular') ? ' error' : ''}`} inputMode="tel" autoComplete="tel"
+                      value={form.celular} placeholder="(00) 00000-0000"
+                      onChange={e => set('celular')(mascaraTelefone(e.target.value))} />
+                  </Campo>
+                  <div className="form-group perfil-campo l12">
+                    <span className="form-label">O endereço residencial é diferente do fiscal?</span>
+                    <SegSwitch<'sim' | 'nao' | ''> valor={form.residencial_diferente as 'sim' | 'nao' | ''} pequeno
+                      onChange={set('residencial_diferente')}
+                      opcoes={[{ valor: 'nao', label: 'Não' }, { valor: 'sim', label: 'Sim' }]} />
+                  </div>
+                  <div className={`revelar perfil-campo l12${form.residencial_diferente === 'sim' ? ' aberto' : ''}`}>
+                    <div><div className="perfil-campos">{camposDeEndereco('res_', 'CEP residencial')}</div></div>
+                  </div>
+                </Secao>
+
+                <Secao icone={<IconMoney size={15} />} titulo="Pagamento" nota="A conta da empresa, para os pagamentos.">
+                  <Campo rotulo="Banco" largura={6}>
+                    <SelectSistema valor={form.banco} onChange={set('banco')} placeholder="Escolha o banco"
+                      opcoes={BANCOS.map(b => ({ valor: b.codigo, label: b.codigo === '000' ? b.nome : `${b.codigo} - ${b.nome}` }))} />
+                  </Campo>
+                  <Campo rotulo="Tipo de conta" largura={6}>
+                    <SelectSistema valor={form.tipo_conta} onChange={set('tipo_conta')} placeholder="Escolha" opcoes={TIPOS_CONTA} />
+                  </Campo>
+                  <Campo rotulo="Agência" largura={4}>
+                    <input className="form-input" inputMode="numeric" value={form.agencia} maxLength={6} placeholder="0000"
+                      onChange={e => set('agencia')(digitos(e.target.value))} />
+                  </Campo>
+                  <Campo rotulo="Conta com dígito" largura={8}>
+                    <input className="form-input" value={form.conta} maxLength={20} placeholder="00000-0"
+                      onChange={e => set('conta')(e.target.value)} />
+                  </Campo>
+                  <div className="form-group perfil-campo l12">
+                    <label className="perfil-confirma">
+                      <input type="checkbox" className="form-checkbox" checked={form.conta_confirmada === 'sim'}
+                        onChange={e => set('conta_confirmada')(e.target.checked ? 'sim' : '')} />
+                      Confirmo que a conta está em nome do CNPJ informado.
+                    </label>
+                    {erroDe('conta_confirmada') && <span className="form-error" role="alert">{erroDe('conta_confirmada')}</span>}
+                  </div>
+                  <Campo rotulo="Tipo de chave Pix" largura={4} erro={erroDe('pix_tipo')}>
                     <SelectSistema valor={form.pix_tipo} placeholder="Escolha" opcoes={TIPOS_PIX}
                       onChange={v => setForm(f => ({ ...f, pix_tipo: v, pix_chave: mascaraPix(v, f.pix_chave) }))} />
                   </Campo>
-                  <Campo rotulo="Chave PIX" largura={8}>
-                    <input className="form-input" value={form.pix_chave} maxLength={140}
-                      placeholder={form.pix_tipo === 'email' ? 'voce@email.com' : form.pix_tipo === 'celular' ? '(31) 90000-0000' : ''}
+                  <Campo rotulo="Chave Pix" largura={8} erro={erroDe('pix_chave')} onBlur={tocar('pix_chave')}>
+                    <input className={`form-input${erroDe('pix_chave') ? ' error' : ''}`} value={form.pix_chave} maxLength={140}
+                      disabled={!form.pix_tipo}
+                      placeholder={form.pix_tipo === 'email' ? 'financeiro@empresa.com.br' : form.pix_tipo === 'celular' ? '(00) 00000-0000' : form.pix_tipo === 'cnpj' ? '00.000.000/0000-00' : ''}
                       onChange={e => set('pix_chave')(mascaraPix(form.pix_tipo, e.target.value))} />
                   </Campo>
+                  {campoDeArquivo('comprovante', 'Um extrato ou print com o nome da empresa e a conta. PDF, JPG ou PNG, até 10 MB.')}
                 </Secao>
 
-                <Secao icone={<IconSocorro size={15} />} titulo="Contato de emergência" nota="Quem a equipe avisa se algo acontecer.">
-                  <Campo rotulo="Nome" largura={5}>
-                    <input className="form-input" value={form.emergencia_nome} maxLength={120}
-                      onChange={e => set('emergencia_nome')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Parentesco" largura={3}>
-                    <input className="form-input" value={form.emergencia_parentesco} maxLength={40} placeholder="Mãe, cônjuge"
-                      onChange={e => set('emergencia_parentesco')(e.target.value)} />
-                  </Campo>
-                  <Campo rotulo="Telefone" largura={4} erro={erroDe('emergencia_telefone')} onBlur={tocar('emergencia_telefone')}>
-                    <input className={`form-input${erroDe('emergencia_telefone') ? ' error' : ''}`} inputMode="tel"
-                      value={form.emergencia_telefone} placeholder="(31) 90000-0000"
-                      onChange={e => set('emergencia_telefone')(mascaraTelefone(e.target.value))} />
-                  </Campo>
+                <Secao icone={<IconCadeado size={15} />} titulo="Termos e autorizações"
+                  nota="O Aviso é obrigatório. Os usos opcionais podem ser recusados sem prejuízo ao contrato.">
+                  <div className="perfil-campo l12">
+                    {privacidade
+                      ? <BlocoDeTermos estado={privacidade} api={api} onMudou={mudouPrivacidade} toast={toast} />
+                      : <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>}
+                  </div>
                 </Secao>
+
+                {/* Os blocos opcionais: montados sempre, e abertos só com a
+                    autorização. Retirar a autorização fecha o bloco e apaga os
+                    dados dele. */}
+                <div className={`revelar${autorizado('presentes') ? ' aberto' : ''}`}><div>
+                  <Secao icone={<IconSparkles size={15} />} titulo="Presentes" nota="Para presentes e brindes em datas comemorativas.">
+                    <Campo rotulo="Aniversário" largura={3} erro={erroDe('aniversario')} onBlur={tocar('aniversario')}>
+                      <input className={`form-input${erroDe('aniversario') ? ' error' : ''}`} inputMode="numeric"
+                        value={form.aniversario} placeholder="dd/mm"
+                        onChange={e => set('aniversario')(mascaraAniversario(e.target.value))} />
+                    </Campo>
+                    <Campo rotulo="Preferência de presente" largura={5}>
+                      <SelectSistema valor={form.presente_preferencia} onChange={set('presente_preferencia')} placeholder="Escolha"
+                        opcoes={PRESENTES.map(v => ({ valor: v, label: v }))} />
+                    </Campo>
+                    <Campo rotulo="Camiseta" largura={4}>
+                      <SelectSistema valor={form.camiseta} onChange={set('camiseta')} placeholder="Tamanho"
+                        opcoes={CAMISETAS.map(v => ({ valor: v, label: v }))} />
+                    </Campo>
+                    <div className="form-group perfil-campo l12">
+                      <span className="form-label">O endereço para brindes é diferente?</span>
+                      <SegSwitch<'sim' | 'nao' | ''> valor={form.brinde_diferente as 'sim' | 'nao' | ''} pequeno
+                        onChange={set('brinde_diferente')}
+                        opcoes={[{ valor: 'nao', label: 'Não' }, { valor: 'sim', label: 'Sim' }]} />
+                    </div>
+                    <div className={`revelar perfil-campo l12${form.brinde_diferente === 'sim' ? ' aberto' : ''}`}>
+                      <div><div className="perfil-campos">{camposDeEndereco('brinde_', 'CEP para brindes')}</div></div>
+                    </div>
+                  </Secao>
+                </div></div>
+
+                <div className={`revelar${autorizado('emergencia') ? ' aberto' : ''}`}><div>
+                  <Secao icone={<IconSocorro size={15} />} titulo="Contato de emergência" nota="Acionado apenas numa emergência.">
+                    <Campo rotulo="Nome do contato" largura={5}>
+                      <input className="form-input" value={form.emergencia_nome} maxLength={120}
+                        onChange={e => set('emergencia_nome')(e.target.value)} />
+                    </Campo>
+                    <Campo rotulo="Telefone" largura={4} erro={erroDe('emergencia_telefone')} onBlur={tocar('emergencia_telefone')}>
+                      <input className={`form-input${erroDe('emergencia_telefone') ? ' error' : ''}`} inputMode="tel"
+                        value={form.emergencia_telefone} placeholder="(00) 00000-0000"
+                        onChange={e => set('emergencia_telefone')(mascaraTelefone(e.target.value))} />
+                    </Campo>
+                    <Campo rotulo="Relação com você" largura={3}>
+                      <input className="form-input" value={form.emergencia_parentesco} maxLength={40} placeholder="Cônjuge, pai, mãe"
+                        onChange={e => set('emergencia_parentesco')(e.target.value)} />
+                    </Campo>
+                  </Secao>
+                </div></div>
+
+                <div className={`revelar${autorizado('imagem') ? ' aberto' : ''}`}><div>
+                  <Secao icone={<IconImage size={15} />} titulo="Imagem" nota="Para propostas, o site e as redes da Sheep.">
+                    {campoDeArquivo('foto', 'JPG ou PNG, com pelo menos 400 por 400 pixels.')}
+                    <Campo rotulo="Cargo ou especialidade para divulgação" largura={12}>
+                      <input className="form-input" value={form.cargo_divulgacao} maxLength={80}
+                        placeholder="Desenvolvedor Back-end Sênior"
+                        onChange={e => set('cargo_divulgacao')(e.target.value)} />
+                    </Campo>
+                  </Secao>
+                </div></div>
               </div>
             </div>
           ) : (

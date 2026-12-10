@@ -7,16 +7,35 @@
 //  Os nomes dos campos são os mesmos que o servidor confere em
 //  `CAMPOS_DO_CADASTRO` (api/_admin-handler.ts).
 // ─────────────────────────────────────────────────────────────────────────────
-import { mascaraCep, mascaraCnpj, mascaraCpf, mascaraRg, mascaraTelefone } from './mascaras';
+import { mascaraCep, mascaraCnpj, mascaraCpf, mascaraTelefone } from './mascaras';
 import { baixar, baixarXlsx, celulaCsv, escHtml, imprimirHtml } from './exportarTarefas';
+import { nomeDoBanco } from './bancos';
 
+// Os blocos seguem o documento "Termos LGPD do cadastro de prestadores Sheep":
+// 1. empresa, 2. responsável, 3. pagamento (a pessoa preenche), 4. alocação (só
+// a Sheep, guardada à parte), 5. termos (o aceite, em `lib/privacidade`) e 6 a
+// 8, os opcionais, que só existem com a autorização correspondente.
+//
+// O que o Aviso de Privacidade não lista não se coleta: RG, nacionalidade,
+// estado civil, e-mail pessoal e a data de nascimento completa saíram. O
+// aniversário (dia e mês) voltou como dado opcional, sob o consentimento de
+// presentes.
 export const CAMPOS = [
-  'nome_completo', 'data_nascimento', 'cpf', 'rg', 'nacionalidade', 'estado_civil',
-  'celular', 'email_pessoal',
+  // 1. Empresa (o endereço é o fiscal)
+  'cnpj', 'razao_social', 'nome_fantasia', 'tipo_empresa', 'regime_tributario',
   'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf',
-  'cnpj', 'razao_social',
-  'pix_tipo', 'pix_chave',
-  'emergencia_nome', 'emergencia_parentesco', 'emergencia_telefone',
+  // 2. Responsável
+  'nome_completo', 'cpf', 'celular', 'residencial_diferente',
+  'res_cep', 'res_logradouro', 'res_numero', 'res_complemento', 'res_bairro', 'res_cidade', 'res_uf',
+  // 3. Pagamento
+  'banco', 'agencia', 'conta', 'tipo_conta', 'conta_confirmada', 'pix_tipo', 'pix_chave',
+  // 6. Presentes (opcional)
+  'aniversario', 'presente_preferencia', 'camiseta', 'brinde_diferente',
+  'brinde_cep', 'brinde_logradouro', 'brinde_numero', 'brinde_complemento', 'brinde_bairro', 'brinde_cidade', 'brinde_uf',
+  // 7. Emergência (opcional)
+  'emergencia_nome', 'emergencia_telefone', 'emergencia_parentesco',
+  // 8. Imagem (opcional; a foto é arquivo)
+  'cargo_divulgacao',
 ] as const;
 export type CampoCadastro = typeof CAMPOS[number];
 export type Cadastro = Record<CampoCadastro, string>;
@@ -24,43 +43,73 @@ export type Cadastro = Record<CampoCadastro, string>;
 export const VAZIO = Object.fromEntries(CAMPOS.map(c => [c, ''])) as Cadastro;
 
 /** Vão gravados só com os dígitos; na tela, com a máscara. */
-export const SO_DIGITOS: CampoCadastro[] = ['cpf', 'cnpj', 'cep', 'celular', 'emergencia_telefone'];
+export const SO_DIGITOS: CampoCadastro[] = [
+  'cpf', 'cnpj', 'cep', 'res_cep', 'brinde_cep', 'celular', 'emergencia_telefone', 'agencia',
+];
 
-export const ESTADOS_CIVIS = ['Solteiro(a)', 'Casado(a)', 'União estável', 'Divorciado(a)', 'Separado(a)', 'Viúvo(a)'];
+export const TIPOS_EMPRESA = ['MEI', 'ME', 'EPP', 'LTDA', 'SLU', 'Outro'];
+export const REGIMES_TRIBUTARIOS = ['MEI', 'Simples Nacional', 'Lucro Presumido', 'Lucro Real'];
+export const TIPOS_CONTA = [{ valor: 'corrente', label: 'Corrente' }, { valor: 'pagamento', label: 'Pagamento' }];
+export const PRESENTES = ['Cacau Show', 'Kopenhagen', 'Pix'];
+export const CAMISETAS = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
 
+/** A chave Pix é da empresa: sem a opção CPF. */
 export const TIPOS_PIX = [
-  { valor: 'cpf', label: 'CPF' },
   { valor: 'cnpj', label: 'CNPJ' },
-  { valor: 'celular', label: 'Celular' },
   { valor: 'email', label: 'E-mail' },
+  { valor: 'celular', label: 'Telefone' },
   { valor: 'aleatoria', label: 'Chave aleatória' },
 ];
 
-/** Os blocos do cadastro, na ordem do formulário, com o rótulo de cada campo. */
-export const SECOES: { titulo: string; campos: [CampoCadastro, string][] }[] = [
-  { titulo: 'Dados pessoais', campos: [
-    ['nome_completo', 'Nome completo'], ['data_nascimento', 'Nascimento'], ['cpf', 'CPF'], ['rg', 'RG'],
-    ['nacionalidade', 'Nacionalidade'], ['estado_civil', 'Estado civil'],
-  ] },
-  { titulo: 'Contato', campos: [['celular', 'Celular / WhatsApp'], ['email_pessoal', 'E-mail pessoal']] },
-  { titulo: 'Endereço', campos: [
-    ['cep', 'CEP'], ['logradouro', 'Logradouro'], ['numero', 'Número'], ['complemento', 'Complemento'],
+/** Os arquivos do cadastro, com o que cada um aceita. A foto é do bloco de
+ *  imagem, e só existe com a autorização de uso de imagem. */
+export const ARQUIVOS_DO_CADASTRO = {
+  ccmei: { nome: 'CCMEI ou contrato social', tipos: ['application/pdf', 'image/jpeg', 'image/png'] },
+  comprovante: { nome: 'Comprovante bancário', tipos: ['application/pdf', 'image/jpeg', 'image/png'] },
+  foto: { nome: 'Foto', tipos: ['image/jpeg', 'image/png'] },
+} as const;
+export type TipoDeArquivo = keyof typeof ARQUIVOS_DO_CADASTRO;
+export const LIMITE_DO_ARQUIVO_DO_CADASTRO = 10 * 1024 * 1024;
+
+export interface ArquivoDoCadastro { tipo: TipoDeArquivo; nome: string; mime: string; tamanho: number; partes: number; criado_em: string }
+
+/** Os blocos do cadastro, na ordem do formulário, com o rótulo de cada campo.
+ *  `finalidade` marca o bloco opcional, que só aparece com a autorização. */
+export const SECOES: { titulo: string; finalidade?: 'presentes' | 'emergencia' | 'imagem'; campos: [CampoCadastro, string][] }[] = [
+  { titulo: 'Empresa', campos: [
+    ['cnpj', 'CNPJ'], ['razao_social', 'Razão social'], ['nome_fantasia', 'Nome fantasia'],
+    ['tipo_empresa', 'Tipo de empresa'], ['regime_tributario', 'Regime tributário'],
+    ['cep', 'CEP fiscal'], ['logradouro', 'Logradouro'], ['numero', 'Número'], ['complemento', 'Complemento'],
     ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['uf', 'Estado'],
   ] },
-  { titulo: 'Empresa', campos: [['cnpj', 'CNPJ'], ['razao_social', 'Razão social']] },
-  { titulo: 'Recebimento', campos: [['pix_tipo', 'Tipo de chave PIX'], ['pix_chave', 'Chave PIX']] },
-  { titulo: 'Contato de emergência', campos: [
-    ['emergencia_nome', 'Nome'], ['emergencia_parentesco', 'Parentesco'], ['emergencia_telefone', 'Telefone'],
+  { titulo: 'Responsável', campos: [
+    ['nome_completo', 'Nome completo'], ['cpf', 'CPF'], ['celular', 'WhatsApp'],
+    ['residencial_diferente', 'Endereço residencial diferente do fiscal'],
+    ['res_cep', 'CEP residencial'], ['res_logradouro', 'Logradouro'], ['res_numero', 'Número'],
+    ['res_complemento', 'Complemento'], ['res_bairro', 'Bairro'], ['res_cidade', 'Cidade'], ['res_uf', 'Estado'],
   ] },
+  { titulo: 'Pagamento', campos: [
+    ['banco', 'Banco'], ['agencia', 'Agência'], ['conta', 'Conta'], ['tipo_conta', 'Tipo de conta'],
+    ['conta_confirmada', 'Conta em nome do CNPJ'], ['pix_tipo', 'Tipo de chave Pix'], ['pix_chave', 'Chave Pix'],
+  ] },
+  { titulo: 'Presentes', finalidade: 'presentes', campos: [
+    ['aniversario', 'Aniversário'], ['presente_preferencia', 'Preferência de presente'], ['camiseta', 'Camiseta'],
+    ['brinde_diferente', 'Endereço para brindes diferente'], ['brinde_cep', 'CEP para brindes'],
+    ['brinde_logradouro', 'Logradouro'], ['brinde_numero', 'Número'], ['brinde_complemento', 'Complemento'],
+    ['brinde_bairro', 'Bairro'], ['brinde_cidade', 'Cidade'], ['brinde_uf', 'Estado'],
+  ] },
+  { titulo: 'Contato de emergência', finalidade: 'emergencia', campos: [
+    ['emergencia_nome', 'Nome'], ['emergencia_telefone', 'Telefone'], ['emergencia_parentesco', 'Relação'],
+  ] },
+  { titulo: 'Imagem', finalidade: 'imagem', campos: [['cargo_divulgacao', 'Cargo ou especialidade']] },
 ];
 
 /** "1990-03-15" vira "15/03/1990"; o que não for data passa como veio. */
 export const isoParaData = (v: string) =>
   (/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v.slice(8)}/${v.slice(5, 7)}/${v.slice(0, 4)}` : v);
 
-/** A chave PIX com a máscara do tipo dela. E-mail e chave aleatória vão crus. */
+/** A chave Pix com a máscara do tipo dela. E-mail e chave aleatória vão crus. */
 export function mascaraPix(tipo: string, v: string): string {
-  if (tipo === 'cpf') return mascaraCpf(v);
   if (tipo === 'cnpj') return mascaraCnpj(v);
   if (tipo === 'celular') return mascaraTelefone(v);
   return v;
@@ -72,19 +121,24 @@ export function paraTela(dados: Partial<Record<string, unknown>> | null | undefi
   for (const k of CAMPOS) c[k] = String(dados?.[k] ?? '');
   c.cpf = mascaraCpf(c.cpf);
   c.cnpj = mascaraCnpj(c.cnpj);
-  c.cep = mascaraCep(c.cep);
-  c.rg = mascaraRg(c.rg);
+  for (const k of ['cep', 'res_cep', 'brinde_cep'] as const) c[k] = mascaraCep(c[k]);
   c.celular = mascaraTelefone(c.celular);
   c.emergencia_telefone = mascaraTelefone(c.emergencia_telefone);
-  c.data_nascimento = isoParaData(c.data_nascimento);
   c.pix_chave = mascaraPix(c.pix_tipo, c.pix_chave);
   return c;
 }
 
-/** O valor para ler, já formatado: o tipo de PIX pelo nome, e não pelo código. */
+const SIM_NAO: Partial<Record<CampoCadastro, true>> = { residencial_diferente: true, brinde_diferente: true, conta_confirmada: true };
+
+/** O valor para ler, já formatado: os códigos pelo nome. */
 export function valorLegivel(c: Cadastro, campo: CampoCadastro): string {
-  if (campo === 'pix_tipo') return TIPOS_PIX.find(t => t.valor === c.pix_tipo)?.label ?? c.pix_tipo;
-  return c[campo];
+  const v = c[campo];
+  if (!v) return '';
+  if (campo === 'pix_tipo') return TIPOS_PIX.find(t => t.valor === v)?.label ?? v;
+  if (campo === 'tipo_conta') return TIPOS_CONTA.find(t => t.valor === v)?.label ?? v;
+  if (campo === 'banco') return nomeDoBanco(v);
+  if (SIM_NAO[campo]) return v === 'sim' ? 'Sim' : v === 'nao' ? 'Não' : v;
+  return v;
 }
 
 // ── A ficha exportada ───────────────────────────────────────────────────────

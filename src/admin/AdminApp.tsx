@@ -1,4 +1,5 @@
-﻿import { useState, useEffect, useLayoutEffect, useRef, createContext, useContext, useCallback, useMemo, Suspense, useSyncExternalStore } from 'react';
+﻿import { AceiteDePrivacidade, type EstadoDePrivacidade } from './Privacidade';
+import { useState, useEffect, useLayoutEffect, useRef, createContext, useContext, useCallback, useMemo, Suspense, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import type { ReactNode } from 'react';
 import { ContaAnimada } from '../components/ContaAnimada';
@@ -1704,6 +1705,9 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   // `null` = ainda não chegou. O `criarPode` trata isso como "pode", para o menu
   // não montar cheio e esvaziar na volta seguinte.
   const [permissoes, setPermissoes] = useState<Permissoes | null>(null);
+  // Os termos de privacidade: com algo pendente (o Aviso nunca aceito, ou um
+  // termo que mudou de versão), o aceite abre antes de qualquer tela.
+  const [privacidade, setPrivacidade] = useState<EstadoDePrivacidade | null>(null);
   useEffect(() => {
     let vivo = true;
     fetch('/api/admin-data?action=me', { headers: { 'x-admin-session': token } })
@@ -1717,6 +1721,7 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
         if (!vivo || !d) return;
         setUsuario(d.usuario ?? null);
         setPermissoes(d.permissoes ?? '*');
+        setPrivacidade(d.privacidade ?? null);
       })
       // Falhou: `permissoes` fica em `null`, que agora nega tudo, e a ronda
       // abaixo tenta de novo em um minuto. Antes o erro era engolido e a tela
@@ -1965,6 +1970,15 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   return (
     <AuthContext.Provider value={{ onSessionExpired: onLogout, usuario, pode }}>
     <ToastContext.Provider value={{ toast }}>
+    {privacidade && privacidade.pendentes.length > 0 && (
+      <AceiteDePrivacidade estado={privacidade} onSair={onLogout}
+        onConcluido={novo => setPrivacidade(novo)}
+        api={corpo => fetch('/api/admin-data', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-session': token },
+          body: JSON.stringify(corpo),
+        }).then(r => r.json())} />
+    )}
     {/* Dentro do provedor de toast, porque e ele quem confirma o fim de cada
         atividade; e por fora das paginas, porque o trabalho tem de sobreviver a
         fechar a gaveta que o comecou e a trocar de pagina. */}

@@ -398,6 +398,14 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   perfil: LIVRE,
   // O proprio cadastro: a acao so grava o de quem esta logado.
   salvar_perfil_cadastro: LIVRE,
+  // A privacidade e os arquivos do cadastro são sempre da pessoa da sessão; a
+  // leitura do arquivo de outra pessoa confere a ficha dentro do handler.
+  privacidade_estado: LIVRE,
+  privacidade_decidir: LIVRE,
+  enviar_parte_cadastro: LIVRE,
+  anexar_arquivo_cadastro: LIVRE,
+  remover_arquivo_cadastro: LIVRE,
+  arquivo_cadastro_parte: LIVRE,
   // As fixadas de quem esta logado: cada acao so le e grava as da sessao, e
   // fixar confere se a tarefa e de um projeto que a pessoa alcanca.
   tarefas_fixadas: LIVRE,
@@ -419,6 +427,8 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   usuarios: SO_ADMIN_LEITURA,
   // A ficha cadastral de uma pessoa, na mesma tela e com a mesma trava.
   usuario_cadastro: SO_ADMIN_LEITURA,
+  // A alocação (bloco 4 do cadastro) só a Sheep preenche.
+  salvar_alocacao: SO_ADMIN_LEITURA,
   convidar_usuario: SO_ADMIN,
   definir_senha_usuario: SO_ADMIN,
   enviar_link_senha: SO_ADMIN,

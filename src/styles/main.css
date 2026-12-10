@@ -26313,3 +26313,121 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 @media (prefers-reduced-motion: reduce) {
   .gp-anexos, .gp-anexo-tirar, .gp-anexo-botao { transition: none; }
 }
+
+/* ── Privacidade: o aceite da entrada, a leitura dos termos e o bloco do Perfil ──
+   O aceite e a leitura usam a casca do modal do meio da tela (.modal-central);
+   aqui só a largura de leitura e o miolo. */
+.priv-aceite { width: min(680px, calc(100vw - 32px)); }
+.priv-leitura { width: min(760px, calc(100vw - 32px)); }
+.priv-fundo { justify-content: center; }
+.priv-topo {
+  flex-shrink: 0;
+  display: flex; align-items: flex-start; gap: 8px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--gray3);
+}
+.priv-titulo { margin: 4px 0 0; font-size: 18px; font-weight: 800; line-height: 1.35; color: var(--black); }
+.priv-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }
+.priv-texto { font-size: 13.5px; line-height: 1.65; color: var(--black); }
+.priv-intro { margin: 0 0 16px; font-size: 13.5px; line-height: 1.55; color: var(--gray); }
+.priv-rodape {
+  flex-shrink: 0;
+  display: flex; justify-content: space-between; gap: 10px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--gray3);
+}
+.priv-lista { display: flex; flex-direction: column; gap: 10px; }
+.priv-linha {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--gray4);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  transition: border-color var(--transition);
+}
+.priv-linha.marcada { border-color: var(--gray3); }
+.priv-caixa { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.priv-caixa .form-checkbox { margin-top: 2px; flex: none; }
+.priv-caixa-textos { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.priv-caixa-nome { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 700; color: var(--black); }
+.priv-caixa-texto { font-size: 12.5px; line-height: 1.5; color: var(--gray); }
+.priv-etiqueta {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--yd); color: var(--yellow-tinta);
+  font-size: 10.5px; font-weight: 700;
+}
+.priv-etiqueta.leve { background: var(--gray4); color: var(--gray); }
+.priv-etiqueta.nova { background: var(--red-soft); color: var(--red); }
+.priv-registro { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--gray2); }
+.priv-registro svg { color: var(--green-light); }
+.priv-ler {
+  flex: none;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--gray3);
+  border-radius: var(--radius-pill);
+  background: transparent; color: var(--gray);
+  font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--transition), color var(--transition), background var(--transition);
+}
+.priv-ler:hover { border-color: var(--gray2); color: var(--black); background: var(--gray4); }
+.priv-ler:focus-visible { outline: none; border-color: var(--gray2); }
+
+/* ── O cadastro do Perfil: arquivos e a confirmação da conta ── */
+.perfil-arquivo {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--gray3);
+  border-radius: var(--radius-md);
+}
+.perfil-arquivo-nome {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-width: 0; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 13px; font-weight: 600; color: var(--black);
+}
+.perfil-arquivo-nome svg { flex: none; color: var(--green-light); }
+.perfil-arquivo-peso { font-size: 12px; color: var(--gray2); font-variant-numeric: tabular-nums; }
+.perfil-arquivo-escolher { margin-left: auto; cursor: pointer; }
+.perfil-confirma { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--black); cursor: pointer; }
+
+/* ── A ficha do administrador: documentos, termos e alocação ── */
+.ficha-vazio { margin: 0; font-size: 13px; color: var(--gray2); }
+.ficha-arquivos, .ficha-termos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ficha-arquivo {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--gray4);
+  font-size: 13px;
+}
+.ficha-arquivo-tipo { flex: none; font-weight: 700; color: var(--black); }
+.ficha-arquivo-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--gray); }
+.ficha-arquivo-peso { flex: none; font-size: 12px; color: var(--gray2); font-variant-numeric: tabular-nums; }
+.ficha-termo { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 13px; }
+.ficha-termo-nome { font-weight: 600; color: var(--black); }
+.ficha-termo-estado { display: inline-flex; align-items: center; gap: 5px; color: var(--gray2); }
+.ficha-termo.aceito .ficha-termo-estado svg { color: var(--green-light); }
+.ficha-so-sheep {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--gray4); color: var(--gray);
+  font-size: 10px; letter-spacing: .04em; text-transform: none;
+}
+.ficha-alocacao { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.ficha-alocacao .form-group { margin: 0; min-width: 0; }
+.ficha-alocacao-largo { grid-column: span 2; }
+.ficha-alocacao-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.ficha-alocacao-quando { margin-right: auto; font-size: 12px; color: var(--gray2); }
+
+@media (max-width: 640px) {
+  .priv-linha { flex-direction: column; }
+  .ficha-alocacao { grid-template-columns: 1fr; }
+  .ficha-alocacao-largo { grid-column: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .priv-linha, .priv-ler { transition: none; }
+}

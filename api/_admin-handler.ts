@@ -35,6 +35,11 @@ import { DDL_LOGOS_DE_CLIENTES, conferirLogo, enderecoDaLogo } from './_logos-de
 import { DDL_HUB_DO_CLIENTE, emailValido, normalizarEmail } from './_hub-cliente.js';
 import { CAMPOS_DE_GRUPO, lerConfigDaVisao, ROTULOS_DE_GRUPO } from './_visao-executiva.js';
 import {
+  apagarArquivoDoCadastro, ativa, estadoDaPrivacidade, garantirPrivacidade, registrarDecisoes,
+  semCamposNaoAutorizados,
+} from './_privacidade.js';
+import { FINALIDADES, type Finalidade } from '../src/lib/privacidade.js';
+import {
   ETAPAS_TAREFA_PADRAO, ETIQUETAS_TAREFA_PADRAO, etapasDeTarefa, progressoDaEntrega,
   statusDeduzido, type EtapasDeTarefa,
 } from './_entregas.js';
@@ -3946,19 +3951,35 @@ function comoObjeto(valor: unknown): Record<string, unknown> {
   }
 }
 
-/** Os campos do cadastro do Perfil e o teto de cada um. Documento, CEP e
- *  telefone vao gravados so com os digitos; a tela formata na leitura. */
+/** Os campos do cadastro do Perfil e o teto de cada um, nos blocos do
+ *  documento de LGPD (ver `src/lib/cadastro.ts`). Documento, CEP e telefone vão
+ *  gravados só com os dígitos; a tela formata na leitura. */
 const CAMPOS_DO_CADASTRO: Record<string, number> = {
-  nome_completo: 120, data_nascimento: 10, cpf: 11, rg: 20, nacionalidade: 40, estado_civil: 30,
-  celular: 13, email_pessoal: 120,
+  cnpj: 14, razao_social: 150, nome_fantasia: 150, tipo_empresa: 10, regime_tributario: 20,
   cep: 8, logradouro: 120, numero: 20, complemento: 60, bairro: 80, cidade: 80, uf: 2,
-  cnpj: 14, razao_social: 150,
-  pix_tipo: 10, pix_chave: 140,
-  emergencia_nome: 120, emergencia_parentesco: 40, emergencia_telefone: 13,
+  nome_completo: 120, cpf: 11, celular: 13, residencial_diferente: 3,
+  res_cep: 8, res_logradouro: 120, res_numero: 20, res_complemento: 60, res_bairro: 80, res_cidade: 80, res_uf: 2,
+  banco: 3, agencia: 6, conta: 20, tipo_conta: 10, conta_confirmada: 3, pix_tipo: 10, pix_chave: 140,
+  aniversario: 5, presente_preferencia: 20, camiseta: 3, brinde_diferente: 3,
+  brinde_cep: 8, brinde_logradouro: 120, brinde_numero: 20, brinde_complemento: 60,
+  brinde_bairro: 80, brinde_cidade: 80, brinde_uf: 2,
+  emergencia_nome: 120, emergencia_telefone: 13, emergencia_parentesco: 40,
+  cargo_divulgacao: 80,
 };
-const SO_DIGITOS = new Set(['cpf', 'cnpj', 'cep', 'celular', 'emergencia_telefone']);
+const SO_DIGITOS = new Set(['cpf', 'cnpj', 'cep', 'res_cep', 'brinde_cep', 'celular', 'emergencia_telefone', 'agencia']);
 const UFS_DO_BRASIL = new Set(['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG',
   'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO']);
+const LISTAS_DO_CADASTRO: Record<string, string[]> = {
+  tipo_empresa: ['MEI', 'ME', 'EPP', 'LTDA', 'SLU', 'Outro'],
+  regime_tributario: ['MEI', 'Simples Nacional', 'Lucro Presumido', 'Lucro Real'],
+  tipo_conta: ['corrente', 'pagamento'],
+  pix_tipo: ['cnpj', 'email', 'celular', 'aleatoria'],
+  presente_preferencia: ['Cacau Show', 'Kopenhagen', 'Pix'],
+  camiseta: ['PP', 'P', 'M', 'G', 'GG', 'XGG'],
+  residencial_diferente: ['sim', 'nao'],
+  brinde_diferente: ['sim', 'nao'],
+  conta_confirmada: ['sim'],
+};
 
 /** O CPF com os dois digitos verificadores certos. */
 function cpfValido(cpf: string): boolean {
@@ -3974,7 +3995,9 @@ function cpfValido(cpf: string): boolean {
 
 /** Confere o cadastro que veio da tela: so as chaves conhecidas, cada uma no
  *  formato e no tamanho dela. Vazio e valido - o cadastro se completa aos
- *  poucos -, e campo vazio nem e gravado. */
+ *  poucos -, e campo vazio nem e gravado. O que o documento manda travar
+ *  trava aqui também: conta bancária sem a confirmação de que é do CNPJ, e a
+ *  chave Pix de CPF, que não é da empresa. */
 function conferirCadastro(cru: unknown): { dados: Record<string, string> } | { erro: string } {
   if (!cru || typeof cru !== 'object') return { erro: 'Cadastro ausente.' };
   const dados: Record<string, string> = {};
@@ -3985,24 +4008,90 @@ function conferirCadastro(cru: unknown): { dados: Record<string, string> } | { e
     if (v.length > teto) return { erro: `O campo ${campo.replace(/_/g, ' ')} passou do tamanho.` };
     dados[campo] = v;
   }
+  // O endereço residencial e o de brindes só existem quando são diferentes.
+  if (dados.residencial_diferente !== 'sim') for (const c of Object.keys(dados)) if (c.startsWith('res_')) delete dados[c];
+  if (dados.brinde_diferente !== 'sim') for (const c of Object.keys(dados)) if (c.startsWith('brinde_') && c !== 'brinde_diferente') delete dados[c];
+  if (dados.pix_tipo === 'cpf') return { erro: 'A chave Pix precisa ser da empresa: escolha CNPJ, e-mail, telefone ou chave aleatória.' };
+  for (const [campo, lista] of Object.entries(LISTAS_DO_CADASTRO)) {
+    if (dados[campo] && !lista.includes(dados[campo])) return { erro: `Valor desconhecido em ${campo.replace(/_/g, ' ')}.` };
+  }
   if (dados.cpf && !cpfValido(dados.cpf)) return { erro: 'O CPF não confere. Revise os números.' };
   if (dados.cnpj && dados.cnpj.length !== 14) return { erro: 'O CNPJ precisa de 14 números.' };
-  if (dados.cep && dados.cep.length !== 8) return { erro: 'O CEP precisa de 8 números.' };
-  if (dados.uf && !UFS_DO_BRASIL.has(dados.uf.toUpperCase())) return { erro: 'Estado desconhecido.' };
-  if (dados.uf) dados.uf = dados.uf.toUpperCase();
-  if (dados.data_nascimento && !/^\d{4}-\d{2}-\d{2}$/.test(dados.data_nascimento)) {
-    return { erro: 'Data de nascimento inválida.' };
-  }
-  if (dados.email_pessoal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.email_pessoal)) {
-    return { erro: 'O e-mail pessoal não parece um endereço válido.' };
+  for (const c of ['cep', 'res_cep', 'brinde_cep']) if (dados[c] && dados[c].length !== 8) return { erro: 'O CEP precisa de 8 números.' };
+  for (const c of ['uf', 'res_uf', 'brinde_uf']) {
+    if (dados[c] && !UFS_DO_BRASIL.has(dados[c].toUpperCase())) return { erro: 'Estado desconhecido.' };
+    if (dados[c]) dados[c] = dados[c].toUpperCase();
   }
   for (const campo of ['celular', 'emergencia_telefone']) {
     if (dados[campo] && dados[campo].length < 10) return { erro: 'O telefone precisa do DDD e do número.' };
   }
-  if (dados.pix_tipo && !['cpf', 'cnpj', 'email', 'celular', 'aleatoria'].includes(dados.pix_tipo)) {
-    return { erro: 'Tipo de chave PIX desconhecido.' };
+  if (dados.aniversario) {
+    const m = /^(\d{2})\/(\d{2})$/.exec(dados.aniversario);
+    const dia = Number(m?.[1]), mes = Number(m?.[2]);
+    if (!m || mes < 1 || mes > 12 || dia < 1 || dia > new Date(2024, mes, 0).getDate()) {
+      return { erro: 'O aniversário vai como dia e mês, como 15/03.' };
+    }
+  }
+  if (dados.banco && !/^\d{3}$/.test(dados.banco)) return { erro: 'Banco desconhecido.' };
+  if ((dados.banco || dados.agencia || dados.conta) && dados.conta_confirmada !== 'sim') {
+    return { erro: 'Confirme que a conta bancária está em nome do CNPJ informado.' };
+  }
+  if (dados.pix_chave && !dados.pix_tipo) return { erro: 'Escolha o tipo da chave Pix.' };
+  if (dados.pix_chave) {
+    const d = dados.pix_chave.replace(/\D/g, '');
+    const ok = dados.pix_tipo === 'cnpj' ? d.length === 14
+      : dados.pix_tipo === 'celular' ? d.length >= 10 && d.length <= 13
+      : dados.pix_tipo === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.pix_chave)
+      : /^[0-9a-f-]{32,36}$/i.test(dados.pix_chave);
+    if (!ok) return { erro: 'A chave Pix não confere com o tipo escolhido.' };
   }
   return { dados };
+}
+
+/** A alocação de uma pessoa, que só a Sheep preenche. */
+const SITUACOES_DA_ALOCACAO = ['Ativo', 'Inativo', 'Encerrado'];
+function conferirAlocacao(cru: unknown): { dados: Record<string, string> } | { erro: string } {
+  if (!cru || typeof cru !== 'object') return { erro: 'Alocação ausente.' };
+  const c = cru as Record<string, unknown>;
+  const texto = (k: string, teto: number) => String(c[k] ?? '').trim().slice(0, teto);
+  const dados: Record<string, string> = {
+    projeto: texto('projeto', 150),
+    data_inicio: texto('data_inicio', 10),
+    data_termino: texto('data_termino', 10),
+    valor_hora: texto('valor_hora', 20),
+    vigencia: texto('vigencia', 10),
+    situacao: texto('situacao', 20),
+  };
+  for (const k of ['data_inicio', 'data_termino', 'vigencia']) {
+    if (dados[k] && !/^\d{4}-\d{2}-\d{2}$/.test(dados[k])) return { erro: 'Data inválida na alocação.' };
+  }
+  if (dados.valor_hora && !/^\d{1,6}(,\d{1,2})?$/.test(dados.valor_hora.replace(/\./g, ''))) {
+    return { erro: 'O valor por hora vai só com o número, como 85,00.' };
+  }
+  if (dados.situacao && !SITUACOES_DA_ALOCACAO.includes(dados.situacao)) return { erro: 'Situação desconhecida.' };
+  for (const k of Object.keys(dados)) if (!dados[k]) delete dados[k];
+  return { dados };
+}
+
+/** Os arquivos do cadastro: o que cada tipo aceita, e o teto. */
+const ARQUIVOS_DO_CADASTRO: Record<string, string[]> = {
+  ccmei: ['application/pdf', 'image/jpeg', 'image/png'],
+  comprovante: ['application/pdf', 'image/jpeg', 'image/png'],
+  foto: ['image/jpeg', 'image/png'],
+};
+const LIMITE_DO_ARQUIVO_DO_CADASTRO = 10 * 1024 * 1024;
+/** 10 MB em partes de 2,4 MB. */
+const MAX_PARTES_DO_CADASTRO = 5;
+
+async function arquivosDoCadastro(db: Client, usuarioId: string) {
+  const r = await db.execute({
+    sql: 'SELECT tipo, nome, mime, tamanho, partes, criado_em FROM cadastro_arquivos WHERE usuario_id = ?',
+    args: [usuarioId],
+  });
+  return r.rows.map(a => ({
+    tipo: String(a.tipo), nome: String(a.nome), mime: String(a.mime),
+    tamanho: Number(a.tamanho), partes: Number(a.partes), criado_em: String(a.criado_em),
+  }));
 }
 
 function alvoDaAcao(body: any, resposta: any): string | null {
@@ -4208,10 +4297,16 @@ async function despacharAdminData(
       // matriz nunca foi configurada).
       // `mcp` só existe na resposta de quem tem o acesso: para os outros o
       // campo não vem nem como `false`, e nada na tela sabe que ele existe.
-      const comMcp = await mcpHabilitado(db, usuario?.id);
+      const [comMcp, privacidade] = await Promise.all([
+        mcpHabilitado(db, usuario?.id),
+        // O que falta aceitar dos termos de privacidade: com algo pendente, o
+        // portal abre o aceite antes de qualquer tela.
+        usuario?.id ? estadoDaPrivacidade(db, usuario.id).catch(() => null) : Promise.resolve(null),
+      ]);
       return {
         status: 200,
         body: {
+          privacidade,
           usuario: { ...usuario, ...(comMcp ? { mcp: true } : {}) },
           autor: autorNome,
           permissoes: permissoes === TUDO_PERM ? '*' : [...permissoes],
@@ -4563,6 +4658,10 @@ async function despacharAdminData(
         conta('SELECT acao, alvo, criado_em FROM auditoria WHERE usuario_id = ? ORDER BY id DESC LIMIT 15'),
         conta('SELECT dados, atualizado_em FROM usuarios_cadastro WHERE usuario_id = ?'),
       ]);
+      await garantirPrivacidade(db);
+      const [privacidade, arquivos] = await Promise.all([
+        estadoDaPrivacidade(db, usuario.id), arquivosDoCadastro(db, usuario.id),
+      ]);
       const n = (r: { rows: any[] }) => Number(r.rows[0]?.c ?? 0);
       const dadosCadastrais = (() => {
         try { return JSON.parse(String(cadastro.rows[0]?.dados ?? '{}')); } catch { return {}; }
@@ -4578,6 +4677,8 @@ async function despacharAdminData(
           ultimas_acoes: ultimas.rows,
           cadastro: dadosCadastrais,
           cadastro_atualizado_em: cadastro.rows[0]?.atualizado_em ?? null,
+          privacidade,
+          arquivos,
         },
       };
     }
@@ -4767,9 +4868,24 @@ async function despacharAdminData(
       if (!pessoa.rows[0]) return { status: 404, body: { error: 'Pessoa não encontrada.' } };
       let dados: Record<string, string> = {};
       try { dados = JSON.parse(String(cad.rows[0]?.dados ?? '{}')); } catch { dados = {}; }
+      await garantirPrivacidade(db);
+      const [privacidade, arquivos, aloc, projetos] = await Promise.all([
+        estadoDaPrivacidade(db, id),
+        arquivosDoCadastro(db, id),
+        db.execute({ sql: 'SELECT dados, atualizado_em, atualizado_por FROM usuarios_alocacao WHERE usuario_id = ?', args: [id] }),
+        db.execute('SELECT nome FROM projetos WHERE ativo = 1 ORDER BY nome'),
+      ]);
+      let alocacao: Record<string, string> = {};
+      try { alocacao = JSON.parse(String(aloc.rows[0]?.dados ?? '{}')); } catch { alocacao = {}; }
       return {
         status: 200,
-        body: { usuario: pessoa.rows[0], cadastro: dados, atualizado_em: cad.rows[0]?.atualizado_em ?? null },
+        body: {
+          usuario: pessoa.rows[0], cadastro: dados, atualizado_em: cad.rows[0]?.atualizado_em ?? null,
+          privacidade, arquivos,
+          alocacao, alocacao_atualizada_em: aloc.rows[0]?.atualizado_em ?? null,
+          alocacao_atualizada_por: aloc.rows[0]?.atualizado_por ?? null,
+          projetos: projetos.rows.map(p => String(p.nome)),
+        },
       };
     }
 
@@ -9672,11 +9788,153 @@ function faltaEmProjeto(p: any): string | null {
     if (action === 'salvar_perfil_cadastro') {
       const conferido = conferirCadastro(body?.dados);
       if ('erro' in conferido) return { status: 400, body: { error: conferido.erro } };
+      // O cadastro existe sob o Aviso de Privacidade: sem ele aceito, nada se
+      // grava. E o que a pessoa não autorizou não entra, mesmo que a tela mande.
+      const estado = await estadoDaPrivacidade(db, usuario.id);
+      if (!ativa(estado, 'ciencia')) {
+        return { status: 403, body: { error: 'Aceite o Aviso de Privacidade antes de gravar o cadastro.' } };
+      }
+      const dadosGravados = semCamposNaoAutorizados(conferido.dados, estado);
       const agora = new Date().toISOString();
       await db.execute({
         sql: `INSERT INTO usuarios_cadastro (usuario_id, dados, atualizado_em) VALUES (?, ?, ?)
               ON CONFLICT (usuario_id) DO UPDATE SET dados = excluded.dados, atualizado_em = excluded.atualizado_em`,
-        args: [usuario.id, JSON.stringify(conferido.dados), agora],
+        args: [usuario.id, JSON.stringify(dadosGravados), agora],
+      });
+      return { status: 200, body: { ok: true, atualizado_em: agora, dados: dadosGravados } };
+    }
+
+    // ── Privacidade: o aceite dos termos e os arquivos do cadastro ────────────
+    //  Sempre da pessoa da sessão: id nenhum vem da tela para gravar.
+    if (action === 'privacidade_estado') {
+      return { status: 200, body: { privacidade: await estadoDaPrivacidade(db, usuario.id) } };
+    }
+
+    // As decisões da pessoa: aceitar o Aviso, autorizar ou retirar cada uso
+    // opcional. Retirar apaga na hora os dados daquele uso.
+    if (action === 'privacidade_decidir') {
+      const cru = body?.decisoes ?? {};
+      const decisoes: Partial<Record<Finalidade, boolean>> = {};
+      for (const f of FINALIDADES) if (typeof cru[f.id] === 'boolean') decisoes[f.id] = cru[f.id];
+      const r = await registrarDecisoes(db, usuario.id, decisoes);
+      if (!r.ok) return { status: 400, body: { error: r.erro } };
+      return { status: 200, body: { ok: true, privacidade: r.estado } };
+    }
+
+    // Uma parte de um arquivo do cadastro. O envio é da pessoa que o começou:
+    // ninguém completa nem troca o envio de outra.
+    if (action === 'enviar_parte_cadastro') {
+      await garantirPrivacidade(db);
+      const envio = String(body?.envio ?? '');
+      const ordem = Number(body?.ordem);
+      const base64 = String(body?.base64 ?? '');
+      if (!idDeEnvio(envio) || !Number.isInteger(ordem) || ordem < 0 || ordem >= MAX_PARTES_DO_CADASTRO) {
+        return { status: 400, body: { error: 'Parte inválida.' } };
+      }
+      if (!base64 || base64.length > LETRAS_POR_PARTE || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+        return { status: 400, body: { error: 'Esta parte do arquivo chegou estragada.' } };
+      }
+      const [dono, anexado] = await Promise.all([
+        db.execute({ sql: 'SELECT usuario_id FROM cadastro_arquivo_partes WHERE envio = ? LIMIT 1', args: [envio] }),
+        db.execute({ sql: 'SELECT 1 FROM cadastro_arquivos WHERE envio = ? LIMIT 1', args: [envio] }),
+      ]);
+      if ((dono.rows[0] && String(dono.rows[0].usuario_id) !== usuario.id) || anexado.rows[0]) {
+        return { status: 409, body: { error: 'Este envio já foi concluído.' } };
+      }
+      await db.execute({
+        sql: `INSERT OR REPLACE INTO cadastro_arquivo_partes (envio, ordem, base64, usuario_id, criado_em)
+              VALUES (?, ?, ?, ?, ?)`,
+        args: [envio, ordem, base64, usuario.id, new Date().toISOString()],
+      });
+      return { status: 200, body: { ok: true } };
+    }
+
+    // O arquivo que acabou de subir vira o do cadastro, no lugar do anterior.
+    if (action === 'anexar_arquivo_cadastro') {
+      await garantirPrivacidade(db);
+      const tipo = String(body?.tipo ?? '');
+      const envio = String(body?.envio ?? '');
+      const partes = Number(body?.partes);
+      const nome = String(body?.nome ?? '').trim().slice(0, 200) || 'arquivo';
+      const mime = String(body?.mime ?? '');
+      const tamanho = Number(body?.tamanho);
+      if (!ARQUIVOS_DO_CADASTRO[tipo]) return { status: 400, body: { error: 'Tipo de arquivo desconhecido.' } };
+      if (!ARQUIVOS_DO_CADASTRO[tipo].includes(mime)) {
+        return { status: 400, body: { error: tipo === 'foto' ? 'A foto vai em JPG ou PNG.' : 'Mande em PDF, JPG ou PNG.' } };
+      }
+      if (!Number.isFinite(tamanho) || tamanho <= 0 || tamanho > LIMITE_DO_ARQUIVO_DO_CADASTRO) {
+        return { status: 400, body: { error: 'O arquivo passa de 10 MB.' } };
+      }
+      if (!idDeEnvio(envio) || !Number.isInteger(partes) || partes < 1 || partes > MAX_PARTES_DO_CADASTRO) {
+        return { status: 400, body: { error: 'Envio inválido.' } };
+      }
+      const estado = await estadoDaPrivacidade(db, usuario.id);
+      if (!ativa(estado, 'ciencia')) return { status: 403, body: { error: 'Aceite o Aviso de Privacidade antes de anexar.' } };
+      if (tipo === 'foto' && !ativa(estado, 'imagem')) {
+        return { status: 403, body: { error: 'A foto só entra com a autorização de uso de imagem.' } };
+      }
+      const chegou = await db.execute({
+        sql: 'SELECT COUNT(*) AS n FROM cadastro_arquivo_partes WHERE envio = ? AND usuario_id = ?',
+        args: [envio, usuario.id],
+      });
+      if (Number(chegou.rows[0]?.n ?? 0) !== partes) return { status: 409, body: { error: 'O arquivo não chegou inteiro. Mande de novo.' } };
+      await apagarArquivoDoCadastro(db, usuario.id, tipo);
+      const agora = new Date().toISOString();
+      await db.execute({
+        sql: `INSERT INTO cadastro_arquivos (usuario_id, tipo, nome, mime, tamanho, partes, envio, criado_em)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        args: [usuario.id, tipo, nome, mime, tamanho, partes, envio, agora],
+      });
+      // As partes que ficaram pela metade, desta pessoa, saem depois de um dia.
+      await db.execute({
+        sql: `DELETE FROM cadastro_arquivo_partes WHERE usuario_id = ? AND criado_em < ?
+                AND envio NOT IN (SELECT envio FROM cadastro_arquivos)`,
+        args: [usuario.id, new Date(Date.now() - 86_400_000).toISOString()],
+      }).catch(() => null);
+      return { status: 200, body: { ok: true, arquivo: { tipo, nome, mime, tamanho, partes, criado_em: agora } } };
+    }
+
+    if (action === 'remover_arquivo_cadastro') {
+      const tipo = String(body?.tipo ?? '');
+      if (!ARQUIVOS_DO_CADASTRO[tipo]) return { status: 400, body: { error: 'Tipo de arquivo desconhecido.' } };
+      await garantirPrivacidade(db);
+      await apagarArquivoDoCadastro(db, usuario.id, tipo);
+      return { status: 200, body: { ok: true } };
+    }
+
+    // Uma parte de um arquivo do cadastro, para baixar ou mostrar. O próprio
+    // dono lê os seus; os de outra pessoa, só quem lê a ficha cadastral.
+    if (action === 'arquivo_cadastro_parte') {
+      await garantirPrivacidade(db);
+      const dono = String(query.get('usuario_id') ?? '') || usuario.id;
+      if (dono !== usuario.id && !podeVerUsuarios(usuario)) return NEGADO_USUARIOS;
+      const tipo = String(query.get('tipo') ?? '');
+      const ordem = Number(query.get('ordem'));
+      const r = await db.execute({
+        sql: `SELECT p.base64, a.nome, a.mime FROM cadastro_arquivos a
+              JOIN cadastro_arquivo_partes p ON p.envio = a.envio AND p.ordem = ?
+              WHERE a.usuario_id = ? AND a.tipo = ?`,
+        args: [ordem, dono, tipo],
+      });
+      if (!r.rows[0]) return { status: 404, body: { error: 'Arquivo não encontrado.' } };
+      return { status: 200, body: { base64: String(r.rows[0].base64), nome: String(r.rows[0].nome), mime: String(r.rows[0].mime) } };
+    }
+
+    // A alocação da pessoa, que só a Sheep preenche (o bloco 4 do documento).
+    if (action === 'salvar_alocacao') {
+      if (!podeVerUsuarios(usuario)) return NEGADO_USUARIOS;
+      await garantirPrivacidade(db);
+      const id = String(body?.usuario_id ?? '');
+      const existe = await db.execute({ sql: 'SELECT 1 FROM usuarios WHERE id = ?', args: [id] });
+      if (!existe.rows[0]) return { status: 404, body: { error: 'Pessoa não encontrada.' } };
+      const conferido = conferirAlocacao(body?.dados);
+      if ('erro' in conferido) return { status: 400, body: { error: conferido.erro } };
+      const agora = new Date().toISOString();
+      await db.execute({
+        sql: `INSERT INTO usuarios_alocacao (usuario_id, dados, atualizado_em, atualizado_por) VALUES (?, ?, ?, ?)
+              ON CONFLICT (usuario_id) DO UPDATE SET dados = excluded.dados, atualizado_em = excluded.atualizado_em,
+                atualizado_por = excluded.atualizado_por`,
+        args: [id, JSON.stringify(conferido.dados), agora, usuario?.nome ?? null],
       });
       return { status: 200, body: { ok: true, atualizado_em: agora, dados: conferido.dados } };
     }

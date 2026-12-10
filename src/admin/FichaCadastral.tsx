@@ -1,13 +1,22 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth, useToast, iniciais } from './AdminApp';
-import { IconCheck, IconDownload, IconLink, IconX } from '../components/icons';
+import { IconCheck, IconCheckCircle, IconDownload, IconLink, IconSave, IconX } from '../components/icons';
 import { rotuloPapel } from './papeis';
 import { tempoRelativo } from '../lib/datas';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { linkDe } from '../lib/rotas';
-import { SECOES, exportarFicha, paraTela, valorLegivel, type Cadastro, type FormatoFicha } from '../lib/cadastro';
+import {
+  ARQUIVOS_DO_CADASTRO, SECOES, exportarFicha, paraTela, valorLegivel,
+  type ArquivoDoCadastro, type Cadastro, type CampoCadastro, type FormatoFicha,
+} from '../lib/cadastro';
+import { FINALIDADES } from '../lib/privacidade';
+import { instante } from '../lib/datas';
+import { baixarPartes, pesoDoArquivo, salvarArquivo } from '../lib/proposta/arquivo';
+import { SelectSistema } from '../components/SelectSistema';
+import { DatePicker } from '../components/DatePicker';
+import type { EstadoDePrivacidade } from './Privacidade';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  A ficha cadastral de uma pessoa, aberta pela tela de Usuários: o que ela
@@ -30,6 +39,27 @@ interface Resposta {
   usuario: PessoaResumo;
   cadastro: Record<string, string>;
   atualizado_em: string | null;
+  privacidade: EstadoDePrivacidade;
+  arquivos: ArquivoDoCadastro[];
+  alocacao: Alocacao;
+  alocacao_atualizada_em: string | null;
+  alocacao_atualizada_por: string | null;
+  projetos: string[];
+}
+
+/** O bloco de alocação, que só a Sheep preenche (o bloco 4 do documento de
+ *  LGPD). Fica fora do cadastro da pessoa: a gravação do Perfil nunca o toca. */
+interface Alocacao {
+  projeto?: string; data_inicio?: string; data_termino?: string;
+  valor_hora?: string; vigencia?: string; situacao?: string;
+}
+const SITUACOES = ['Ativo', 'Inativo', 'Encerrado'];
+
+/** Os campos que só existem com a resposta "sim" ao lado. */
+function campoVisivel(c: Cadastro, campo: CampoCadastro) {
+  if (campo.startsWith('res_')) return c.residencial_diferente === 'sim';
+  if (campo.startsWith('brinde_') && campo !== 'brinde_diferente') return c.brinde_diferente === 'sim';
+  return true;
 }
 
 export function FichaCadastral({ token, pessoa, onFechar }: {
@@ -42,7 +72,13 @@ export function FichaCadastral({ token, pessoa, onFechar }: {
   const { toast } = useToast();
   const { saindo, fechar } = useSaidaSuave(onFechar);
   const fundo = useFecharNoFundo(fechar);
-  const [ficha, setFicha] = useState<{ cadastro: Cadastro; atualizadoEm: string | null } | null>(null);
+  const [ficha, setFicha] = useState<{
+    cadastro: Cadastro; atualizadoEm: string | null; privacidade: EstadoDePrivacidade | null;
+    arquivos: ArquivoDoCadastro[]; projetos: string[];
+  } | null>(null);
+  const [alocacao, setAlocacao] = useState<Alocacao>({});
+  const [alocacaoSalva, setAlocacaoSalva] = useState<Alocacao>({});
+  const [alocacaoEm, setAlocacaoEm] = useState<{ em: string | null; por: string | null }>({ em: null, por: null });
   const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
   const [semFoto, setSemFoto] = useState(false);
@@ -56,7 +92,13 @@ export function FichaCadastral({ token, pessoa, onFechar }: {
         const d: Resposta & { error?: string } = await r.json().catch(() => ({}) as never);
         if (!vivo) return;
         if (!r.ok) { setErro(d?.error ?? 'A ficha não veio. Tente de novo.'); return; }
-        setFicha({ cadastro: paraTela(d.cadastro), atualizadoEm: d.atualizado_em });
+        setFicha({
+          cadastro: paraTela(d.cadastro), atualizadoEm: d.atualizado_em, privacidade: d.privacidade ?? null,
+          arquivos: d.arquivos ?? [], projetos: d.projetos ?? [],
+        });
+        setAlocacao(d.alocacao ?? {});
+        setAlocacaoSalva(d.alocacao ?? {});
+        setAlocacaoEm({ em: d.alocacao_atualizada_em ?? null, por: d.alocacao_atualizada_por ?? null });
       })
       .catch(() => { if (vivo) setErro('A ficha não veio. Tente de novo.'); });
     return () => { vivo = false; };
@@ -80,16 +122,55 @@ export function FichaCadastral({ token, pessoa, onFechar }: {
     }
   }
 
+  async function baixarArquivo(a: ArquivoDoCadastro) {
+    try {
+      const base64 = await baixarPartes(ordem => fetch(
+        `/api/admin-data?action=arquivo_cadastro_parte&usuario_id=${encodeURIComponent(pessoa.id)}&tipo=${a.tipo}&ordem=${ordem}`,
+        { headers: { 'x-admin-session': token } },
+      ).then(r => r.json()), a.partes);
+      salvarArquivo(base64, a.mime, a.nome);
+    } catch (e) {
+      toast('error', 'O arquivo não desceu', e instanceof Error ? e.message : undefined);
+    }
+  }
+
+  const alocacaoMudou = JSON.stringify(alocacao) !== JSON.stringify(alocacaoSalva);
+  /** Grava a alocação: pinta como gravada no gesto, e volta se o servidor recusar. */
+  async function gravarAlocacao() {
+    if (!alocacaoMudou) return;
+    const antes = alocacaoSalva;
+    const antesEm = alocacaoEm;
+    setAlocacaoSalva(alocacao);
+    setAlocacaoEm({ em: new Date().toISOString(), por: null });
+    const r = await fetch('/api/admin-data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-admin-session': token },
+      body: JSON.stringify({ action: 'salvar_alocacao', usuario_id: pessoa.id, dados: alocacao }),
+    }).then(x => { if (x.status === 401) onSessionExpired(); return x.json().catch(() => null); }).catch(() => null);
+    if (!r?.ok) {
+      setAlocacaoSalva(antes);
+      setAlocacaoEm(antesEm);
+      toast('error', 'A alocação não foi gravada', r?.error ?? 'Tente de novo.');
+      return;
+    }
+    setAlocacaoEm({ em: r.atualizado_em, por: null });
+  }
+  const mudarAlocacao = (k: keyof Alocacao) => (v: string) => setAlocacao(a => ({ ...a, [k]: v }));
+
   function exportar(formato: FormatoFicha) {
     if (!ficha) return;
     exportarFicha(formato, { nome: pessoa.nome, email: pessoa.email, papel: rotuloPapel(pessoa.papel) },
       ficha.cadastro, ficha.atualizadoEm);
   }
 
+  // Os blocos que valem para esta pessoa: os opcionais só com a autorização.
+  const autorizado = (f?: string) => !f || !!ficha?.privacidade?.finalidades[f as keyof EstadoDePrivacidade['finalidades']]?.aceito;
+  const secoes = SECOES.filter(s => autorizado(s.finalidade))
+    .map(s => ({ ...s, campos: ficha ? s.campos.filter(([c]) => campoVisivel(ficha.cadastro, c)) : s.campos }));
   const preenchidos = ficha
-    ? SECOES.flatMap(s => s.campos).filter(([c]) => ficha.cadastro[c].trim()).length
+    ? secoes.flatMap(s => s.campos).filter(([c]) => ficha.cadastro[c].trim()).length
     : 0;
-  const total = SECOES.reduce((n, s) => n + s.campos.length, 0);
+  const total = secoes.reduce((n, s) => n + s.campos.length, 0);
 
   return createPortal(
     <div className={`admin-modal-overlay tarefa-central-fundo${saindo ? ' saindo' : ''}`} {...fundo}>
@@ -133,7 +214,7 @@ export function FichaCadastral({ token, pessoa, onFechar }: {
                 </span>
                 <span className="ficha-situacao-conta">{preenchidos} de {total} campos</span>
               </div>
-              {SECOES.map(s => (
+              {secoes.map(s => (
                 <section key={s.titulo} className="ficha-secao">
                   <h4 className="ficha-secao-titulo">{s.titulo}</h4>
                   <dl className="ficha-campos">
@@ -149,6 +230,86 @@ export function FichaCadastral({ token, pessoa, onFechar }: {
                   </dl>
                 </section>
               ))}
+
+              <section className="ficha-secao">
+                <h4 className="ficha-secao-titulo">Documentos</h4>
+                {ficha.arquivos.length ? (
+                  <ul className="ficha-arquivos">
+                    {ficha.arquivos.map(a => (
+                      <li key={a.tipo} className="ficha-arquivo">
+                        <span className="ficha-arquivo-tipo">{ARQUIVOS_DO_CADASTRO[a.tipo].nome}</span>
+                        <span className="ficha-arquivo-nome" title={a.nome}>{a.nome}</span>
+                        <span className="ficha-arquivo-peso">{pesoDoArquivo(a.tamanho)}</span>
+                        <button type="button" className="rodape-icone" title="Baixar" aria-label={`Baixar ${a.nome}`}
+                          onClick={() => void baixarArquivo(a)}><IconDownload size={13} /></button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="ficha-vazio">Nenhum documento enviado ainda.</p>}
+              </section>
+
+              <section className="ficha-secao">
+                <h4 className="ficha-secao-titulo">Termos e autorizações</h4>
+                <ul className="ficha-termos">
+                  {FINALIDADES.map(f => {
+                    const d = ficha.privacidade?.finalidades[f.id];
+                    return (
+                      <li key={f.id} className={`ficha-termo${d?.aceito ? ' aceito' : ''}`}>
+                        <span className="ficha-termo-nome">{f.nome}</span>
+                        <span className="ficha-termo-estado">
+                          {!d ? 'Ainda não decidiu'
+                            : d.aceito ? <><IconCheckCircle size={12} /> Aceito em {instante(d.em)}, versão {d.versao}</>
+                            : d.retirado_em ? `Retirado em ${instante(d.retirado_em)}` : `Recusado em ${instante(d.em)}`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+
+              {/* A alocação: só a Sheep preenche e vê. A pessoa não a enxerga
+                  no Perfil. */}
+              <section className="ficha-secao">
+                <h4 className="ficha-secao-titulo">Alocação <span className="ficha-so-sheep">só a Sheep vê</span></h4>
+                <div className="ficha-alocacao">
+                  <label className="form-group ficha-alocacao-largo">
+                    <span className="form-label">Cliente ou projeto</span>
+                    <SelectSistema valor={alocacao.projeto ?? ''} onChange={mudarAlocacao('projeto')} placeholder="Escolha"
+                      opcoes={[...new Set([...(alocacao.projeto ? [alocacao.projeto] : []), ...ficha.projetos])].map(v => ({ valor: v, label: v }))} />
+                  </label>
+                  <label className="form-group">
+                    <span className="form-label">Situação</span>
+                    <SelectSistema valor={alocacao.situacao ?? ''} onChange={mudarAlocacao('situacao')} placeholder="Escolha"
+                      opcoes={SITUACOES.map(v => ({ valor: v, label: v }))} />
+                  </label>
+                  <div className="form-group">
+                    <span className="form-label">Data de início</span>
+                    <DatePicker compact allowPast value={alocacao.data_inicio ?? ''} onChange={mudarAlocacao('data_inicio')} />
+                  </div>
+                  <div className="form-group">
+                    <span className="form-label">Término previsto</span>
+                    <DatePicker compact allowPast value={alocacao.data_termino ?? ''} onChange={mudarAlocacao('data_termino')} />
+                  </div>
+                  <label className="form-group">
+                    <span className="form-label">Valor por hora (R$)</span>
+                    <input className="form-input" inputMode="decimal" value={alocacao.valor_hora ?? ''} placeholder="85,00"
+                      onChange={e => mudarAlocacao('valor_hora')(e.target.value.replace(/[^\d,]/g, ''))} />
+                  </label>
+                  <div className="form-group">
+                    <span className="form-label">Vigência do contrato</span>
+                    <DatePicker compact allowPast value={alocacao.vigencia ?? ''} onChange={mudarAlocacao('vigencia')} />
+                  </div>
+                </div>
+                <div className="ficha-alocacao-acoes">
+                  <span className="ficha-alocacao-quando">
+                    {alocacaoEm.em ? `Gravada ${tempoRelativo(alocacaoEm.em)}${alocacaoEm.por ? ` por ${alocacaoEm.por}` : ''}` : 'Ainda não preenchida'}
+                  </span>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={!alocacaoMudou}
+                    onClick={() => setAlocacao(alocacaoSalva)}>Desfazer</button>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={!alocacaoMudou}
+                    onClick={() => void gravarAlocacao()}><IconSave size={13} /> Gravar alocação</button>
+                </div>
+              </section>
             </div>
           )}
         </div>
