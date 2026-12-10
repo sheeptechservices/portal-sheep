@@ -2,7 +2,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@libsql/client';
 import { getAdminSession, registrarAuditoria } from './_admin-handler.js';
 import { exigirFerramenta } from './_permissoes.js';
-import { preencherProposta, type EventoDaProposta } from './_proposta-ia.js';
+import { ajustarProposta, preencherProposta, type EventoDaProposta } from './_proposta-ia.js';
 import { lerAnexosParaIa, lerFonteDaProposta, MAX_ANEXOS, type AnexoParaIa, type FonteDaProposta } from './_proposta-fonte.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -37,6 +37,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // A mesma porta do gerador: quem monta a proposta pode pedir o rascunho.
   const recusa = await exigirFerramenta(db, sessao.usuario, 'propostas:ver');
   if (recusa) return res.status(recusa.status).json(recusa.body);
+
+  // O ajuste por pedido: a proposta como está na tela e o que mudar nela. Não
+  // lê oportunidade nem reunião, então responde bem mais rápido.
+  const ajuste = req.body?.ajuste;
+  if (ajuste && typeof ajuste === 'object') {
+    const texto = String(ajuste.pedido ?? '').trim().slice(0, 4000);
+    const dados = ajuste.dados && typeof ajuste.dados === 'object' && !Array.isArray(ajuste.dados) ? ajuste.dados : null;
+    if (!texto) return res.status(400).json({ error: 'Escreva o que mudar.' });
+    if (!dados || JSON.stringify(dados).length > 3_000_000) return res.status(400).json({ error: 'Proposta inválida.' });
+    await registrarAuditoria(db, sessao.usuario, 'proposta_ia_ajuste', String(dados.cliente ?? '').slice(0, 120));
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    const enviar = (dado: unknown) => { res.write(`data: ${JSON.stringify(dado)}\n\n`); };
+    try {
+      const r = await ajustarProposta(db, { dados, texto }, e => enviar(e));
+      if (r.status !== 200) enviar({ tipo: 'erro', error: r.body?.error ?? 'Não foi possível ajustar.' });
+      else enviar({ tipo: 'pronto', ...r.body });
+    } catch (e: any) {
+      enviar({ tipo: 'erro', error: e?.message || 'Não foi possível ajustar.' });
+    }
+    res.end();
+    return;
+  }
 
   // A conversão de uma proposta subida de fora: o arquivo dela é a fonte, e a
   // oportunidade é a dela - não a que a tela mandar.

@@ -1190,3 +1190,101 @@ export async function preencherProposta(
 /** Exposto para teste: a leitura da resposta é o ponto que mais quebra, e dá
  *  para conferi-la sem gastar uma chamada ao modelo. */
 export const _recortarJson = recortarJson;
+
+// ── O ajuste por pedido ─────────────────────────────────────────────────────
+
+/** Os campos que um ajuste pode trocar: os mesmos que a IA escreve. Quem
+ *  prepara, quem apresenta, a validade e o desenho ficam com o operador. */
+export const CAMPOS_DO_AJUSTE = ['cliente', 'subtitulo', 'projeto', 'ganhos', 'entregas', 'comoFunciona',
+  'cronograma', 'investimento', 'infra', 'apresentacao'] as const;
+
+const INSTRUCOES_DO_AJUSTE = `${INSTRUCOES}
+
+# Agora a tarefa é outra: ajustar
+
+Você não escreve a proposta do zero. Você recebe a proposta como ela está e um pedido do operador, e devolve só o que o pedido muda.
+
+- Responda com um objeto JSON, sem texto em volta, só com as chaves de topo que mudam, entre: ${CAMPOS_DO_AJUSTE.join(', ')}. Cada chave que vier substitui a atual inteira, então mande o valor completo dela no mesmo formato, e não só o pedaço que mudou.
+- Não toque no que o pedido não pede. Uma proposta revisada campo a campo não pode mudar por baixo.
+- Mudou um texto que a narração conta (um número, um valor, o nome de uma frente), ajuste também os trechos de apresentacao.narracao que falam dele, e mande a apresentacao inteira.
+- Pedido que não dá para cumprir com o que está na proposta e no pedido vira "[a confirmar: o que falta]" no campo, e não invenção.`;
+
+/**
+ * A proposta ajustada por um pedido em texto, sem voltar aos passos: "baixa o
+ * investimento para 18 mil", "tira a frente de IA", "deixa o texto do projeto
+ * mais curto". O modelo devolve só as chaves de topo que mudam, e elas passam
+ * pela mesma conferência do preenchimento.
+ */
+export async function ajustarProposta(
+  db: Client,
+  pedido: { dados: Record<string, unknown>; texto: string },
+  avisar: (e: EventoDaProposta) => void = () => {},
+): Promise<{ status: number; body: any }> {
+  const cred = await getAnthropicCredential(db);
+  if (!cred) {
+    return { status: 503, body: { error: 'A chave da Anthropic ainda não foi configurada. Configurações > Integrações.' } };
+  }
+  const atual = Object.fromEntries(CAMPOS_DO_AJUSTE
+    .filter(k => pedido.dados[k] !== undefined)
+    .map(k => [k, pedido.dados[k]]));
+  // O protótipo da entrega é HTML pesado e o modelo não o edita: sai do pedido
+  // e volta pelo índice na tela.
+  if (Array.isArray(atual.entregas)) {
+    atual.entregas = (atual.entregas as any[]).map(e => {
+      const { prototipo: _p, ...resto } = e ?? {};
+      return resto;
+    });
+  }
+  const conteudo = [
+    { type: 'text', text: `# A proposta como está\n\n\`\`\`json\n${JSON.stringify(atual)}\n\`\`\`` },
+    { type: 'text', text: `# O pedido do operador\n\n${pedido.texto}` },
+  ];
+
+  avisar({ tipo: 'pensando' });
+  const uso: UsoDeTokens = usoZerado();
+  const comFallback = /^claude-(opus-5|fable-5-1)/.test(cred.model);
+  let secao: SecaoEscrita | null = null;
+  let ultimoAviso = 0;
+  const r = await rodadaEmFluxo({
+    apiKey: cred.apiKey,
+    betas: comFallback ? ['server-side-fallback-2026-07-01'] : [],
+    uso,
+    corpo: {
+      model: cred.model,
+      max_tokens: 32000,
+      system: INSTRUCOES_DO_AJUSTE,
+      messages: [{ role: 'user', content: conteudo }],
+      ...(comFallback ? { fallbacks: 'default' } : {}),
+    },
+    aoLer: texto => {
+      const agora = [...PARTES].reverse().find(p => texto.includes(p.chave))?.secao ?? null;
+      if (agora && agora !== secao) {
+        secao = agora;
+        avisar({ tipo: 'secao', secao: agora });
+      }
+      if (texto.length - ultimoAviso >= 400) {
+        ultimoAviso = texto.length;
+        avisar({ tipo: 'escrevendo', letras: texto.length });
+      }
+    },
+  });
+  if (!r.ok) return { status: r.status, body: { error: r.erro } };
+  if (r.parada === 'refusal') return { status: 502, body: { error: 'A IA recusou este ajuste. Tente escrever o pedido de outro jeito.' } };
+  if (r.parada === 'max_tokens') return { status: 502, body: { error: 'A resposta da IA passou do tamanho máximo. Peça um ajuste menor.' } };
+  const texto = r.blocos.filter(b => b.type === 'text').map(b => String(b.text ?? '')).join('');
+
+  avisar({ tipo: 'conferindo' });
+  const lido = recortarJson(texto);
+  if ('erro' in lido || !lido.valor || typeof lido.valor !== 'object' || Array.isArray(lido.valor)) {
+    console.error('[proposta-ia] ajuste fora do formato | fim da resposta:', texto.slice(-300));
+    return { status: 502, body: { error: 'A IA respondeu fora do formato. Tente de novo.' } };
+  }
+  const mudou = CAMPOS_DO_AJUSTE.filter(k => k in lido.valor);
+  if (!mudou.length) {
+    return { status: 200, body: { proposta: null, mudou: [], modelo: cred.model, uso } };
+  }
+  // A conferência roda sobre a proposta inteira, já com o que mudou: é ela que
+  // garante os tetos e o formato. A tela aplica só as chaves de `mudou`.
+  const conferida = conferirProposta({ ...atual, ...lido.valor }, { entregas: 12 });
+  return { status: 200, body: { proposta: conferida, mudou, modelo: cred.model, uso } };
+}

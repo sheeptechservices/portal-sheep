@@ -487,3 +487,48 @@ export function ProgressoDaIa({ andamento, onResponder, onCancelar, onFechada, o
     document.body,
   );
 }
+
+/** O que volta de um ajuste: as chaves de topo que mudaram, já conferidas. */
+export type AjusteDaIa =
+  | { ok: true; proposta: PropostaDaIa | null; mudou: string[] }
+  | { ok: false; erro: string }
+  | { ok: false; cancelado: true }
+  | { ok: false; sessao: true };
+
+/**
+ * Ajusta a proposta por um pedido em texto, sem voltar aos passos. Vai pelo
+ * mesmo `/api/proposta-ia`, em fluxo: o modelo escreve só o que muda, e cada
+ * pedaço escrito anda a barra.
+ */
+export async function ajustarComIa(
+  token: string,
+  dados: DadosProposta,
+  pedido: string,
+  sinal: AbortSignal,
+  aoAndar: (letras: number) => void,
+): Promise<AjusteDaIa> {
+  let final: AjusteDaIa = { ok: false, erro: 'A IA não respondeu. Tente de novo.' };
+  try {
+    const r = await fetch('/api/proposta-ia', {
+      method: 'POST',
+      signal: sinal,
+      headers: { 'Content-Type': 'application/json', 'x-admin-session': token },
+      body: JSON.stringify({ ajuste: { dados, pedido } }),
+    });
+    if (r.status === 401) return { ok: false, sessao: true };
+    if (!r.ok || !r.body) {
+      const d = await r.json().catch(() => null);
+      return { ok: false, erro: d?.error ?? 'Não foi possível ajustar a proposta.' };
+    }
+    await lerEventos(r.body, e => {
+      if (e.tipo === 'escrevendo') aoAndar(Number(e.letras ?? 0));
+      else if (e.tipo === 'pronto') {
+        final = { ok: true, proposta: (e.proposta ?? null) as PropostaDaIa | null, mudou: Array.isArray(e.mudou) ? e.mudou : [] };
+      } else if (e.tipo === 'erro') final = { ok: false, erro: String(e.error ?? 'Não foi possível ajustar a proposta.') };
+    });
+    return final;
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return { ok: false, cancelado: true };
+    return { ok: false, erro: 'A conexão caiu no meio do ajuste. Tente de novo.' };
+  }
+}

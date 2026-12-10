@@ -36,7 +36,7 @@ import { CampoTexto } from '../components/CampoTexto';
 import { Chave } from '../components/Chave';
 import { Dialogo } from '../components/Dialogo';
 import {
-  ProgressoDaIa, percentualDaIa, resumoDaIa, usePreenchimentoPorIa,
+  ProgressoDaIa, ajustarComIa, percentualDaIa, resumoDaIa, usePreenchimentoPorIa,
   type InformadoParaIa, type PropostaDaIa,
 } from './PreenchimentoPorIa';
 import { useAtividades, type Trabalho } from '../lib/atividades';
@@ -2001,6 +2001,74 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
       : `${leu}${precos}. Os campos estão no gerador, esperando a sua conferida.`);
   }
 
+  /** O pedido de ajuste em texto, o ajuste em curso e o estado de antes dele,
+   *  para desfazer. */
+  const [pedidoDeAjuste, setPedidoDeAjuste] = useState('');
+  const [ajustando, setAjustando] = useState(false);
+  const [antesDoAjuste, setAntesDoAjuste] = useState<DadosProposta | null>(null);
+
+  /** Os nomes das partes que um ajuste mexeu, para o aviso dizer o que mudou. */
+  const NOME_DA_PARTE: Record<string, string> = {
+    cliente: 'cliente', subtitulo: 'subtítulo', projeto: 'projeto', ganhos: 'ganhos', entregas: 'entregas',
+    comoFunciona: 'como funciona', cronograma: 'cronograma', investimento: 'investimento', infra: 'infra',
+    apresentacao: 'apresentação e narração',
+  };
+
+  /**
+   * Ajusta a proposta por um pedido em texto, sem voltar aos passos. A IA
+   * devolve só as partes que mudam, e só elas entram no formulário: o resto
+   * fica exatamente como estava. Desfazer volta ao estado de antes do pedido.
+   */
+  async function ajustarComPedido() {
+    const pedido = pedidoDeAjuste.trim();
+    if (!pedido || ajustando || ia.andamento) return;
+    const antes = d;
+    const t = iniciar({
+      titulo: 'Ajustando a proposta',
+      onde: 'Gerador de propostas',
+      pagina: 'gerador-propostas',
+      aviso: 'O ajuste em curso se perde, e a chamada feita até aqui não volta.',
+    });
+    t.mostrarBalao(false);
+    setAjustando(true);
+    const r = await ajustarComIa(token, limpar(antes, false), pedido, t.sinal,
+      letras => t.andar(null, `${letras.toLocaleString('pt-BR')} letras escritas`));
+    setAjustando(false);
+    if (!r.ok) {
+      if ('sessao' in r) { onSessionExpired(); return; }
+      if ('cancelado' in r) return;
+      t.falhar('A proposta não foi ajustada', r.erro);
+      return;
+    }
+    if (!r.proposta || !r.mudou.length) {
+      t.concluir('Nada mudou', 'A IA não achou o que mudar com esse pedido. Tente dizer onde.');
+      return;
+    }
+    const nova = r.proposta as unknown as Record<string, unknown>;
+    setAntesDoAjuste(antes);
+    setPedidoDeAjuste('');
+    setD(a => {
+      const proxima = { ...a } as Record<string, unknown>;
+      for (const k of r.mudou) {
+        if (k === 'apresentacao') {
+          if (a.formato !== 'apresentacao' || !nova.apresentacao) continue;
+          const ap = nova.apresentacao as NonNullable<DadosProposta['apresentacao']>;
+          proxima.apresentacao = { ...ap, cor: ap.cor || a.apresentacao?.cor };
+        } else if (k === 'entregas') {
+          // O protótipo não vai à IA: volta pelo índice, como estava.
+          proxima.entregas = (nova.entregas as DadosProposta['entregas']).map((e, i) => (
+            a.entregas[i]?.prototipo && !e.prototipo ? { ...e, prototipo: a.entregas[i].prototipo } : e));
+        } else if (k === 'comoFunciona' || k === 'infra') {
+          proxima[k] = nova[k] ?? undefined;
+        } else {
+          proxima[k] = nova[k];
+        }
+      }
+      return proxima as unknown as DadosProposta;
+    });
+    t.concluir('Proposta ajustada', `Mudou: ${r.mudou.map(k => NOME_DA_PARTE[k] ?? k).join(', ')}. Confira na prévia.`);
+  }
+
   const narrada = d.formato === 'apresentacao';
   // A prévia da apresentação sai leve, sem som: o quadro é remontado a cada
   // pausa da digitação, e a música sozinha tem mais de 2 MB.
@@ -3538,7 +3606,30 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
         </div>
         </AbaPainel>
 
-        <Previa html={htmlDaPrevia} secao={secaoDaPrevia} />
+        <div className="gp-coluna-previa">
+          <Previa html={htmlDaPrevia} secao={secaoDaPrevia} />
+          {/* O ajuste por pedido mora ao lado da prévia: é olhando o slide que
+              se percebe o que mudar, e a mudança aparece ali mesmo. */}
+          <div className="gp-ajuste">
+            <p className="gp-ajuste-rotulo"><IconSparkles size={12} /> Ajustar com IA</p>
+            <CampoTexto valor={pedidoDeAjuste} onMudar={setPedidoDeAjuste} linhas={2} alturaMaxima={160}
+              ariaLabel="O que ajustar na proposta"
+              placeholder="Ex.: baixe o investimento para R$ 18 mil por mês e ajuste a narração" />
+            <div className="gp-ajuste-acoes">
+              {antesDoAjuste && !ajustando && (
+                <button type="button" className="gp-mais surge" style={{ marginTop: 0 }}
+                  onClick={() => { setD(antesDoAjuste); setAntesDoAjuste(null); }}>
+                  Desfazer o ajuste
+                </button>
+              )}
+              <button type="button" className="btn btn-primary"
+                disabled={!pedidoDeAjuste.trim() || ajustando || !!ia.andamento}
+                onClick={() => void ajustarComPedido()}>
+                {ajustando ? <><IconSpinner size={13} /> Ajustando</> : <><IconSparkles size={13} /> Aplicar</>}
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -4083,8 +4174,20 @@ const ESTILO = `
   }
   .gp-andar .btn { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; }
 
+  /* A prévia e o ajuste andam juntos, presos ao topo enquanto o formulário rola. */
+  .gp-coluna-previa { position: sticky; top: 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .gp-ajuste {
+    display: flex; flex-direction: column; gap: 10px; padding: 12px 14px;
+    background: var(--white); border: 1px solid var(--gray3);
+    border-radius: var(--radius-lg); box-shadow: var(--shadow-card);
+  }
+  .gp-ajuste-rotulo {
+    margin: 0; display: inline-flex; align-items: center; gap: 6px;
+    font-size: 10.5px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--gray2);
+  }
+  .gp-ajuste-acoes { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+  .gp-ajuste-acoes .btn { display: inline-flex; align-items: center; gap: 7px; }
   .gp-previa {
-    position: sticky; top: 18px;
     background: var(--white); border: 1px solid var(--gray3);
     border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-card);
   }
