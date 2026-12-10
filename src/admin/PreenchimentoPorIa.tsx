@@ -114,6 +114,10 @@ export function usePreenchimentoPorIa(token: string, onSessaoExpirada: () => voi
     /** A proposta de fora a converter no padrão do portal. O arquivo dela vira
      *  a fonte principal, e a oportunidade passa a ser a dela. */
     fonteId?: number,
+    /** Os arquivos anexados para subsidiar a IA, já subidos em partes. Vão em
+     *  toda volta, inclusive depois de uma pergunta: o servidor não guarda o
+     *  material entre um pedido e outro. */
+    anexos?: { envio: string; partes: number; nome: string; tipo: string }[],
   ): Promise<Resultado> => {
     setAndamento({
       fase: 'oportunidade', empresa: null, reunioes: null, aws: null, perguntas: null, secao: null,
@@ -141,7 +145,7 @@ export function usePreenchimentoPorIa(token: string, onSessaoExpirada: () => voi
             method: 'POST',
             signal: c.signal,
             headers: { 'Content-Type': 'application/json', 'x-admin-session': token },
-            body: JSON.stringify({ oportunidade_id: oportunidadeId, contexto, informado, retomada, fonte_id: fonteId }),
+            body: JSON.stringify({ oportunidade_id: oportunidadeId, contexto, informado, retomada, fonte_id: fonteId, anexos }),
           });
           if (r.status === 401) { onSessaoExpirada(); return { ok: false, erro: 'Sessão expirada.' }; }
           if (!r.ok || !r.body) {

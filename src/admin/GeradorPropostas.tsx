@@ -25,7 +25,7 @@ import type { StatusConfig, Submission } from './types';
  *  lead daqui paga pelo código da tela do Funil. */
 const CadastroDeLead = telaSobDemanda(() => import('./OportunidadesPage').then(m => ({ default: m.CreateModal })));
 import {
-  IconArrowLeft, IconArrowRight, IconCheck, IconChevronRight, IconDoc, IconDownload, IconEdit, IconEye,
+  IconArrowLeft, IconArrowRight, IconCheck, IconChevronRight, IconClip, IconDoc, IconDownload, IconEdit, IconEye,
   IconFunil, IconInbox, IconLink, IconPlus, IconSalvar, IconSparkles, IconSpinner, IconTrash, IconUpload, IconX,
 } from '../components/icons';
 import { AbaPainel, Abas } from '../components/Abas';
@@ -47,7 +47,7 @@ import { infraEmBranco, propostaEmBranco } from '../lib/proposta/exemplo';
 import { emBase64, htmlDaProposta, lerTemplate } from '../lib/proposta/gerar';
 import { baixarPdfDaProposta } from '../lib/proposta/pdf';
 import {
-  abreNaPrevia, baixarPartes, pesoDoArquivo, rotuloDoFormato, salvarArquivo,
+  abreNaPrevia, baixarPartes, pesoDoArquivo, rotuloDoFormato, salvarArquivo, subirArquivo, tipoDoArquivo,
   type ArquivoDaProposta,
 } from '../lib/proposta/arquivo';
 import { EnvioDeProposta, type OrigemDoEnvio, type PedidoDeEnvio } from './EnvioDeProposta';
@@ -107,6 +107,19 @@ interface PropostaGerada {
 }
 
 /** O endereço que o cliente abre para ver a apresentação. */
+/** Um arquivo de apoio do preenchimento por IA. `envio` e `partes` chegam
+ *  quando a subida termina; antes disso a linha mostra o giro. */
+interface AnexoDaIa {
+  id: string; nome: string; tipo: string; tamanho: number;
+  subindo: boolean; envio?: string; partes?: number;
+}
+/** O que a IA lê, e os tetos do servidor (`api/_proposta-fonte.ts`): seis
+ *  arquivos e 18 MB somados, porque PDF e imagem vão inteiros na chamada. */
+const MAX_ANEXOS_IA = 6;
+const LIMITE_DO_ANEXO_IA = 18 * 1024 * 1024;
+const EXTENSOES_DE_ANEXO = /\.(pdf|png|jpe?g|webp|gif|docx|pptx|xlsx|odp|txt|csv|md|html?)$/i;
+const ACEITOS_DE_ANEXO = '.pdf,.png,.jpg,.jpeg,.webp,.gif,.docx,.pptx,.xlsx,.odp,.txt,.csv,.md,.html,.htm';
+
 const linkDaProposta = (tokenPublico: string) => `${window.location.origin}/proposta/${tokenPublico}`;
 
 /** O nome do arquivo que sai: cliente e data, sem o que o sistema de arquivos
@@ -1717,6 +1730,12 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
   /** O que o operador escreve para a IA: o que não está no card nem nas
    *  reuniões. */
   const [contextoIa, setContextoIa] = useState('');
+  /** Os arquivos de apoio para a IA: o escopo do cliente, uma planilha, um
+   *  print. Sobem em partes assim que são escolhidos, como o arquivo da
+   *  proposta de fora, e no preenchimento vai só o envio de cada um. */
+  const [anexosIa, setAnexosIa] = useState<AnexoDaIa[]>([]);
+  const campoDeAnexo = useRef<HTMLInputElement>(null);
+  const [soltando, setSoltando] = useState(false);
   /** O que o operador já decidiu, em campo próprio: vai para a IA como decisão,
    *  e não como sugestão misturada ao texto livre. Campo vazio não vai. */
   const [informadoIa, setInformadoIa] = useState<InformadoParaIa>({
@@ -1881,6 +1900,42 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
+  /** Anexa arquivos de apoio: a linha aparece na hora, com o giro, e cada um
+   *  sobe em paralelo. O que falhar sai da lista e diz por quê. */
+  async function anexar(lista: FileList | File[] | null) {
+    const arquivos = Array.from(lista ?? []);
+    if (!arquivos.length) return;
+    const cabem = MAX_ANEXOS_IA - anexosIa.length;
+    if (cabem <= 0) { toast('error', `Até ${MAX_ANEXOS_IA} arquivos por preenchimento`); return; }
+    if (arquivos.length > cabem) toast('error', `Só ${cabem === 1 ? 'mais um arquivo cabe' : `mais ${cabem} arquivos cabem`}`, `Até ${MAX_ANEXOS_IA} por preenchimento.`);
+    const aceitos = arquivos.slice(0, cabem).filter(f => {
+      if (!EXTENSOES_DE_ANEXO.test(f.name)) {
+        toast('error', `A IA não lê ${f.name}`, 'Mande em PDF, Word, PowerPoint, Excel, imagem ou texto.');
+        return false;
+      }
+      if (f.size > LIMITE_DO_ANEXO_IA) {
+        toast('error', `${f.name} passa de 18 MB`, 'Mande uma versão mais leve.');
+        return false;
+      }
+      return true;
+    });
+    const novos = aceitos.map(f => ({
+      id: crypto.randomUUID(), nome: f.name, tipo: tipoDoArquivo(f), tamanho: f.size, subindo: true,
+    }));
+    setAnexosIa(a => [...a, ...novos]);
+    await Promise.all(aceitos.map(async (f, i) => {
+      const id = novos[i].id;
+      const r = await subirArquivo(corpo => api('', 'POST', corpo), f);
+      if (!r.ok) {
+        setAnexosIa(a => a.filter(x => x.id !== id));
+        toast('error', `${f.name} não subiu`, r.erro);
+        return;
+      }
+      setAnexosIa(a => a.map(x => (x.id === id ? { ...x, subindo: false, envio: r.envio, partes: r.partes } : x)));
+    }));
+  }
+  const anexosSubindo = anexosIa.some(a => a.subindo);
+
   /** Pede a proposta à IA e põe o que voltou no formulário. O que não é dela -
    *  quem prepara, quem apresenta, a validade - fica como estava, e campo que
    *  ela devolveu vazio não apaga o que o operador já tinha escrito. */
@@ -1898,7 +1953,9 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
     trabalhoDaIa.current = t;
     setJanelaDaIa(true);
     t.mostrarBalao(false);
-    const r = await ia.preencher(leadId, contextoIa.trim(), informadoIa, t.sinal);
+    const anexos = anexosIa.filter(a => a.envio && a.partes)
+      .map(a => ({ envio: a.envio!, partes: a.partes!, nome: a.nome, tipo: a.tipo }));
+    const r = await ia.preencher(leadId, contextoIa.trim(), informadoIa, t.sinal, undefined, anexos.length ? anexos : undefined);
     // Terminado com a janela fora de vista, não há quem a desmonte: o andamento
     // se encerra aqui para o próximo preenchimento poder começar.
     if (!janelaAberta.current) ia.encerrar();
@@ -3009,6 +3066,37 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
                               ariaLabel="Mais contexto para a IA"
                               placeholder="O que mais a IA precisa saber: o que priorizar, o que o cliente já recusou, o tom da conversa." />
                           </div>
+                          {/* Arquivos de apoio: o que o cliente mandou, o escopo, uma
+                              planilha. Sobem ao escolher, e dá para soltar aqui. */}
+                          <div className="gp-campo">
+                            <span className="form-label">Arquivos de apoio</span>
+                            <div className={`gp-anexos${soltando ? ' soltando' : ''}`}
+                              onDragOver={e => { e.preventDefault(); setSoltando(true); }}
+                              onDragLeave={() => setSoltando(false)}
+                              onDrop={e => { e.preventDefault(); setSoltando(false); void anexar(e.dataTransfer.files); }}>
+                              {anexosIa.map(a => (
+                                <span key={a.id} className="gp-anexo surge" title={a.nome}>
+                                  {a.subindo ? <IconSpinner size={13} /> : <IconClip size={13} />}
+                                  <span className="gp-anexo-nome">{a.nome}</span>
+                                  <span className="gp-anexo-peso">{pesoDoArquivo(a.tamanho)}</span>
+                                  <button type="button" className="gp-anexo-tirar" aria-label={`Tirar ${a.nome}`}
+                                    title="Tirar da lista" onClick={() => setAnexosIa(l => l.filter(x => x.id !== a.id))}>
+                                    <IconX size={11} />
+                                  </button>
+                                </span>
+                              ))}
+                              {anexosIa.length < MAX_ANEXOS_IA && (
+                                <button type="button" className="gp-anexo-botao" onClick={() => campoDeAnexo.current?.click()}>
+                                  <IconClip size={13} /> {anexosIa.length ? 'Anexar mais' : 'Anexar arquivos'}
+                                </button>
+                              )}
+                              <input ref={campoDeAnexo} type="file" multiple hidden accept={ACEITOS_DE_ANEXO}
+                                onChange={e => { void anexar(e.target.files); e.target.value = ''; }} />
+                            </div>
+                            <p className="form-hint" style={{ marginTop: 6 }}>
+                              PDF, Word, PowerPoint, Excel, imagem ou texto, até {MAX_ANEXOS_IA} arquivos. A IA lê junto com o card e as reuniões.
+                            </p>
+                          </div>
                           <div className="gp-ia-acoes">
                             {antesDaIa && (
                               <button type="button" className="gp-mais surge" style={{ marginTop: 0 }}
@@ -3017,7 +3105,8 @@ export default function GeradorPropostas({ token, onAbrirOportunidade }: {
                               </button>
                             )}
                             <button type="button" className="btn btn-primary"
-                              disabled={!!ia.andamento}
+                              disabled={!!ia.andamento || anexosSubindo}
+                              title={anexosSubindo ? 'Esperando os arquivos terminarem de subir' : undefined}
                               onClick={() => void preencherComIa()}>
                               <IconSparkles size={13} />
                               {antesDaIa ? 'Preencher de novo' : 'Preencher com IA'}

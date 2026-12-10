@@ -3,7 +3,7 @@ import { createClient } from '@libsql/client';
 import { getAdminSession, registrarAuditoria } from './_admin-handler.js';
 import { exigirFerramenta } from './_permissoes.js';
 import { preencherProposta, type EventoDaProposta } from './_proposta-ia.js';
-import { lerFonteDaProposta, type FonteDaProposta } from './_proposta-fonte.js';
+import { lerAnexosParaIa, lerFonteDaProposta, MAX_ANEXOS, type AnexoParaIa, type FonteDaProposta } from './_proposta-fonte.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  /api/proposta-ia
@@ -53,6 +53,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // aí o arquivo é o material inteiro.
   if (!oportunidadeId && !fonte) return res.status(400).json({ error: 'Escolha a oportunidade primeiro.' });
 
+  // Os anexos que quem monta a proposta soltou no gerador. Já subiram em
+  // partes, como o arquivo da proposta de fora: aqui chega só o envio de cada
+  // um. Lidos antes do fluxo, para o que não dá para ler voltar como erro
+  // normal, com o nome do arquivo.
+  const crus = Array.isArray(req.body?.anexos) ? req.body.anexos.slice(0, MAX_ANEXOS + 1) : [];
+  let anexos: { blocos: any[]; nomes: string[] } | undefined;
+  if (crus.length) {
+    const lidos = await lerAnexosParaIa(db, crus.map((a: any): AnexoParaIa => ({
+      envio: String(a?.envio ?? ''), partes: Number(a?.partes), nome: String(a?.nome ?? ''), tipo: String(a?.tipo ?? ''),
+    })));
+    if (!lidos.ok) return res.status(lidos.status).json({ error: lidos.erro });
+    anexos = { blocos: lidos.blocos, nomes: lidos.nomes };
+  }
+
   // Fica registrado quem pediu: lê as reuniões do cliente e gasta na conta da
   // casa.
   await registrarAuditoria(db, sessao.usuario, fonte ? 'proposta_ia_conversao' : 'proposta_ia',
@@ -85,7 +99,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         })),
       }
       : undefined;
-    const r = await preencherProposta(db, { oportunidadeId, contexto, informado, retomada, fonte },
+    const r = await preencherProposta(db, { oportunidadeId, contexto, informado, retomada, fonte, anexos },
       (e: EventoDaProposta) => mandar(e));
     // Parou numa pergunta: o fluxo termina aqui, e a resposta volta num pedido
     // novo, com o estado que vai junto.

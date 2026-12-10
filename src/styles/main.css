@@ -26264,3 +26264,52 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 @media (prefers-reduced-motion: reduce) {
   .ve-grupo, .ve-progresso-trilho i { transition: none; }
 }
+
+/* ── Os arquivos de apoio do preenchimento por IA ──
+   Uma fileira de chips com o nome e o peso de cada arquivo, e o botão de
+   anexar no fim. A área toda aceita o arquivo solto em cima dela. */
+.gp-anexos {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 8px;
+  border: 1px dashed var(--gray3);
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition), background var(--transition);
+}
+.gp-anexos.soltando { border-color: var(--yellow); background: var(--yd); }
+.gp-anexo {
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: 100%;
+  padding: 5px 6px 5px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--gray4);
+  color: var(--black);
+  font-size: 12px;
+}
+.gp-anexo > svg { flex: none; color: var(--gray); }
+.gp-anexo-nome { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.gp-anexo-peso { flex: none; color: var(--gray2); font-variant-numeric: tabular-nums; }
+.gp-anexo-tirar {
+  flex: none; width: 20px; height: 20px;
+  display: grid; place-items: center;
+  border: none; border-radius: 50%;
+  background: transparent; color: var(--gray2);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.gp-anexo-tirar:hover { background: var(--gray3); color: var(--red); }
+.gp-anexo-tirar:focus-visible { outline: none; background: var(--gray3); }
+.gp-anexo-botao {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--gray3);
+  border-radius: var(--radius-pill);
+  background: transparent; color: var(--gray);
+  font: inherit; font-size: 12px; font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--transition), color var(--transition), background var(--transition);
+}
+.gp-anexo-botao:hover { border-color: var(--gray2); color: var(--black); background: var(--gray4); }
+.gp-anexo-botao:focus-visible { outline: none; border-color: var(--gray2); }
+@media (prefers-reduced-motion: reduce) {
+  .gp-anexos, .gp-anexo-tirar, .gp-anexo-botao { transition: none; }
+}
