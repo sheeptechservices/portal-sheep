@@ -91,7 +91,10 @@ const TODAS = '__todas__';
 type Rotulo = 'Empresa' | 'Área' | 'Frente' | 'Módulo';
 interface Agrupamento { agrupar: 'marcador' | 'submarcador'; rotulo: Rotulo }
 
-const PLURAL: Record<Rotulo, string> = { 'Empresa': 'Empresas', 'Área': 'Áreas', 'Frente': 'Frentes', 'Módulo': 'Módulos' };
+/** No Mac a soma é com Cmd; o lembrete diz a tecla certa. */
+const ehMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+const PLURAL: Record<Rotulo, string> ={ 'Empresa': 'Empresas', 'Área': 'Áreas', 'Frente': 'Frentes', 'Módulo': 'Módulos' };
 
 /** `onSemAcesso`: a sessão caiu ou o e-mail saiu da ficha. O painel relê e
  *  volta a pedir a entrada. */
@@ -100,8 +103,8 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   const [agrupamento, setAgrupamento] = useState<Agrupamento | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [atualizado, setAtualizado] = useState<string | null>(null);
-  /** As empresas (ou áreas, frentes) marcadas nas abas. Vazio é "Todas". Um
-   *  clique marca, outro desmarca, e dá para somar várias; fica lembrado por
+  /** As empresas (ou áreas, frentes) marcadas nas abas. Vazio é "Todas". O
+   *  clique escolhe uma só; Ctrl+clique soma várias. Fica lembrado por
    *  projeto, neste navegador. */
   const [gruposEscolhidos, setGruposEscolhidos] = useState<string[]>(() => {
     try {
@@ -166,9 +169,12 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     setGruposEscolhidos(lista);
     try { localStorage.setItem(`ve-grupos:${token}`, JSON.stringify(lista)); } catch { /* vale só nesta visita */ }
   };
-  // "Todas" limpa a seleção; as outras entram e saem dela.
-  const escolher = (g: string) => guardar(g === TODAS ? []
-    : marcados.includes(g) ? marcados.filter(x => x !== g) : [...marcados, g]);
+  // "Todas" limpa a seleção. O clique simples fica só com a aba clicada, e
+  // clicar de novo na única acesa volta para "Todas". Com Ctrl (ou Cmd, no
+  // Mac) ou Shift, a aba entra e sai da seleção, somando várias.
+  const escolher = (g: string, somar: boolean) => guardar(g === TODAS ? []
+    : somar ? (marcados.includes(g) ? marcados.filter(x => x !== g) : [...marcados, g])
+    : marcados.length === 1 && marcados[0] === g ? [] : [g]);
   const acesa = (g: string) => (g === TODAS ? marcados.length === 0 : marcados.includes(g));
 
   // Conta simples sobre poucas dezenas de linhas: sem memo, que pediria uma
@@ -235,13 +241,21 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
         <div className="ve-grupos" role="group" aria-label={PLURAL[agrupamento?.rotulo ?? 'Frente']}>
           {abas.map(g => (
             <button key={g} type="button" aria-pressed={acesa(g)}
-              title={g === TODAS ? 'Todas as entregas' : acesa(g) ? `Tirar ${g} da seleção` : `Somar ${g} à seleção`}
-              className={`ve-grupo${acesa(g) ? ' ativo' : ''}`} onClick={() => escolher(g)}>
+              title={g === TODAS ? 'Todas as entregas'
+                : `Ver só ${g}. Ctrl+clique ${acesa(g) ? 'tira da seleção' : 'soma à seleção'}`}
+              className={`ve-grupo${acesa(g) ? ' ativo' : ''}`}
+              onClick={ev => escolher(g, ev.ctrlKey || ev.metaKey || ev.shiftKey)}>
               <span className="ve-grupo-nome">{g === TODAS ? 'Todas' : g}</span>
               <span className="ve-grupo-conta">{quantasEm(g)}</span>
             </button>
           ))}
         </div>
+      )}
+      {abas.length > 2 && (
+        <p className="ve-grupos-dica">
+          <kbd>{ehMac ? 'Cmd' : 'Ctrl'}</kbd> + clique para ver mais de {agrupamento?.rotulo === 'Módulo' ? 'um' : 'uma'}{' '}
+          {(agrupamento?.rotulo ?? 'Frente').toLocaleLowerCase('pt-BR')} ao mesmo tempo
+        </p>
       )}
 
       {/* A cabeça do grupo e os quatro números. A chave remonta a entrada ao

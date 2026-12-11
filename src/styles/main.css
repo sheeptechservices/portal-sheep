@@ -26157,6 +26157,14 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-grupo:hover { background: var(--sup-etiqueta); border-color: var(--gray3); color: var(--texto-forte); }
 .ve-grupo.ativo { background: var(--black); border-color: var(--black); color: var(--white); }
 .ve-grupo:focus-visible { outline: none; border-color: var(--gray2); }
+/* O lembrete do Ctrl+clique, colado na fila das abas (a margem negativa come
+   parte do gap do .ve). Sem teclado (toque), não há o que lembrar. */
+.ve-grupos-dica { margin: -10px 0 0; color: var(--gray2); font-size: 12px; }
+.ve-grupos-dica kbd {
+  padding: 1px 6px; border: 1px solid var(--gray3); border-radius: var(--radius-sm);
+  font: inherit; font-weight: 700;
+}
+@media (hover: none) { .ve-grupos-dica { display: none; } }
 
 .ve-cabeca { display: block; }
 /* Os seis cartões repartem a linha inteira, como as abas de cima. Sem espaço,
