@@ -675,6 +675,12 @@ function narrStop(){try{AU.pause()}catch(e){}NARR_ACTIVE=false;NARR_END=null}
 function narrPauseSync(){if(!NARR_ACTIVE) return;if(PZ.user) AU.pause();else AU.play().catch(()=>{})}
 /* espera a fala terminar; sem som, espera o tempo que a fala levaria */
 async function say(id,k){const d=NARR[k]?NARR[k][1]/RATE:4;if(narrPlay(k)){const t0=vnow();await wait(id,500);while(NARR_ACTIVE){await wait(id,150)}if(vnow()-t0<d*1000*.5) await wait(id,d*1000-(vnow()-t0))}else await wait(id,Math.max(3500,d*1000))}
+/* tela acesa no modo apresentação: sem isso o celular apaga a tela depois de um minuto
+   sem toque, a página para, e a narração morre no meio. Ao voltar, a fala retoma. */
+let WL=null;
+async function telaAcesa(){try{if(AUTO&&!WL&&navigator.wakeLock&&document.visibilityState==='visible'){WL=await navigator.wakeLock.request('screen');WL.addEventListener('release',()=>{WL=null})}}catch(e){WL=null}}
+function telaLivre(){try{if(WL) WL.release()}catch(e){}WL=null}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||!AUTO) return;telaAcesa();if(NARR_ACTIVE&&AU.paused&&!PZ.user) AU.play().catch(()=>{narrDone()})});
 function toggleSound(){SOUND=!SOUND;if(!SOUND){narrStop();narrDone()}autoUI()}
 
 /* ---------- efeitos e música (Web Audio) ---------- */
@@ -782,8 +788,8 @@ function stepEvents(sl,n,k){const ev=[];
   return ev.sort((x,y)=>x.t-y.t)}
 function autoUI(){stage.classList.toggle('auto',AUTO);const b=document.getElementById('b-auto');b.classList.toggle('on',AUTO);b.innerHTML=ic(AUTO?'pause':'play',16);b.setAttribute('aria-label',AUTO?'Sair do modo apresentação':'Modo apresentação');
   const bp=document.getElementById('ap-pause');bp.innerHTML=ic(PZ.user?'play':'pause',15);bp.title=PZ.user?'Continuar':'Pausar';bp.setAttribute('aria-label',bp.title);}
-function startAuto(fromStart){AUTO=true;setPause(false);acInit();narrUnlock();autoUI();hideHint();if(fromStart&&cur!==0) go(0);else run()}
-function stopAuto(){AUTO=false;musicStop();narrStop();setPause(false);autoUI();run()}
+function startAuto(fromStart){AUTO=true;setPause(false);acInit();narrUnlock();autoUI();hideHint();telaAcesa();if(fromStart&&cur!==0) go(0);else run()}
+function stopAuto(){AUTO=false;telaLivre();musicStop();narrStop();setPause(false);autoUI();run()}
 function togglePause(){if(!AUTO) return;setPause(!PZ.user);autoUI()}
 async function run(){
   const sl=slides[cur];R.id++;const id=R.id;narrStop();const A=ANIM[sl.dataset.title];prepSeq(sl);

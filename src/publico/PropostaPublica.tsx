@@ -179,11 +179,14 @@ export default function PropostaPublica({ token }: { token: string }) {
   }
   // A apresentação ocupa a janela inteira. O foco vai para dentro dela ao
   // carregar, para as setas do teclado passarem os slides sem um clique antes.
+  // O `allow` deixa o modo apresentação manter a tela do celular acesa e ir
+  // para a tela cheia: sem a tela acesa, o celular apaga no meio da narração.
   // O HTML subido de fora roda isolado da página: sem `allow-same-origin`, ele
   // não alcança nada do portal.
   return (
     <>
       <iframe ref={quadro} className="prop-publica-deck" srcDoc={html} title={titulo}
+        allow="screen-wake-lock; fullscreen; autoplay"
         sandbox={deFora ? 'allow-scripts allow-popups allow-popups-to-escape-sandbox' : undefined}
         onLoad={() => { quadro.current?.contentWindow?.focus(); if (dados) porNaBarra(); }} />
       {/* A apresentação também sai em PDF, para guardar e circular por dentro
