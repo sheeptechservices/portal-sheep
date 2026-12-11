@@ -63,7 +63,7 @@ export const FINALIDADES: {
  *  eles são apagados. */
 export const CAMPOS_DA_FINALIDADE: Record<Exclude<Finalidade, 'ciencia'>, string[]> = {
   presentes: [
-    'aniversario', 'presente_preferencia', 'camiseta', 'brinde_diferente',
+    'aniversario', 'presente_preferencia', 'presente_gostos', 'camiseta', 'brinde_diferente',
     'brinde_cep', 'brinde_logradouro', 'brinde_numero', 'brinde_complemento',
     'brinde_bairro', 'brinde_cidade', 'brinde_uf',
   ],
@@ -76,8 +76,12 @@ export const ARQUIVO_DA_FINALIDADE: Partial<Record<Finalidade, string>> = { imag
 
 const V = VARIAVEIS;
 
-/** Os textos, em marcas leves (`**negrito**`, `- item`), por termo e versão. */
-const TEXTOS: Record<Termo, Record<string, { titulo: string; vigencia: string; texto: string }>> = {
+/** Os textos, em marcas leves (`**negrito**`, `- item`), por termo e versão. O
+ *  `mudou` de uma versão nova diz, por finalidade, o que é diferente da
+ *  anterior: quem já tinha decidido lê isso antes de decidir de novo. */
+const TEXTOS: Record<Termo, Record<string, {
+  titulo: string; vigencia: string; texto: string; mudou?: Partial<Record<Finalidade, string>>;
+}>> = {
   aviso: {
     '1.0': {
       titulo: 'Aviso de Privacidade para Prestadores de Serviço',
@@ -146,6 +150,27 @@ O uso de nome e imagem não faz parte deste termo. Ele tem um termo próprio, qu
 - Após a retirada, ou ao término do contrato, os dados opcionais serão excluídos em até 30 dias.
 - Os demais pontos sobre o tratamento dos meus dados estão no Aviso de Privacidade.`,
     },
+    '1.1': {
+      titulo: 'Termo de Consentimento para Usos Opcionais',
+      vigencia: '11/12/2026',
+      mudou: {
+        presentes: 'O que mudou: o presente pode vir também como valor em Pix, e em ações de reconhecimento.',
+        emergencia: 'Este item não mudou. A confirmação é pedida porque o termo inteiro ganhou uma versão nova.',
+      },
+      texto: `Eu, titular dos dados informados neste cadastro, autorizo a ${V.razaoSocial}, CNPJ ${V.cnpj} ("Sheep"), a tratar meus dados pessoais nas finalidades que eu marcar abaixo, conforme o art. 7º, inciso I, e o art. 8º da Lei 13.709/2018.
+
+**Finalidades que posso autorizar**
+- **1. Presentes e relacionamento:** usar minha data de aniversário, preferências de presente, endereço para brindes e tamanho de camiseta para enviar presentes, vales, brindes ou valores em Pix em datas comemorativas e ações de reconhecimento. Esses dados podem ser compartilhados com a loja ou transportadora responsável pelo envio.
+- **2. Contato de emergência:** guardar o nome e o telefone de uma pessoa indicada por mim, para ser acionada apenas em situação de emergência. Declaro que essa pessoa sabe que seus dados foram informados.
+
+O uso de nome e imagem não faz parte deste termo. Ele tem um termo próprio, que pode ser aceito ou recusado de forma independente.
+
+**Condições**
+- Cada finalidade é autorizada separadamente. Não autorizar nenhuma delas não afeta meu contrato, meus pagamentos ou minha alocação em projetos.
+- Posso retirar o consentimento a qualquer momento, pelo próprio portal ou pelo e-mail ${V.emailPrivacidade}. A retirada vale a partir do pedido e não invalida o que já foi feito antes dela.
+- Após a retirada, ou ao término do contrato, os dados opcionais serão excluídos em até 30 dias.
+- Os demais pontos sobre o tratamento dos meus dados estão no Aviso de Privacidade.`,
+    },
   },
   imagem: {
     '1.0': {
@@ -172,7 +197,7 @@ Eu, titular dos dados informados neste cadastro, autorizo a ${V.razaoSocial}, CN
 };
 
 /** A versão que vale hoje, de cada termo. */
-export const VERSAO_ATUAL: Record<Termo, string> = { aviso: '1.0', consentimento: '1.0', imagem: '1.0' };
+export const VERSAO_ATUAL: Record<Termo, string> = { aviso: '1.0', consentimento: '1.1', imagem: '1.0' };
 
 /** O texto de um termo numa versão (a atual, sem versão pedida). */
 export function textoDoTermo(termo: Termo, versao = VERSAO_ATUAL[termo]) {

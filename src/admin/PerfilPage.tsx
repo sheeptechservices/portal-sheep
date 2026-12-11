@@ -10,8 +10,8 @@ import { ESTADOS_BR, lookupCEP } from '../lib/cepApi';
 import { lookupCNPJ } from '../lib/cnpjApi';
 import { mascaraCep, mascaraCnpj, mascaraCpf, mascaraTelefone } from '../lib/mascaras';
 import {
-  ARQUIVOS_DO_CADASTRO, CAMISETAS, CAMPOS, LIMITE_DO_ARQUIVO_DO_CADASTRO, PRESENTES, REGIMES_TRIBUTARIOS,
-  SO_DIGITOS, TIPOS_CONTA, TIPOS_EMPRESA, TIPOS_PIX, VAZIO, mascaraPix, paraTela,
+  ARQUIVOS_DO_CADASTRO, CAMISETAS, CAMPOS, GOSTOS, LIMITE_DO_ARQUIVO_DO_CADASTRO, PRESENTES, REGIMES_TRIBUTARIOS,
+  SO_DIGITOS, TIPOS_CONTA, TIPOS_EMPRESA, TIPOS_PIX, VAZIO, alternarGosto, gostosDe, mascaraPix, paraTela,
   type ArquivoDoCadastro, type Cadastro, type CampoCadastro, type TipoDeArquivo,
 } from '../lib/cadastro';
 import { BANCOS } from '../lib/bancos';
@@ -321,6 +321,7 @@ function aniversarioValido(v: string) {
 function paraGravar(c: Cadastro): Cadastro {
   const g = { ...VAZIO };
   for (const k of CAMPOS) g[k] = SO_DIGITOS.includes(k) ? digitos(c[k]) : c[k].trim();
+  if (g.presente_preferencia !== 'sheep') g.presente_gostos = '';
   return g;
 }
 
@@ -991,20 +992,39 @@ export default function PerfilPage({ token }: { token: string }) {
                     autorização. Retirar a autorização fecha o bloco e apaga os
                     dados dele. */}
                 <div className={`revelar${autorizado('presentes') ? ' aberto' : ''}`}><div>
-                  <Secao icone={<IconSparkles size={15} />} titulo="Presentes" nota="Para presentes e brindes em datas comemorativas.">
+                  <Secao icone={<IconSparkles size={15} />} titulo="Presentes" nota="Para datas comemorativas e ações de reconhecimento.">
                     <Campo rotulo="Aniversário" largura={3} erro={erroDe('aniversario')} onBlur={tocar('aniversario')}>
                       <input className={`form-input${erroDe('aniversario') ? ' error' : ''}`} inputMode="numeric"
                         value={form.aniversario} placeholder="dd/mm"
                         onChange={e => set('aniversario')(mascaraAniversario(e.target.value))} />
                     </Campo>
-                    <Campo rotulo="Preferência de presente" largura={5}>
+                    <Campo rotulo="Como prefere receber presentes" largura={5}>
                       <SelectSistema valor={form.presente_preferencia} onChange={set('presente_preferencia')} placeholder="Escolha"
-                        opcoes={PRESENTES.map(v => ({ valor: v, label: v }))} />
+                        opcoes={PRESENTES} />
                     </Campo>
                     <Campo rotulo="Camiseta" largura={4}>
                       <SelectSistema valor={form.camiseta} onChange={set('camiseta')} placeholder="Tamanho"
                         opcoes={CAMISETAS.map(v => ({ valor: v, label: v }))} />
                     </Campo>
+                    <div className={`revelar perfil-campo l12${form.presente_preferencia === 'sheep' ? ' aberto' : ''}`}>
+                      <div>
+                        <fieldset className="perfil-gostos" disabled={form.presente_preferencia !== 'sheep'}>
+                          <legend className="form-label">Do que você gosta?</legend>
+                          <div className="perfil-gostos-lista">
+                            {GOSTOS.map(g => {
+                              const ligado = gostosDe(form.presente_gostos).includes(g);
+                              return (
+                                <label key={g.valor} className={`perfil-gosto${ligado ? ' ligado' : ''}`}>
+                                  <input type="checkbox" className="form-checkbox" checked={ligado}
+                                    onChange={e => set('presente_gostos')(alternarGosto(form.presente_gostos, g.valor, e.target.checked))} />
+                                  {g.label}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </fieldset>
+                      </div>
+                    </div>
                     <div className="form-group perfil-campo l12">
                       <span className="form-label">O endereço para brindes é diferente?</span>
                       <SegSwitch<'sim' | 'nao' | ''> valor={form.brinde_diferente as 'sim' | 'nao' | ''} pequeno

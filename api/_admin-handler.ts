@@ -3962,7 +3962,7 @@ const CAMPOS_DO_CADASTRO: Record<string, number> = {
   nome_completo: 120, cpf: 11, celular: 13, residencial_diferente: 3,
   res_cep: 8, res_logradouro: 120, res_numero: 20, res_complemento: 60, res_bairro: 80, res_cidade: 80, res_uf: 2,
   banco: 3, agencia: 6, conta: 20, tipo_conta: 10, conta_confirmada: 3, pix_tipo: 10, pix_chave: 140,
-  aniversario: 5, presente_preferencia: 20, camiseta: 3, brinde_diferente: 3,
+  aniversario: 5, presente_preferencia: 20, presente_gostos: 80, camiseta: 3, brinde_diferente: 3,
   brinde_cep: 8, brinde_logradouro: 120, brinde_numero: 20, brinde_complemento: 60,
   brinde_bairro: 80, brinde_cidade: 80, brinde_uf: 2,
   emergencia_nome: 120, emergencia_telefone: 13, emergencia_parentesco: 40,
@@ -3976,12 +3976,15 @@ const LISTAS_DO_CADASTRO: Record<string, string[]> = {
   regime_tributario: ['MEI', 'Simples Nacional', 'Lucro Presumido', 'Lucro Real'],
   tipo_conta: ['corrente', 'pagamento'],
   pix_tipo: ['cnpj', 'email', 'celular', 'aleatoria'],
-  presente_preferencia: ['Cacau Show', 'Kopenhagen', 'Pix'],
+  presente_preferencia: ['sheep', 'pix'],
   camiseta: ['PP', 'P', 'M', 'G', 'GG', 'XGG'],
   residencial_diferente: ['sim', 'nao'],
   brinde_diferente: ['sim', 'nao'],
   conta_confirmada: ['sim'],
 };
+/** Os gostos para presente, que vão vários no mesmo campo, separados por
+ *  vírgula. Só estes: campo aberto aqui viraria dado de saúde. */
+const GOSTOS_DO_CADASTRO = new Set(['doces', 'cafe', 'bebidas', 'livros', 'tecnologia', 'experiencias', 'casa']);
 
 /** O CPF com os dois digitos verificadores certos. */
 function cpfValido(cpf: string): boolean {
@@ -4013,6 +4016,11 @@ function conferirCadastro(cru: unknown): { dados: Record<string, string> } | { e
   // O endereço residencial e o de brindes só existem quando são diferentes.
   if (dados.residencial_diferente !== 'sim') for (const c of Object.keys(dados)) if (c.startsWith('res_')) delete dados[c];
   if (dados.brinde_diferente !== 'sim') for (const c of Object.keys(dados)) if (c.startsWith('brinde_') && c !== 'brinde_diferente') delete dados[c];
+  // Do que a pessoa gosta só interessa quando quem escolhe o presente é a Sheep.
+  if (dados.presente_preferencia !== 'sheep') delete dados.presente_gostos;
+  if (dados.presente_gostos && !dados.presente_gostos.split(',').every(g => GOSTOS_DO_CADASTRO.has(g))) {
+    return { erro: 'Valor desconhecido em gostos.' };
+  }
   if (dados.pix_tipo === 'cpf') return { erro: 'A chave Pix precisa ser da empresa: escolha CNPJ, e-mail, telefone ou chave aleatória.' };
   for (const [campo, lista] of Object.entries(LISTAS_DO_CADASTRO)) {
     if (dados[campo] && !lista.includes(dados[campo])) return { erro: `Valor desconhecido em ${campo.replace(/_/g, ' ')}.` };

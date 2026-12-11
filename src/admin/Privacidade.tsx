@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { IconCheckCircle, IconDownload, IconDoc, IconSpinner, IconX } from '../components/icons';
+import { IconAlert, IconCheckCircle, IconDownload, IconDoc, IconSpinner, IconX } from '../components/icons';
 import { TextoRico } from '../components/TextoRico';
 import { Dialogo } from '../components/Dialogo';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
@@ -176,12 +176,34 @@ export function AceiteDePrivacidade({ estado, api, onConcluido, onSair }: {
               : 'Um termo que você já tinha visto ganhou uma versão nova. Leia e confirme o que vale a partir de agora. Os usos opcionais seguem opcionais.'}
           </p>
           <div className="priv-lista">
-            {pendentes.map(f => (
-              <LinhaDaFinalidade key={f.id} id={f.id} marcada={!!marcadas[f.id]}
-                versaoNova={!!estado.finalidades[f.id] && estado.finalidades[f.id]!.versao !== estado.versoes[f.termo]}
-                onMarcar={v => setMarcadas(m => ({ ...m, [f.id]: v }))}
-                onLer={() => setLendo(f.termo)} />
-            ))}
+            {pendentes.map(f => {
+              const antes = estado.finalidades[f.id];
+              const nova = !!antes && antes.versao !== estado.versoes[f.termo];
+              const mudou = nova ? textoDoTermo(f.termo).mudou?.[f.id] : undefined;
+              // Nada vem marcado, nem o que a pessoa já tinha autorizado: sem
+              // este aviso, um "Continuar" apressado apagaria os dados dela.
+              const perde = nova && antes.aceito && !f.obrigatoria;
+              return (
+                <LinhaDaFinalidade key={f.id} id={f.id} marcada={!!marcadas[f.id]} versaoNova={nova}
+                  onMarcar={v => setMarcadas(m => ({ ...m, [f.id]: v }))}
+                  onLer={() => setLendo(f.termo)}
+                  rodape={(mudou || perde) && (
+                    <>
+                      {mudou && <span className="priv-mudou">{mudou}</span>}
+                      {perde && (
+                        <div className={`revelar${marcadas[f.id] ? '' : ' aberto'}`}>
+                          <div>
+                            <span className="priv-perde">
+                              <IconAlert size={13} />
+                              <span>Você já tinha autorizado. Se continuar sem marcar, a autorização é retirada e os dados deste uso são apagados.</span>
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )} />
+              );
+            })}
           </div>
           {erro && <p className="form-error surge" role="alert" style={{ marginTop: 12 }}>{erro}</p>}
         </div>

@@ -30,7 +30,7 @@ export const CAMPOS = [
   // 3. Pagamento
   'banco', 'agencia', 'conta', 'tipo_conta', 'conta_confirmada', 'pix_tipo', 'pix_chave',
   // 6. Presentes (opcional)
-  'aniversario', 'presente_preferencia', 'camiseta', 'brinde_diferente',
+  'aniversario', 'presente_preferencia', 'presente_gostos', 'camiseta', 'brinde_diferente',
   'brinde_cep', 'brinde_logradouro', 'brinde_numero', 'brinde_complemento', 'brinde_bairro', 'brinde_cidade', 'brinde_uf',
   // 7. Emergência (opcional)
   'emergencia_nome', 'emergencia_telefone', 'emergencia_parentesco',
@@ -50,7 +50,31 @@ export const SO_DIGITOS: CampoCadastro[] = [
 export const TIPOS_EMPRESA = ['MEI', 'ME', 'EPP', 'LTDA', 'SLU', 'Outro'];
 export const REGIMES_TRIBUTARIOS = ['MEI', 'Simples Nacional', 'Lucro Presumido', 'Lucro Real'];
 export const TIPOS_CONTA = [{ valor: 'corrente', label: 'Corrente' }, { valor: 'pagamento', label: 'Pagamento' }];
-export const PRESENTES = ['Cacau Show', 'Kopenhagen', 'Pix'];
+/** Como a pessoa prefere receber presentes. */
+export const PRESENTES = [
+  { valor: 'sheep', label: 'Presente escolhido pela Sheep' },
+  { valor: 'pix', label: 'Valor em Pix' },
+];
+/** Do que a pessoa gosta, para a Sheep escolher o presente. Só estas opções, e
+ *  nenhum campo aberto: num texto livre alguém acabaria contando um dado de
+ *  saúde ("sou diabético"), que o portal não pode guardar. O campo
+ *  `presente_gostos` leva os códigos separados por vírgula. */
+export const GOSTOS = [
+  { valor: 'doces', label: 'Chocolates e doces' },
+  { valor: 'cafe', label: 'Café' },
+  { valor: 'bebidas', label: 'Vinhos e bebidas' },
+  { valor: 'livros', label: 'Livros' },
+  { valor: 'tecnologia', label: 'Tecnologia' },
+  { valor: 'experiencias', label: 'Experiências (restaurante, cinema, passeios)' },
+  { valor: 'casa', label: 'Itens para casa' },
+];
+export const gostosDe = (v: string) => GOSTOS.filter(g => v.split(',').includes(g.valor));
+/** Liga ou desliga um gosto, na ordem da lista. */
+export const alternarGosto = (v: string, gosto: string, ligar: boolean) => {
+  const tem = new Set(v.split(','));
+  if (ligar) tem.add(gosto); else tem.delete(gosto);
+  return GOSTOS.filter(g => tem.has(g.valor)).map(g => g.valor).join(',');
+};
 export const CAMISETAS = ['PP', 'P', 'M', 'G', 'GG', 'XGG'];
 
 /** A chave Pix é da empresa: sem a opção CPF. */
@@ -93,7 +117,8 @@ export const SECOES: { titulo: string; finalidade?: 'presentes' | 'emergencia' |
     ['conta_confirmada', 'Conta em nome do CNPJ'], ['pix_tipo', 'Tipo de chave Pix'], ['pix_chave', 'Chave Pix'],
   ] },
   { titulo: 'Presentes', finalidade: 'presentes', campos: [
-    ['aniversario', 'Aniversário'], ['presente_preferencia', 'Preferência de presente'], ['camiseta', 'Camiseta'],
+    ['aniversario', 'Aniversário'], ['presente_preferencia', 'Como prefere receber presentes'],
+    ['presente_gostos', 'Do que gosta'], ['camiseta', 'Camiseta'],
     ['brinde_diferente', 'Endereço para brindes diferente'], ['brinde_cep', 'CEP para brindes'],
     ['brinde_logradouro', 'Logradouro'], ['brinde_numero', 'Número'], ['brinde_complemento', 'Complemento'],
     ['brinde_bairro', 'Bairro'], ['brinde_cidade', 'Cidade'], ['brinde_uf', 'Estado'],
@@ -125,6 +150,9 @@ export function paraTela(dados: Partial<Record<string, unknown>> | null | undefi
   c.celular = mascaraTelefone(c.celular);
   c.emergencia_telefone = mascaraTelefone(c.emergencia_telefone);
   c.pix_chave = mascaraPix(c.pix_tipo, c.pix_chave);
+  // Quem respondeu na primeira versão do formulário escolheu uma loja ou Pix.
+  if (c.presente_preferencia === 'Pix') c.presente_preferencia = 'pix';
+  else if (['Cacau Show', 'Kopenhagen'].includes(c.presente_preferencia)) c.presente_preferencia = 'sheep';
   return c;
 }
 
@@ -137,6 +165,8 @@ export function valorLegivel(c: Cadastro, campo: CampoCadastro): string {
   if (campo === 'pix_tipo') return TIPOS_PIX.find(t => t.valor === v)?.label ?? v;
   if (campo === 'tipo_conta') return TIPOS_CONTA.find(t => t.valor === v)?.label ?? v;
   if (campo === 'banco') return nomeDoBanco(v);
+  if (campo === 'presente_preferencia') return PRESENTES.find(p => p.valor === v)?.label ?? v;
+  if (campo === 'presente_gostos') return gostosDe(v).map(g => g.label).join('; ');
   if (SIM_NAO[campo]) return v === 'sim' ? 'Sim' : v === 'nao' ? 'Não' : v;
   return v;
 }

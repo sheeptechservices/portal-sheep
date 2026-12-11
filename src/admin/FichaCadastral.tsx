@@ -59,6 +59,7 @@ const SITUACOES = ['Ativo', 'Inativo', 'Encerrado'];
 function campoVisivel(c: Cadastro, campo: CampoCadastro) {
   if (campo.startsWith('res_')) return c.residencial_diferente === 'sim';
   if (campo.startsWith('brinde_') && campo !== 'brinde_diferente') return c.brinde_diferente === 'sim';
+  if (campo === 'presente_gostos') return c.presente_preferencia === 'sheep';
   return true;
 }
 
