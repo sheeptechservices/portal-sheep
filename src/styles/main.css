@@ -470,6 +470,55 @@ textarea.form-input {
 
 .form-hint { font-size: 11px; color: var(--gray2); }
 
+/* O campo de nomes: a moldura do `.form-input` com os chips dentro e o campo de
+   escrever no fim da fila. A moldura e da caixa, e o `input` fica sem a dele. */
+.campo-nomes {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  min-height: var(--campo-altura);
+  padding: 5px 8px;
+  border: 1.5px solid var(--gray3);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  cursor: text;
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.campo-nomes:hover { border-color: var(--gray2); }
+.campo-nomes:focus-within { border-color: var(--gray2); box-shadow: 0 0 0 3px var(--gray4); }
+.campo-nomes input {
+  flex: 1; min-width: 140px;
+  padding: 3px 6px;
+  border: none; outline: none; background: transparent;
+  font: inherit; font-size: 14px; font-weight: 500; color: var(--gray);
+}
+.campo-nomes input::placeholder { color: var(--gray2); font-weight: 400; }
+.campo-nomes-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  max-width: 100%;
+  padding: 3px 4px 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--gray4);
+  font-size: 12px; font-weight: 600; color: var(--black);
+}
+.campo-nomes-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campo-nomes-chip button {
+  flex: none; display: grid; place-items: center;
+  width: 18px; height: 18px; padding: 0;
+  border: none; border-radius: 50%;
+  background: transparent; color: var(--gray2); cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.campo-nomes-chip button:hover,
+.campo-nomes-chip button:focus-visible { outline: none; background: var(--gray3); color: var(--black); }
+
+/* Os pontos focais na entrega aberta: quem responde por ela no cliente. */
+.entrega-focais {
+  display: flex; align-items: center; gap: 6px;
+  margin: 8px 0 0;
+  font-size: 12px; color: var(--gray);
+}
+.entrega-focais > svg { flex: none; color: var(--gray2); }
+.entrega-focais b { font-weight: 600; color: var(--black); }
+
 /* A acao pequena que acompanha um campo: somar mais um, tirar o que sobrou.
    Texto, e nao botao com moldura - ela nao e a acao do formulario, e um botao
    de verdade ali disputaria com o Gravar do rodape. E a mesma peca do "Limpar"
@@ -26246,6 +26295,12 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-col-descricao > span:first-child {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
+/* O ponto focal, um nome por linha. Com a coluna a mais, a tabela pede mais
+   largura antes de rolar, senão ela sai do título e da descrição. */
+.ve-tabela.com-focal { min-width: 1060px; }
+.ve-col-focal { min-width: 130px; max-width: 190px; line-height: 1.4; }
+.ve-focal { display: block; font-weight: 600; color: var(--texto-forte); }
+.ve-modal-resumo > .ve-modal-largo { grid-column: 1 / -1; }
 .ve-vazio { color: var(--gray2); }
 
 .ve-status {

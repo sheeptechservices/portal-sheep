@@ -98,6 +98,8 @@ import { DonosDaTarefa } from '../components/DonosDaTarefa';
 import { CartaoDaTarefa, RegraDoRetornoNoQuadro } from './CartaoDaTarefa';
 import { regraDoRetorno, type Retorno } from '../lib/retornos';
 import { SeletorPessoas } from '../components/SeletorPessoas';
+import { CampoPontosFocais } from '../components/CampoPontosFocais';
+import { nomesDistintos } from '../lib/pontosFocais';
 import {
   SecaoReunioes, type Reuniao, type ReuniaoFF,
 } from '../components/SecaoReunioes';
@@ -247,6 +249,9 @@ export interface Entrega {
    *  tempo. Nulo e "ainda nao priorizada". */
   prioridade: number | null;
   responsaveis: string[];
+  /** Quem responde pela entrega do lado do cliente: nomes, e não usuários. É a
+   *  coluna de ponto focal da visão executiva. */
+  pontos_focais: string[];
   /** Saíram da tela em favor dos anexos, mas continuam na coluna: uma tela que
    *  não conhece mais o campo não pode apagar o que foi guardado antes dela. */
   links: { label: string; url: string }[];
@@ -331,6 +336,8 @@ export interface EntregaPendente {
   /** Ver `Entrega.prioridade`. Vazio no formulário vira nulo. */
   prioridade: number | null;
   responsaveis: string[];
+  /** Ver `Entrega.pontos_focais`. */
+  pontos_focais: string[];
 }
 
 /** Um acesso do projeto: o login do portal entregue, do painel do cliente, do
@@ -452,7 +459,7 @@ function entregasDePartida(): EntregaPendente[] {
     marcador: MARCADOR_DE_PARTIDA,
     submarcador: '',
     status: ENTREGA_PLANEJADA,
-    prazo: '', prioridade: null, responsaveis: [], links: [],
+    prazo: '', prioridade: null, responsaveis: [], pontos_focais: [], links: [],
   }));
 }
 
@@ -1895,12 +1902,14 @@ function ChipEntrega({ status }: { status: string }) {
 /** Editor de uma entrega. O mesmo componente serve a entrega já gravada e à que
  *  ainda está sendo montada num projeto novo. O status fica de fora: ele é
  *  resolvido no marco da linha ou deduzido das tarefas. */
-function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, salvando, onSalvar, onCancelar }: {
+function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, focais, salvando, onSalvar, onCancelar }: {
   inicial?: Entrega | EntregaPendente;
   pessoas: Pessoa[];
   /** Categorias já usadas, para a grafia não se multiplicar. */
   marcadores: string[];
   submarcadores: string[];
+  /** Quem já é ponto focal em outra entrega deste projeto. */
+  focais: string[];
   salvando: boolean;
   onSalvar: (e: EntregaPendente) => void;
   onCancelar: () => void;
@@ -1917,6 +1926,7 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, salvando, 
     inicial?.prioridade == null ? '' : String(inicial.prioridade),
   );
   const [responsaveis, setResponsaveis] = useState<string[]>(inicial?.responsaveis ?? []);
+  const [pontosFocais, setPontosFocais] = useState<string[]>(inicial?.pontos_focais ?? []);
   const [erros, setErros] = useState<Record<string, string>>({});
 
   function salvar() {
@@ -1933,7 +1943,7 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, salvando, 
       prioridade: prioridade.trim() && Number.isFinite(posicao) && posicao >= 1
         ? Math.round(posicao)
         : null,
-      responsaveis });
+      responsaveis, pontos_focais: pontosFocais });
   }
 
   return (
@@ -1991,6 +2001,17 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, salvando, 
           <SeletorPessoas pessoas={pessoas} valor={responsaveis} onChange={setResponsaveis}
             vazio="Escolher responsáveis" />
         </div>
+      </div>
+
+      {/* Do outro lado do balcão: os responsáveis são do time, e estes são do
+          cliente. Linha própria porque a lista de nomes cresce. */}
+      <div className="form-group">
+        <label className="form-label" htmlFor="entrega-focais">Pontos focais</label>
+        <CampoPontosFocais id="entrega-focais" valor={pontosFocais} sugestoes={focais}
+          onChange={setPontosFocais} />
+        <p className="form-hint" style={{ marginTop: 4 }}>
+          Quem responde por esta entrega no cliente. Aparece na visão executiva.
+        </p>
       </div>
 
       <div className="form-group">
@@ -2214,6 +2235,7 @@ function SecaoEntregas({
       titulo: e.titulo, descricao: e.descricao ?? '',
       marcador: e.marcador ?? '', submarcador: e.submarcador ?? '', status,
       prazo: e.prazo ?? '', prioridade: e.prioridade, responsaveis: e.responsaveis,
+      pontos_focais: e.pontos_focais ?? [],
     };
   }
 
@@ -2237,6 +2259,11 @@ function SecaoEntregas({
   const gravado = naPlanning || entregas.length > 0;
   const total = entregas.length + pendentes.length;
 
+  /** Os pontos focais já escritos neste projeto, para o campo sugerir. Só os
+   *  daqui: são pessoas do cliente, e as de outro não servem. */
+  const focais = useMemo(() => nomesDistintos([...entregas, ...pendentes].flatMap(e => e.pontos_focais ?? [])),
+    [entregas, pendentes]);
+
   const [busca, setBusca] = useState('');
   const [ordem, setOrdem] = useState<string>('prioridade');
   // Dois níveis, escolhidos na tela: o grupo maior e o que se reparte dentro
@@ -2251,7 +2278,8 @@ function SecaoEntregas({
     const filtradas = q
       ? entregas.filter(e =>
           e.titulo.toLocaleLowerCase('pt-BR').includes(q)
-          || (e.descricao ?? '').toLocaleLowerCase('pt-BR').includes(q))
+          || (e.descricao ?? '').toLocaleLowerCase('pt-BR').includes(q)
+          || (e.pontos_focais ?? []).some(n => n.toLocaleLowerCase('pt-BR').includes(q)))
       : entregas;
 
     const posicao = (e: Entrega) => STATUS_ENTREGA.indexOf(e.status as typeof STATUS_ENTREGA[number]);
@@ -2445,6 +2473,7 @@ function SecaoEntregas({
               pessoas={pessoas}
               marcadores={marcadores}
               submarcadores={submarcadores}
+              focais={focais}
               salvando={salvando}
               onSalvar={dados => {
                 if (gravado || entregas.length) void onSalvarEntrega(dados);
@@ -2514,7 +2543,7 @@ function SecaoEntregas({
         {bloco.itens.map(e => (
           editando === e.id ? (
             <EditorEntrega key={e.id} inicial={e} pessoas={pessoas}
-              marcadores={marcadores} submarcadores={submarcadores}
+              marcadores={marcadores} submarcadores={submarcadores} focais={focais}
               salvando={salvando}
               onSalvar={dados => { void onSalvarEntrega(dados, e.id); setEditando(null); }}
               onCancelar={() => setEditando(null)} />
@@ -2677,6 +2706,13 @@ function SecaoEntregas({
                               );
                             })}
                           </div>
+                        )}
+
+                        {(e.pontos_focais ?? []).length > 0 && (
+                          <p className="entrega-focais">
+                            <IconUser size={12} />
+                            <span>{e.pontos_focais.length === 1 ? 'Ponto focal' : 'Pontos focais'}: <b>{e.pontos_focais.join(', ')}</b></span>
+                          </p>
                         )}
 
                         <AnexosDaEntrega
@@ -2842,7 +2878,7 @@ function SecaoEntregas({
         {pendentes.map((e, i) => (
           editandoPendente === i ? (
             <EditorEntrega key={`pend-${i}`} inicial={e} pessoas={pessoas}
-              marcadores={marcadores} submarcadores={submarcadores}
+              marcadores={marcadores} submarcadores={submarcadores} focais={focais}
               salvando={salvando}
               onSalvar={dados => {
                 onAlterarPendentes(pendentes.map((x, j) => (j === i ? dados : x)));

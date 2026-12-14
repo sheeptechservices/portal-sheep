@@ -68,6 +68,10 @@ const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
 const listaDe = (v: unknown): string[] =>
   (Array.isArray(v) ? v : v == null || v === '' ? [] : [v]).map(x => String(x).trim()).filter(Boolean);
 
+/** A explicação do campo, a mesma nas três ferramentas que o aceitam. */
+const PONTOS_FOCAIS = 'Nomes de quem responde pela entrega do lado do cliente, um por item. '
+  + 'Aparecem para o cliente na visão executiva.';
+
 // ── Tradução de nomes ───────────────────────────────────────────────────────
 
 async function etapas(ctx: Ctx): Promise<any[]> {
@@ -1150,7 +1154,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
           ? entregas.map(e => ({
             id: Number(e.id), titulo: e.titulo, status: e.status, prazo: e.prazo ?? null,
             prioridade: e.prioridade ?? null, descricao: curto(e.descricao, 600),
-            responsaveis: (e.responsaveis ?? []).map(nomeDe), progresso: e.progresso ?? null,
+            responsaveis: (e.responsaveis ?? []).map(nomeDe), pontos_focais: e.pontos_focais ?? [], progresso: e.progresso ?? null,
             tarefas_feitas: e.tarefas_feitas ?? 0, tarefas_total: e.tarefas_total ?? 0,
             links: e.links ?? [], arquivos: (e.arquivos ?? []).map((f: any) => f.nome),
           }))
@@ -1275,6 +1279,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
               responsaveis: { type: 'array', items: { type: 'string' }, description: 'Ids, e-mails ou nomes.' },
               marcador: { type: 'string', description: 'A área do cliente a que a entrega pertence.' },
               submarcador: { type: 'string' },
+              pontos_focais: { type: 'array', items: { type: 'string' }, description: PONTOS_FOCAIS },
             },
             required: ['titulo'],
           },
@@ -1298,6 +1303,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
           titulo, descricao: e.descricao ?? null, prazo: e.prazo ? data(e.prazo, 'prazo da entrega') : null,
           responsaveis: await idsDePessoasPorTexto(ctx, listaDe(e.responsaveis)),
           marcador: e.marcador ?? null, submarcador: e.submarcador ?? null,
+          pontos_focais: listaDe(e.pontos_focais),
         });
       }
       const r = await chamar(ctx, 'POST', 'create_projeto', {
@@ -1419,6 +1425,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         responsaveis: { type: 'array', items: { type: 'string' }, description: 'Ids ou e-mails (listar_pessoas).' },
         marcador: { type: 'string', description: 'A área do cliente a que a entrega pertence.' },
         submarcador: { type: 'string' },
+        pontos_focais: { type: 'array', items: { type: 'string' }, description: PONTOS_FOCAIS },
         prioridade: { type: ['integer', 'null'] },
         status: { type: 'string', description: 'Planejada (padrão), Triagem ou Cancelada.' },
       },
@@ -1439,6 +1446,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         prazo: a.prazo !== undefined ? data(a.prazo, 'prazo') : null,
         responsaveis: await idsDasPessoas(ctx, listaDe(a.responsaveis)),
         marcador: a.marcador ?? null, submarcador: a.submarcador ?? null,
+        pontos_focais: listaDe(a.pontos_focais),
         prioridade: prioridadeDaEntrega(a.prioridade),
       };
       const r = await chamar(ctx, 'POST', 'salvar_entrega', { ...campos, status });
@@ -1467,6 +1475,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         remover_responsaveis: { type: 'array', items: { type: 'string' } },
         marcador: { type: ['string', 'null'] },
         submarcador: { type: ['string', 'null'] },
+        pontos_focais: { type: 'array', items: { type: 'string' }, description: `${PONTOS_FOCAIS} Troca a lista inteira; [] esvazia.` },
         prioridade: { type: ['integer', 'null'] },
         status: { type: 'string' },
       },
@@ -1492,7 +1501,8 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         submarcador: a.submarcador !== undefined ? a.submarcador : (e.submarcador ?? null),
         prioridade: a.prioridade !== undefined ? prioridadeDaEntrega(a.prioridade) : (e.prioridade ?? null),
       };
-      // Sem status no pedido, o portal mantém o que está gravado.
+      // Sem pontos focais ou status no pedido, o portal mantém o que está gravado.
+      if (a.pontos_focais !== undefined) corpo.pontos_focais = listaDe(a.pontos_focais);
       if (a.status !== undefined) corpo.status = statusDaEntrega(String(a.status));
       await chamar(ctx, 'POST', 'salvar_entrega', corpo);
       // O status que valeu: o manual, ou o que o portal deduziu das tarefas.

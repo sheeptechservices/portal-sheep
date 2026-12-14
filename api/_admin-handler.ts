@@ -31,6 +31,7 @@ import {
   notifyEmail, remetenteDeEmail, remetenteEndereco, textoEmail,
 } from './_email.js';
 import { obterDdl } from './_schema.js';
+import { lerPontosFocais, limparPontosFocais } from '../src/lib/pontosFocais.js';
 import { DDL_FILA_DE_EMAILS, enfileirarAvisos, enviarResumosVencidos } from './_resumo-email.js';
 import { DDL_AJUSTES_DO_CHAMADO, lerChamado, registrarChamado } from './_chamados-publico.js';
 import { DDL_LOGOS_DE_CLIENTES, conferirLogo, enderecoDaLogo } from './_logos-de-clientes.js';
@@ -2713,6 +2714,12 @@ async function migrarSchema(db: Client) {
     await ddl(`ALTER TABLE projeto_entregas ADD COLUMN prioridade INTEGER`);
   } catch { /* coluna já existe */ }
 
+  // Os pontos focais da entrega: os nomes de quem responde por ela do lado do
+  // cliente, em JSON. Nomes, e não usuários: quase nenhum deles entra no portal.
+  try {
+    await ddl(`ALTER TABLE projeto_entregas ADD COLUMN pontos_focais TEXT`);
+  } catch { /* coluna já existe */ }
+
   // Etapa da evidência, acrescentada depois. As que já existiam provam a
   // entrega: era o único estado que pedia prova quando foram anexadas.
   try {
@@ -5350,7 +5357,7 @@ async function despacharAdminData(
         db.execute(`SELECT reuniao_id, tipo, alvo_id FROM reuniao_vinculos`),
         db.execute(`
           SELECT id, projeto_id, titulo, descricao, marcador, submarcador, status, prazo,
-                 responsaveis, links, ordem, prioridade
+                 responsaveis, links, ordem, prioridade, pontos_focais
           FROM projeto_entregas ORDER BY ordem, id
         `),
         // Sem o base64: a listagem carregaria o conteúdo de todo arquivo de
@@ -5441,6 +5448,7 @@ async function despacharAdminData(
           return {
             ...x,
             responsaveis: JSON.parse(String(x.responsaveis ?? '[]')) as string[],
+            pontos_focais: lerPontosFocais(x.pontos_focais),
             links: JSON.parse(String(x.links ?? '[]')) as { label: string; url: string }[],
             evidencias: evidencias.rows.filter(e => e.entrega_id === x.id),
             arquivos: arquivosDeEntrega.rows.filter(a => a.entrega_id === x.id),
@@ -8162,8 +8170,8 @@ function faltaEmProjeto(p: any): string | null {
         await db.execute({
           sql: `INSERT INTO projeto_entregas
                   (projeto_id, titulo, descricao, marcador, submarcador, status, prazo, responsaveis,
-                   links, ordem, criado_em, criado_por_id, criado_por_nome)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                   links, pontos_focais, ordem, criado_em, criado_por_id, criado_por_nome)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           args: [
             id, String(e.titulo).trim(), e.descricao ?? null,
             String(e.marcador ?? '').trim() || null, String(e.submarcador ?? '').trim() || null,
@@ -8173,6 +8181,7 @@ function faltaEmProjeto(p: any): string | null {
             e.prazo || null,
             JSON.stringify(Array.isArray(e.responsaveis) ? e.responsaveis : []),
             JSON.stringify(Array.isArray(e.links) ? e.links : []),
+            JSON.stringify(limparPontosFocais(e.pontos_focais)),
             i, agoraEntrega, autorId, autorNome,
           ],
         });
@@ -9365,6 +9374,10 @@ function faltaEmProjeto(p: any): string | null {
       // conhece mais o campo não pode apagar o que foi guardado antes dela.
       const mudaLinks = e.links !== undefined;
       const links = JSON.stringify(Array.isArray(e.links) ? e.links : []);
+      // Pela mesma razão, os pontos focais só mudam quando vêm no pedido: uma aba
+      // aberta antes de o campo existir não pode apagá-los ao trocar o prazo.
+      const mudaFocais = e.pontos_focais !== undefined;
+      const focais = JSON.stringify(limparPontosFocais(e.pontos_focais));
       // Vazio vira nulo: "" e "sem marcador" são a mesma coisa, e guardar os dois
       // faria a lista de sugestões oferecer um item em branco.
       const marcador = String(e.marcador ?? '').trim() || null;
@@ -9401,11 +9414,13 @@ function faltaEmProjeto(p: any): string | null {
           };
         }
         const campos = [titulo, e.descricao ?? null, marcador, submarcador,
-          e.prazo || null, responsaveis, prioridade, ...(mudaLinks ? [links] : [])];
+          e.prazo || null, responsaveis, prioridade, ...(mudaLinks ? [links] : []),
+          ...(mudaFocais ? [focais] : [])];
         await db.execute({
           sql: `UPDATE projeto_entregas
                 SET titulo=?, descricao=?, marcador=?, submarcador=?, prazo=?,
-                    responsaveis=?, prioridade=?${mudaLinks ? ', links=?' : ''}${mudaStatus ? ', status=?' : ''}
+                    responsaveis=?, prioridade=?${mudaLinks ? ', links=?' : ''}${
+                      mudaFocais ? ', pontos_focais=?' : ''}${mudaStatus ? ', status=?' : ''}
                 WHERE id=?`,
           args: mudaStatus ? [...campos, e.status, e.id] : [...campos, e.id],
         });
@@ -9418,14 +9433,14 @@ function faltaEmProjeto(p: any): string | null {
         const inserida = await db.execute({
           sql: `INSERT INTO projeto_entregas
                   (projeto_id, titulo, descricao, marcador, submarcador, status, prazo, responsaveis,
-                   links, ordem, prioridade, criado_em, criado_por_id, criado_por_nome)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                   links, pontos_focais, ordem, prioridade, criado_em, criado_por_id, criado_por_nome)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
           args: [
             e.projeto_id, titulo, e.descricao ?? null, marcador, submarcador,
             // Entrega nova nasce planejada: concluir exige prova, que ainda não
             // tem onde se prender.
             e.status === ENTREGA_CANCELADA ? ENTREGA_CANCELADA : 'Planejada',
-            e.prazo || null, responsaveis, links,
+            e.prazo || null, responsaveis, links, focais,
             Number(ordem.rows[0].proxima), prioridade,
             new Date().toISOString(), autorId, autorNome,
           ],

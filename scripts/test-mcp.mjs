@@ -33,6 +33,8 @@ try {
     `export * as F from ${JSON.stringify(join(raiz, 'api/_mcp/ferramentas.ts'))};`,
     `export * as H from ${JSON.stringify(join(raiz, 'api/_admin-handler.ts'))};`,
     `export * as P from ${JSON.stringify(join(raiz, 'api/_permissoes.ts'))};`,
+    `export * as V from ${JSON.stringify(join(raiz, 'api/_visao-executiva.ts'))};`,
+    `export * as C from ${JSON.stringify(join(raiz, 'api/_hub-cliente.ts'))};`,
   ].join('\n'));
   await build({
     absWorkingDir: raiz,
@@ -50,7 +52,7 @@ try {
   rmSync(temp, { recursive: true, force: true });
 }
 
-async function rodar({ O, R, F, H, P }) {
+async function rodar({ O, R, F, H, P, V, C }) {
   const db = createClient({ url: 'file::memory:' });
   await H.ensureAdminSchema(db);
 
@@ -231,6 +233,29 @@ async function rodar({ O, R, F, H, P }) {
   eq('outro membro não enxerga a tarefa', /não encontrada/.test((await chamarF(ctxBia, 'ver_tarefa', { id: criada.id })).erro ?? ''), true);
   const sub = await H.handleAdminData('GET', new URLSearchParams({ action: 'tarefa_subtarefas', id: String(criada.id) }), {}, db, bia);
   eq('subtarefas de tarefa alheia agora barradas', sub.status >= 400, true);
+
+  titulo('11. Pontos focais da entrega');
+  const dono = await pessoa('u-dono', 'dono@wearedux.com', 'Dono', 'admin', true);
+  const ENTREGA = { projeto_id: 'p1', titulo: 'Conciliação', descricao: 'x' };
+  const gravar = corpo => H.handleAdminData('POST', new URLSearchParams(), { action: 'salvar_entrega', ...corpo }, db, dono);
+  const focaisDe = async id => (await db.execute({ sql: 'SELECT pontos_focais FROM projeto_entregas WHERE id = ?', args: [id] })).rows[0].pontos_focais;
+  const nova = await gravar({ ...ENTREGA, pontos_focais: ['  Natália  Coutinho ', 'natalia coutinho', '', 'Lucca Creto', 7] });
+  const idE = nova.body.id;
+  eq('grava limpo e sem repetido', await focaisDe(idE), '["Natália Coutinho","Lucca Creto"]');
+  await gravar({ ...ENTREGA, id: idE, prazo: '2026-12-31' });
+  eq('pedido sem o campo não apaga', await focaisDe(idE), '["Natália Coutinho","Lucca Creto"]');
+  const lida = (await H.handleAdminData('GET', new URLSearchParams({ action: 'projetos' }), {}, db, dono))
+    .body.projetos.find(p => p.id === 'p1').entregas.find(e => e.id === idE);
+  eq('a listagem devolve a lista pronta', JSON.stringify(lida.pontos_focais), '["Natália Coutinho","Lucca Creto"]');
+  await C.garantirHub(db);
+  eq('a visão executiva leva os nomes', (await V.visaoExecutiva(db, 'p1')).entregas.find(e => e.id === idE).pontos_focais.join(), 'Natália Coutinho,Lucca Creto');
+  const ctxDono = await ctx(dono);
+  await chamarF(ctxDono, 'editar_entrega', { id: idE, titulo: 'Conciliação 2' });
+  eq('editar pelo conector preserva', await focaisDe(idE), '["Natália Coutinho","Lucca Creto"]');
+  await chamarF(ctxDono, 'editar_entrega', { id: idE, pontos_focais: [] });
+  eq('lista vazia pelo conector esvazia', await focaisDe(idE), '[]');
+  const peloConector = await chamarF(ctxDono, 'criar_entrega', { projeto: 'p1', titulo: 'Folha', pontos_focais: ['Kenia'] });
+  eq('criar pelo conector grava', await focaisDe(peloConector.id), '["Kenia"]');
 
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);

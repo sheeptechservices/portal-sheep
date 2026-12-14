@@ -12,7 +12,7 @@
 
 import type React from 'react';
 import { createPortal } from 'react-dom';
-import { IconExternal, IconX } from './icons';
+import { IconExternal, IconUser, IconX } from './icons';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { TextoRico } from './TextoRico';
@@ -33,6 +33,8 @@ export interface EntregaAberta {
   submarcador: string | null;
   /** A fila da area do cliente. Nulo: ainda nao priorizada. */
   prioridade?: number | null;
+  /** Quem responde pela entrega no cliente. */
+  pontos_focais?: string[];
   links: { label: string; url: string }[];
   progresso: number;
 }
@@ -113,6 +115,15 @@ export function EntregaModal({
               <strong><ContaAnimada valor={`${entrega.progresso}%`} /></strong>
             </span>
           </div>
+
+          {!!entrega.pontos_focais?.length && (
+            <div className="gravacao-bloco">
+              <p className="gravacao-secao">{entrega.pontos_focais.length === 1 ? 'Ponto focal' : 'Pontos focais'}</p>
+              <p className="entrega-focais" style={{ margin: 0 }}>
+                <IconUser size={12} /> <b>{entrega.pontos_focais.join(', ')}</b>
+              </p>
+            </div>
+          )}
 
           {entrega.descricao?.trim() && (
             <div className="gravacao-bloco">

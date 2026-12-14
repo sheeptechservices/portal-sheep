@@ -39,6 +39,8 @@ interface Entrega {
   progresso: number;
   /** O número da fila que o cliente deu, dentro da área. Nulo: sem número. */
   prioridade: number | null;
+  /** Quem responde pela entrega do lado do cliente. */
+  pontos_focais: string[];
   tarefas: { total: number; feitas: number };
 }
 
@@ -76,7 +78,7 @@ const STATUS_DO_CARTAO: Record<string, string[]> = {
 };
 
 /** As colunas que ordenam. `num` é a ordem da casa, a de partida. */
-type Coluna = 'num' | 'titulo' | 'descricao' | 'prioridade' | 'progresso' | 'status' | 'prazo';
+type Coluna = 'num' | 'titulo' | 'descricao' | 'focal' | 'prioridade' | 'progresso' | 'status' | 'prazo';
 const ORDEM_PADRAO: OrdemDaTabela<Coluna> = { col: 'num', dir: 'asc' };
 /** O status na ordem do fluxo, e não do alfabeto. */
 const FLUXO = ['Triagem', 'Planejada', 'Em andamento', 'Bloqueada', 'Entregue', 'Validada', 'Cancelada'];
@@ -202,6 +204,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     num: e => posicao.get(e.id) ?? 0,
     titulo: e => e.titulo.toLocaleLowerCase('pt-BR'),
     descricao: e => e.descricao ? e.descricao.toLocaleLowerCase('pt-BR') : null,
+    focal: e => focaisDe(e).join(', ').toLocaleLowerCase('pt-BR') || null,
     prioridade: e => e.prioridade,
     progresso: e => e.progresso,
     status: e => { const i = FLUXO.indexOf(e.status); return i < 0 ? FLUXO.length : i; },
@@ -212,7 +215,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   // descrição, na empresa e na área, no status e na prioridade, sem acento.
   const q = semAcento(busca.trim());
   const achadas = !q ? base : base.filter(e => semAcento([
-    e.titulo, e.descricao, e.grupo, e.detalhe,
+    e.titulo, e.descricao, e.grupo, e.detalhe, ...focaisDe(e),
     (STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada']).rotulo,
   ].join(' ')).includes(q));
   const aberta = abertaId != null ? doGrupo.find(e => e.id === abertaId) ?? (entregas.find(e => e.id === abertaId) ?? null) : null;
@@ -225,6 +228,9 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
       : String(va).localeCompare(String(vb), 'pt-BR');
     return comp * sinal || (posicao.get(a.id) ?? 0) - (posicao.get(b.id) ?? 0);
   });
+  // A coluna de ponto focal só existe no projeto que usa o campo: sem nenhum
+  // nome, seria uma coluna inteira de traços.
+  const comFocal = entregas.some(e => focaisDe(e).length > 0);
   const quantasEm = (g: string) => g === TODAS ? entregas.length : entregas.filter(e => (e.grupo || OUTROS) === g).length;
   // Em "Todas", as linhas se misturam: o nome do grupo vai sob o título, para
   // saber de quem é cada entrega.
@@ -282,7 +288,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
         <div className="painel-principal-barra ve-barra">
           <label className="painel-busca painel-busca-larga">
             <IconSearch size={14} />
-            <input value={busca} aria-label="Buscar entregas" placeholder="Buscar por código, título, empresa ou status"
+            <input value={busca} aria-label="Buscar entregas" placeholder={comFocal ? 'Buscar por título, empresa ou ponto focal' : 'Buscar por código, título, empresa ou status'}
               onChange={e => setBusca(e.target.value)}
               onKeyDown={e => { if (e.key === 'Escape') setBusca(''); }} />
             {busca && (
@@ -298,12 +304,13 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
           )}
         </div>
         <div className="ve-tabela-caixa">
-          <table className="ve-tabela">
+          <table className={`ve-tabela${comFocal ? ' com-focal' : ''}`}>
             <thead>
               <tr>
                 <ThOrdem col="num" ordem={ordem} onOrdenar={ordenarPor}>#</ThOrdem>
                 <ThOrdem col="titulo" ordem={ordem} onOrdenar={ordenarPor}>Entrega</ThOrdem>
                 <ThOrdem col="descricao" ordem={ordem} onOrdenar={ordenarPor}>Descrição</ThOrdem>
+                {comFocal && <ThOrdem col="focal" ordem={ordem} onOrdenar={ordenarPor}>Ponto focal</ThOrdem>}
                 <ThOrdem col="prioridade" ordem={ordem} onOrdenar={ordenarPor}>Priorização</ThOrdem>
                 <ThOrdem col="progresso" ordem={ordem} onOrdenar={ordenarPor}>Progresso</ThOrdem>
                 <ThOrdem col="status" ordem={ordem} onOrdenar={ordenarPor}>Status</ThOrdem>
@@ -328,6 +335,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
                     <td className="ve-col-descricao">
                       {e.descricao ? <span title={e.descricao}>{e.descricao}</span> : <span className="ve-vazio">Sem descrição</span>}
                     </td>
+                    {comFocal && <td className="ve-col-focal"><Focal e={e} /></td>}
                     <td><Prioridade e={e} /></td>
                     <td><Progresso e={e} /></td>
                     <td><Status e={e} /></td>
@@ -337,7 +345,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
               })}
               {!ordenadas.length && (
                 <tr className="ve-sem-resultado">
-                  <td colSpan={7}>
+                  <td colSpan={comFocal ? 8 : 7}>
                     {q ? <>Nenhuma entrega encontrada para "{busca.trim()}".</> : 'Nenhuma entrega com esse status aqui.'}
                   </td>
                 </tr>
@@ -385,6 +393,17 @@ function Prioridade({ e }: { e: Entrega }) {
       {e.prioridade}
     </span>
   );
+}
+
+/** Os nomes, com a lista garantida: a resposta guardada de antes do campo não
+ *  o traz. */
+const focaisDe = (e: Entrega) => e.pontos_focais ?? [];
+
+/** Quem responde pela entrega no cliente, um nome por linha. */
+function Focal({ e }: { e: Entrega }) {
+  const nomes = focaisDe(e);
+  if (!nomes.length) return <span className="ve-vazio" title="Ponto focal ainda não definido">-</span>;
+  return <>{nomes.map(n => <span key={n} className="ve-focal">{n}</span>)}</>;
 }
 
 function Progresso({ e }: { e: Entrega }) {
@@ -454,6 +473,12 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
               <dt>Entrega prevista</dt>
               <dd className={`ve-col-prazo${atrasada(e) ? ' atrasada' : ''}`}><Prazo e={e} /></dd>
             </div>
+            {focaisDe(e).length > 0 && (
+              <div className="ve-modal-largo">
+                <dt>{focaisDe(e).length === 1 ? 'Ponto focal' : 'Pontos focais'}</dt>
+                <dd>{focaisDe(e).join(', ')}</dd>
+              </div>
+            )}
           </dl>
 
           <p className="ve-modal-secao">Descrição</p>

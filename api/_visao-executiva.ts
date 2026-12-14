@@ -3,7 +3,8 @@
 //
 //  O cliente pediu uma leitura de diretoria do andamento: em que pé está cada
 //  entrega, o quanto já foi feito, em que status ela está e quando chega. Aqui sai
-//  isso, entrega por entrega, sem tarefa, conversa nem nome de ninguém.
+//  isso, entrega por entrega, sem tarefa nem conversa. O único nome que sai é o
+//  do ponto focal, que é gente do próprio cliente; quem executa aqui não aparece.
 //
 //  Ligar a visão e separar em abas são escolhas do projeto, na ficha
 //  (`projetos.visao_executiva`): por padrão ela nem aparece no link, e ligada
@@ -20,6 +21,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Client } from '@libsql/client';
 import { etapasDeTarefa, progressoDaEntrega, statusDeduzido } from './_entregas.js';
+import { lerPontosFocais } from '../src/lib/pontosFocais.js';
 
 /** Por onde as entregas se separam em abas, e como cada aba se chama. */
 export const CAMPOS_DE_GRUPO = ['marcador', 'submarcador'] as const;
@@ -86,6 +88,8 @@ export interface EntregaExecutiva {
   /** A prioridade da entrega: o número da fila que o cliente manda (1, 2,
    *  3...), contado dentro da área ou empresa. Nulo é ainda não priorizada. */
   prioridade: number | null;
+  /** Quem responde pela entrega do lado do cliente. */
+  pontos_focais: string[];
   tarefas: { total: number; feitas: number };
 }
 
@@ -114,7 +118,8 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
   const [etapas, entregas, tarefas, projeto] = await Promise.all([
     etapasDeTarefa(db),
     db.execute({
-      sql: `SELECT id, titulo, descricao, marcador, submarcador, status, prazo, prioridade, ordem
+      sql: `SELECT id, titulo, descricao, marcador, submarcador, status, prazo, prioridade, ordem,
+                   pontos_focais
             FROM projeto_entregas WHERE projeto_id = ? AND status <> 'Cancelada'
             ORDER BY ordem, id`,
       args: [projetoId],
@@ -159,6 +164,7 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
       progresso,
       status,
       prioridade: e.prioridade != null ? Number(e.prioridade) : null,
+      pontos_focais: lerPontosFocais(e.pontos_focais),
       tarefas: { total: validas.length, feitas },
     };
   });

@@ -104,6 +104,8 @@ export const DDL_HUB_DO_CLIENTE = [
   // (`{"agrupar":"marcador","rotulo":"Empresa"}`). Vazio é não separar, que é
   // o que vale para quase todo projeto. Ver `_visao-executiva.ts`.
   `ALTER TABLE projetos ADD COLUMN visao_executiva TEXT`,
+  // Os pontos focais da entrega, que a visão executiva mostra.
+  `ALTER TABLE projeto_entregas ADD COLUMN pontos_focais TEXT`,
 ];
 
 let hubPronto: Promise<void> | null = null;
