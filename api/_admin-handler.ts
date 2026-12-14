@@ -5052,7 +5052,7 @@ async function despacharAdminData(
     // Casa por empresa, nome do contato, CNPJ (com ou sem máscara) e id do card.
     if (action === 'quick_search') {
       const raw = (query.get('q') ?? '').trim();
-      if (raw.length < 2) return { status: 200, body: { oportunidades: [], projetos: [], tarefas: [] } };
+      if (raw.length < 2) return { status: 200, body: { oportunidades: [], projetos: [], entregas: [], tarefas: [] } };
 
       // A busca é livre para qualquer sessão, mas o resultado não: quem não
       // enxerga o kanban não pode achar cards dele por aqui. Sem este filtro a
@@ -5061,7 +5061,7 @@ async function despacharAdminData(
       const veProjetos = pode(permissoes, 'projetos:ver');
       const veTarefas = pode(permissoes, 'tarefas:ver');
       if (!veOportunidades && !veProjetos && !veTarefas) {
-        return { status: 200, body: { oportunidades: [], projetos: [], tarefas: [] } };
+        return { status: 200, body: { oportunidades: [], projetos: [], entregas: [], tarefas: [] } };
       }
 
       const digits = raw.replace(/\D/g, '');
@@ -5121,6 +5121,49 @@ async function despacharAdminData(
         foldTerm(String(r.nome ?? '')).includes(alvo)
         || foldTerm(String(r.codigo ?? '')).includes(alvo)).slice(0, LIMIT);
 
+      // A entrega mora na ficha do projeto: quem acha uma é quem acharia a
+      // outra. As canceladas vêm por último - quem procura quase nunca quer uma.
+      const entregas = !veProjetos || numeroDaTarefa ? { rows: [] as Record<string, unknown>[] } : await db.execute({
+        sql: `
+          SELECT e.id, e.titulo, e.status, e.marcador, e.projeto_id, p.nome AS projeto_nome
+          FROM projeto_entregas e
+          JOIN projetos p ON p.id = e.projeto_id
+          WHERE p.ativo = 1
+            AND (? = 0 OR EXISTS (
+              SELECT 1 FROM projeto_equipe m
+              WHERE m.projeto_id = p.id AND m.usuario_id = ?
+            ))
+          ORDER BY e.status = 'Cancelada', p.criado_em DESC, e.ordem, e.id
+          LIMIT 2000
+        `,
+        args: [soDaEquipeAqui ? 1 : 0, usuario?.id ?? ''],
+      });
+      // Só letras e números: o título traz o código ("PRC-016 · Fechar o mês"), e
+      // ele é digitado de todo jeito - "prc 016", "prc016", "prc-016 fechar".
+      const seco = (v: unknown) => foldTerm(String(v ?? '')).replace(/[^\p{L}\p{N}]/gu, '');
+      const alvoSeco = seco(raw);
+      const entregasAchadas = !alvoSeco ? [] : entregas.rows
+        .filter(r => seco(r.titulo).includes(alvoSeco)).slice(0, LIMIT);
+      // "Em andamento" e "Bloqueada" não estão gravados: saem das tarefas, pela
+      // mesma regra da ficha, senão a busca diria outra coisa da mesma entrega.
+      if (entregasAchadas.length) {
+        const marcas = entregasAchadas.map(() => '?').join(',');
+        const ids = entregasAchadas.map(e => Number(e.id));
+        const [etapas, delas] = await Promise.all([
+          etapasDeTarefa(db),
+          db.execute({
+            sql: `SELECT t.status, t.prioridade, t.etiquetas, t.entrega_id, t.entregas FROM projeto_tarefas t
+                  WHERE t.entrega_id IN (${marcas})
+                     OR EXISTS (SELECT 1 FROM json_each(COALESCE(t.entregas, '[]')) j WHERE j.value IN (${marcas}))`,
+            args: [...ids, ...ids],
+          }),
+        ]);
+        for (const e of entregasAchadas) {
+          if (STATUS_MANUAL.includes(String(e.status)) && String(e.status) !== 'Planejada') continue;
+          e.status = statusDeduzido(delas.rows.filter(t => entregasDaTarefa(t).includes(Number(e.id))), etapas);
+        }
+      }
+
       const tarefas = !veTarefas ? { rows: [] as Record<string, unknown>[] } : await db.execute({
         sql: `
           SELECT t.id, t.titulo, t.status, t.projeto_id, p.nome AS projeto_nome,
@@ -5151,6 +5194,7 @@ async function despacharAdminData(
         body: {
           oportunidades: achados,
           projetos: projetosAchados,
+          entregas: entregasAchadas,
           tarefas: tarefasAchadas,
         },
       };

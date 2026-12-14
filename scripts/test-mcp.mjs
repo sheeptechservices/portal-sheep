@@ -284,6 +284,31 @@ async function rodar({ O, R, F, H, P, V, C }) {
   await post(dono, { action: 'excluir_tarefa', id: t3 });
   eq('excluir a tarefa leva a relação', Number((await db.execute('SELECT COUNT(*) AS n FROM tarefa_relacoes')).rows[0].n), 0);
 
+  titulo('13. Entregas na busca rápida');
+  const naBusca = async (quem, q) => {
+    const r = await H.handleAdminData('GET', new URLSearchParams({ action: 'quick_search', q }), {}, db, quem);
+    return (r.body.entregas ?? []).map(e => `${e.titulo}/${e.status}`).join();
+  };
+  const prc = async (projeto, nome) => Number((await gravar({ projeto_id: projeto, titulo: nome })).body.id);
+  const a16 = await prc('p1', 'PRC-016 · Fechamento contábil');
+  await prc('p2', 'PRC-016 · Fechamento da folha');
+  const velha = await prc('p1', 'PRC-017 · Fechamento antigo');
+  await gravar({ id: velha, projeto_id: 'p1', titulo: 'PRC-017 · Fechamento antigo', status: 'Cancelada' });
+  eq('acha sem acento e pelo código', await naBusca(dono, 'fechamento contabil'), 'PRC-016 · Fechamento contábil/Planejada');
+  eq('acha nos dois projetos', (await naBusca(dono, 'prc-016')).split(',').length, 2);
+  eq('sem acesso a Projetos, nenhuma entrega', await naBusca(ana, 'prc 016'), '');
+  await P.salvarMatrizPapel(db, 'membro', ['tarefas:ver', 'projetos:ver'], admin);
+  eq('membro só acha a do projeto dele', await naBusca(ana, 'prc 016'), 'PRC-016 · Fechamento contábil/Planejada');
+  eq('acha com o ponto do meio no caminho', await naBusca(dono, 'PRC016 fechamento contabil'), 'PRC-016 · Fechamento contábil/Planejada');
+  eq('fora da equipe não acha', await naBusca(bia, 'fechamento'), '');
+  eq('a cancelada vem por último', (await naBusca(dono, 'fechamento')).endsWith('antigo/Cancelada'), true);
+  const etapaDeFora = (await db.execute('SELECT nome FROM tarefa_status_configs WHERE is_entrada = 0 AND is_conclusao = 0 ORDER BY ordem LIMIT 1')).rows[0]?.nome;
+  await post(dono, { action: 'salvar_tarefa', projeto_id: 'p1', entrega_id: a16, titulo: 'x', descricao: '', etiquetas: [], status: etapaDeFora });
+  const naFicha = (await H.handleAdminData('GET', new URLSearchParams({ action: 'projetos' }), {}, db, dono))
+    .body.projetos.find(p => p.id === 'p1').entregas.find(e => e.id === a16).status;
+  eq('o status é o mesmo da ficha', await naBusca(dono, 'fechamento contabil'), `PRC-016 · Fechamento contábil/${naFicha}`);
+  console.log(`         (${naFicha})`);
+
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);
 }

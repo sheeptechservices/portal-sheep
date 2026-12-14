@@ -1418,10 +1418,10 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   }, [contarSePreciso]);
 
   /** O `abrirFicha` para quem é declarado antes dele (o inbox). */
-  const abrirFichaRef = useRef<(tipo: 'tarefa' | 'projeto', id: string, extra?: { aba?: 'reunioes'; reuniao?: number }) => void>(() => {});
+  const abrirFichaRef = useRef<(tipo: 'tarefa' | 'projeto', id: string, extra?: { aba?: 'reunioes'; reuniao?: number; entrega?: number }) => void>(() => {});
   const [openCard, setOpenCard] = useState<
     {
-      page: Page; id: string; nonce: number; aba?: 'reunioes'; reuniao?: number;
+      page: Page; id: string; nonce: number; aba?: 'reunioes'; reuniao?: number; entrega?: number;
     } | null
   >(null);
 
@@ -1779,7 +1779,7 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   //  O endereço ganha `?ficha=tarefa.996`, com passo no histórico: o voltar
   //  do navegador fecha a ficha, e o link colado a reabre.
   const [fichaSolta, setFichaSolta] = useState<{
-    tipo: 'tarefa' | 'projeto'; id: string; nonce: number; aba?: 'reunioes'; reuniao?: number;
+    tipo: 'tarefa' | 'projeto'; id: string; nonce: number; aba?: 'reunioes'; reuniao?: number; entrega?: number;
   } | null>(null);
   const fichaSoltaRef = useRef(fichaSolta);
   fichaSoltaRef.current = fichaSolta;
@@ -1791,7 +1791,7 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   const podeRef = useRef(pode);
   podeRef.current = pode;
 
-  const abrirFicha = useCallback((tipo: 'tarefa' | 'projeto', id: string, extra?: { aba?: 'reunioes'; reuniao?: number }) => {
+  const abrirFicha = useCallback((tipo: 'tarefa' | 'projeto', id: string, extra?: { aba?: 'reunioes'; reuniao?: number; entrega?: number }) => {
     const pagina: Page = tipo === 'tarefa' ? 'tarefas' : 'projetos';
     // Na tela da ficha, ou para quem não vê aquela tela, o caminho de antes.
     if (paginaRef.current === pagina || !podeRef.current(tipo === 'tarefa' ? 'tarefas:ver' : 'projetos:ver')) {
@@ -1926,7 +1926,7 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   function irPara(t: QuickTarget) {
     // Tarefa e projeto abrem por cima da tela em que se está.
     if (t.kind === 'card' && (t.page === 'tarefas' || t.page === 'projetos')) {
-      abrirFicha(t.page === 'tarefas' ? 'tarefa' : 'projeto', t.id);
+      abrirFicha(t.page === 'tarefas' ? 'tarefa' : 'projeto', t.id, t.entrega ? { entrega: t.entrega } : undefined);
       return;
     }
     setPage(t.page);
@@ -2225,7 +2225,7 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
               onFechouFicha={fecharFichaSolta} />
           ) : (
             <ProjetosPage key={chaveDaFicha} token={token} soFicha
-              abrir={{ id: fichaSolta.id, nonce: fichaSolta.nonce, aba: fichaSolta.aba, reuniao: fichaSolta.reuniao }}
+              abrir={{ id: fichaSolta.id, nonce: fichaSolta.nonce, aba: fichaSolta.aba, reuniao: fichaSolta.reuniao, entrega: fichaSolta.entrega }}
               onAbriu={() => { setFichaPronta(chaveDaFicha); avisarFichaAberta(); }}
               onFechouFicha={fecharFichaSolta}
               // Ir para outra tela a partir da ficha fecha a ficha: a tela de

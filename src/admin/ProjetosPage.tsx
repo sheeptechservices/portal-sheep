@@ -2355,6 +2355,7 @@ function SecaoEntregas({
   const [visao, setVisao] = useState<Visao>('lista');
   /** Entrega que acabou de ser aberta pelo quadro ou pelo calendário. */
   const [realcada, setRealcada] = useState<number | null>(null);
+  const linhaRealcada = useRef<HTMLDivElement | null>(null);
 
   /** As visíveis no formato enxuto que o quadro e o calendário pedem. Os
    *  responsáveis são ids no painel, e viram nome e foto aqui. */
@@ -2387,14 +2388,25 @@ function SecaoEntregas({
     setTimeout(() => setRealcada(r => (r === id ? null : r)), 2200);
   };
 
-  // Vindo do chip de uma reunião: abre a entrega pedida, rola até ela e pisca.
+  // Vindo do chip de uma reunião ou da busca rápida: abre a entrega pedida,
+  // rola até ela e pisca. Com a ficha já aberta, ela pode estar em outra visão,
+  // fora da busca ou num grupo recolhido, e o destaque cairia no escuro.
   useEffect(() => {
     if (focada == null) return;
+    setVisao('lista');
+    setBusca('');
+    setRecolhidos(new Set());
     setAbertas(a => (a.includes(focada) ? a : [...a, focada]));
     setJaAbertas(j => (j.includes(focada) ? j : [...j, focada]));
     setRealcada(focada);
+    // Os grupos e o detalhe ainda estão abrindo, e a linha desce com eles: a
+    // rolagem certa é a de depois. Mira o título, e não o bloco inteiro - num
+    // descritivo longo o meio do bloco deixaria o título fora da tela.
+    const rolar = setTimeout(() => {
+      linhaRealcada.current?.querySelector('.entrega-linha')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 350);
     const t = setTimeout(() => setRealcada(r => (r === focada ? null : r)), 2200);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(rolar); clearTimeout(t); };
   }, [focada]);
 
   /** Grupos recolhidos. Guardado por título: com a lista longa, fechar o que
@@ -2567,7 +2579,11 @@ function SecaoEntregas({
                 // Depois de vir do quadro ou do calendario, a linha rola ate o
                 // meio e pisca uma vez: sem isso a pessoa cai numa lista de
                 // dezenas e procura de novo o que ja tinha achado.
-                ref={el => { if (realcada === e.id && el) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }}
+                ref={el => {
+                  if (realcada !== e.id || !el) return;
+                  linhaRealcada.current = el;
+                  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                }}
                 style={{ flexDirection: 'column', alignItems: 'stretch', gap: 0, padding: '8px 12px' }}>
 
                 {/* Linha fechada: marco, título e o essencial à direita. */}
@@ -5118,7 +5134,7 @@ function FormularioProjeto({
   base?: Rascunho;
   /** Em que aba a ficha abre, e que reunião já vem aberta. Vem do inbox, que
    *  acabou de atrelar uma - quem abre pela lista não pede nada disto. */
-  abertura?: { aba?: 'reunioes'; reuniao?: number } | null;
+  abertura?: { aba?: 'reunioes'; reuniao?: number; entrega?: number } | null;
   pessoas: Pessoa[];
   clientes: Cliente[];
   salvando: boolean;
@@ -5304,6 +5320,14 @@ function FormularioProjeto({
     if (!abertura) return;
     if (abertura.aba) setAbaModal(abertura.aba);
     if (abertura.reuniao) setReuniaoFocada(abertura.reuniao);
+    const entrega = abertura.entrega;
+    if (!entrega) return;
+    // As entregas moram na aba Geral. O foco passa por nulo para a mesma entrega,
+    // buscada de novo com a ficha aberta, voltar a ser realçada.
+    setAbaModal('geral');
+    setEntregaFocada(null);
+    const quadro = requestAnimationFrame(() => setEntregaFocada(entrega));
+    return () => cancelAnimationFrame(quadro);
   }, [abertura]);
   /** A reunião aberta no modal central. Quem clica no chip dentro da entrega
    *  quer ver a conversa, e não ser levado para outra aba para procurá-la. */
@@ -6046,8 +6070,9 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
    *  reabrir quando se busca por ele de novo depois de ter fechado a ficha.
    *
    *  `aba` e `reuniao` vêm do inbox, quando ele acaba de atrelar uma reunião:
-   *  a ficha abre na aba de Reuniões, com aquela aberta. */
-  abrir?: { id: string; nonce: number; aba?: 'reunioes'; reuniao?: number };
+   *  a ficha abre na aba de Reuniões, com aquela aberta. `entrega` vem da busca
+   *  rápida: a ficha abre na lista de entregas, com ela aberta e realçada. */
+  abrir?: { id: string; nonce: number; aba?: 'reunioes'; reuniao?: number; entrega?: number };
   onAbriu?: () => void;
 }) {
   const { pode, usuario, onSessionExpired } = useAuth();
@@ -6096,7 +6121,7 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
   /** Com o que a ficha deve abrir, quando quem pediu sabe mais que o id: a aba
    *  e a reunião que o inbox acabou de atrelar. */
   const [aberturaPedida, setAberturaPedida] =
-    useState<{ aba?: 'reunioes'; reuniao?: number } | null>(null);
+    useState<{ aba?: 'reunioes'; reuniao?: number; entrega?: number } | null>(null);
   /** O projeto que acabou de nascer do clique em "Novo projeto", enquanto o
    *  painel dele está aberto. A promessa existe porque a primeira gravação
    *  automática pode sair antes de o servidor dizer que id ele deu. */
@@ -6780,7 +6805,8 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
   useEffect(() => {
     if (!abrir) return;
     setAlvoDaBusca(abrir.id);
-    setAberturaPedida(abrir.aba || abrir.reuniao ? { aba: abrir.aba, reuniao: abrir.reuniao } : null);
+    setAberturaPedida(abrir.aba || abrir.reuniao || abrir.entrega
+      ? { aba: abrir.aba, reuniao: abrir.reuniao, entrega: abrir.entrega } : null);
     // Vindo com reunião, a listagem que está na tela é de antes de ela existir:
     // a ficha abriria sem a reunião que o clique acabou de criar. Recarregar
     // aqui, e só aqui, evita pagar a leitura inteira em toda abertura de ficha.

@@ -3,14 +3,19 @@ import { createPortal } from 'react-dom';
 import { DESTINOS, buscarDestinos, type Page, type Destino } from './destinos';
 import { useAuth } from './AdminApp';
 import { podeAbrirPagina, podeVerUsuarios } from './papeis';
-import { IconSearch, IconSpinner } from '../components/icons';
+import { IconClipboard, IconSearch, IconSpinner } from '../components/icons';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { COR_STATUS_PROJETO } from '../lib/statusDoProjeto';
+import { COR_ENTREGA } from '../lib/etapasEntrega';
 
 // Alvo de navegação devolvido ao shell. Um alvo é ou um card (abre a página e
 // destaca o card) ou um destino de navegação (só troca de página).
 export type QuickTarget =
-  | { kind: 'card'; page: 'oportunidades' | 'projetos' | 'tarefas'; id: string; titulo: string; sub?: string | null }
+  | {
+    kind: 'card'; page: 'oportunidades' | 'projetos' | 'tarefas'; id: string; titulo: string; sub?: string | null;
+    /** A entrega a destacar na ficha do projeto, que é onde ela mora. */
+    entrega?: number;
+  }
   | { kind: 'nav'; page: Page; titulo: string; sub?: string | null };
 
 interface SolHit {
@@ -31,6 +36,15 @@ interface ProjetoHit {
   nome: string;
   status: string | null;
   cliente_nome: string | null;
+}
+
+interface EntregaHit {
+  id: number;
+  titulo: string;
+  status: string | null;
+  marcador: string | null;
+  projeto_id: string;
+  projeto_nome: string | null;
 }
 
 interface TarefaHit {
@@ -60,7 +74,8 @@ function loadRecents(): QuickTarget[] {
 }
 
 function chaveAlvo(t: QuickTarget): string {
-  return t.kind === 'card' ? `card:${t.page}:${t.id}` : `nav:${t.page}`;
+  if (t.kind === 'nav') return `nav:${t.page}`;
+  return t.entrega ? `entrega:${t.entrega}` : `card:${t.page}:${t.id}`;
 }
 
 function pushRecent(t: QuickTarget) {
@@ -83,6 +98,8 @@ function maskDoc(v: string | null): string {
  *  antes de ler o título, e vem da mesma lista de destinos, sem desenho solto
  *  aqui dentro. */
 function iconeDe(t: QuickTarget): JSX.Element | null {
+  // A entrega abre a ficha do projeto, mas não é ele: leva a marca dela.
+  if (t.kind === 'card' && t.entrega) return <IconClipboard size={16} />;
   return DESTINOS.find(d => d.page === t.page)?.icon ?? null;
 }
 
@@ -110,6 +127,7 @@ export default function QuickSearch({ token, onClose, onSelect }: {
   const [loading, setLoading] = useState(false);
   const [sols, setSols] = useState<SolHit[]>([]);
   const [projs, setProjs] = useState<ProjetoHit[]>([]);
+  const [entregas, setEntregas] = useState<EntregaHit[]>([]);
   const [tarefas, setTarefas] = useState<TarefaHit[]>([]);
   const [active, setActive] = useState(0);
   const [recents] = useState<QuickTarget[]>(() => loadRecents());
@@ -128,7 +146,7 @@ export default function QuickSearch({ token, onClose, onSelect }: {
 
   // Busca com debounce - cada tecla cancela o request anterior em voo.
   useEffect(() => {
-    if (!buscandoCards) { setSols([]); setProjs([]); setTarefas([]); setLoading(false); return; }
+    if (!buscandoCards) { setSols([]); setProjs([]); setEntregas([]); setTarefas([]); setLoading(false); return; }
     const ctrl = new AbortController();
     setLoading(true);
     const timer = setTimeout(() => {
@@ -140,6 +158,7 @@ export default function QuickSearch({ token, onClose, onSelect }: {
         .then(d => {
           setSols(d.oportunidades ?? []);
           setProjs(d.projetos ?? []);
+          setEntregas(d.entregas ?? []);
           setTarefas(d.tarefas ?? []);
         })
         .catch(() => { /* abortado ou offline */ })
@@ -187,6 +206,22 @@ export default function QuickSearch({ token, onClose, onSelect }: {
             badge: p.status,
             badgeCor: p.status ? COR_STATUS_PROJETO[p.status] ?? null : null,
             meta: p.codigo,
+          })),
+        },
+        {
+          titulo: 'Entregas',
+          rows: entregas.map(e => ({
+            target: {
+              kind: 'card' as const,
+              page: 'projetos' as const,
+              id: e.projeto_id,
+              entrega: Number(e.id),
+              titulo: e.titulo,
+              // O projeto e o marcador: "PRC-016" existe em mais de um cliente.
+              sub: [e.projeto_nome, e.marcador].filter(Boolean).join(' · '),
+            },
+            badge: e.status,
+            badgeCor: e.status ? COR_ENTREGA[e.status] ?? null : null,
           })),
         },
         {
@@ -260,7 +295,7 @@ export default function QuickSearch({ token, onClose, onSelect }: {
             className="qs-input"
             value={q}
             onChange={e => setQ(e.target.value)}
-            placeholder="Buscar páginas, ferramentas, oportunidades, projetos e tarefas"
+            placeholder="Buscar páginas, oportunidades, projetos, entregas e tarefas"
             aria-label="Buscar no portal"
             spellCheck={false}
           />
