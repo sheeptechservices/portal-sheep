@@ -26549,3 +26549,113 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
   transition: background var(--transition), border-color var(--transition);
 }
 .barra-marca.todas, .barra-marca.algumas { background: var(--yellow); border-color: var(--yellow); }
+
+/* ── O balão do cadastro incompleto ───────────────────────────────────────
+   Mora na grade da janela, no pé da coluna da página: com o menu no trilho ou
+   aberto, ele acompanha a coluna sem ninguém medir nada. A ponta aponta para o
+   cartão de quem está usando, que é de onde o Perfil se abre. Fica por baixo do
+   menu, que cresce por cima da página com o ponteiro. */
+.balao-cadastro {
+  grid-column: 1 / -1;
+  grid-row: 1 / -1;
+  align-self: end;
+  justify-self: start;
+  position: relative;
+  z-index: 305;
+  width: 292px;
+  margin: 0 0 22px 16px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--janela-borda);
+  background: var(--menu-flutuante);
+  -webkit-backdrop-filter: var(--vidro-flutuante-filtro, blur(30px) saturate(160%));
+  backdrop-filter: var(--vidro-flutuante-filtro, blur(30px) saturate(160%));
+  box-shadow: var(--shadow-card-hover);
+  animation: balao-cadastro-entra .32s .5s var(--curva-anti) both;
+}
+.casca-janela.menu-preso > .balao-cadastro { grid-column: 2; }
+.casca-janela.menu-preso > .balao-cadastro::before {
+  content: '';
+  position: absolute;
+  left: -6px;
+  bottom: 20px;
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  border-left: 1px solid var(--janela-borda);
+  border-bottom: 1px solid var(--janela-borda);
+  background: var(--menu-flutuante);
+}
+.balao-cadastro.saindo { animation: balao-cadastro-sai .22s var(--curva-anti) both; }
+@keyframes balao-cadastro-entra {
+  from { opacity: 0; transform: translateX(-12px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes balao-cadastro-sai {
+  from { opacity: 1; transform: none; }
+  to   { opacity: 0; transform: translateX(-10px); }
+}
+.balao-cadastro-topo {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 100%;
+  padding: 13px 14px;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  font: inherit;
+  color: var(--black);
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.balao-cadastro-topo:hover,
+.balao-cadastro-topo:focus-visible { outline: none; background: var(--gray4); }
+.balao-cadastro-titulo { display: flex; align-items: center; gap: 8px; }
+.balao-cadastro-titulo strong { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 700; }
+.balao-cadastro-valor { font-size: 12px; font-weight: 700; color: var(--gray); font-variant-numeric: tabular-nums; }
+.balao-cadastro-seta { display: inline-flex; color: var(--gray2); transition: transform var(--transition-spring); }
+.balao-cadastro-seta.virada { transform: rotate(180deg); }
+.balao-cadastro-barra { display: block; height: 5px; border-radius: var(--radius-pill); background: var(--gray4); overflow: hidden; }
+.balao-cadastro-barra > span {
+  display: block; height: 100%; border-radius: inherit;
+  background: var(--yellow);
+  transition: width .6s var(--curva-anti);
+}
+.balao-cadastro-corpo { padding: 0 14px 14px; }
+.balao-cadastro-nota { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--gray); }
+.balao-cadastro-lista { list-style: none; margin: 0 -6px; padding: 0; }
+.balao-cadastro-passo {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%;
+  padding: 7px 6px;
+  border: none; border-radius: var(--radius-sm);
+  background: none;
+  font: inherit; font-size: 12.5px; font-weight: 600; color: var(--black);
+  text-align: left; cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.balao-cadastro-passo:hover,
+.balao-cadastro-passo:focus-visible { outline: none; background: var(--gray4); }
+.balao-cadastro-marca { flex: none; display: inline-flex; color: var(--gray2); }
+.balao-cadastro-nome { flex: 1; min-width: 0; }
+.balao-cadastro-falta { flex: none; font-size: 11px; font-weight: 600; color: var(--gray2); }
+.balao-cadastro-passo.feito { color: var(--gray2); }
+.balao-cadastro-passo.feito .balao-cadastro-nome { text-decoration: line-through; }
+.balao-cadastro-passo.feito .balao-cadastro-marca { color: var(--green); }
+.balao-cadastro-ir { width: 100%; margin-top: 10px; justify-content: center; }
+/* O bloco a que o balão leva para com uma folga do alto. */
+.perfil-secao, .perfil-campo { scroll-margin-top: 16px; }
+/* No celular, acima da barra de abas e da fileira de botões flutuantes, e sem
+   ponta: não há menu ao lado. */
+@media (max-width: 768px) {
+  .balao-cadastro {
+    width: auto;
+    justify-self: stretch;
+    margin: 0 12px calc(142px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .balao-cadastro, .balao-cadastro.saindo { animation: none; }
+  .balao-cadastro-seta, .balao-cadastro-barra > span { transition: none; }
+}

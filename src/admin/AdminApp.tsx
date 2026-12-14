@@ -47,6 +47,7 @@ import type { Pessoa } from './FormularioTarefa';
 import type { ReporteNaLista } from '../components/ListaReportes';
 import { iniciarOndas } from '../lib/ondas';
 import { ToastContext, useToast, type ToastItem } from '../lib/toast';
+import { BalaoDoCadastro } from './BalaoDoCadastro';
 import { TrilhaContext, type DegrauTrilha } from '../lib/trilha';
 import { useTrocaDeNivel } from '../lib/useTrocaDeNivel';
 import { useLuzDoPonteiro } from '../lib/useLuzDoPonteiro';
@@ -2052,6 +2053,12 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
         />
 
         <NavInferior page={page} setPage={setPage} onMais={() => setOpen(true)} />
+
+        {/* Depois do aceite dos termos, que vem antes de qualquer tela: sem ele
+            o cadastro nem grava. */}
+        {privacidade && privacidade.pendentes.length === 0 && (
+          <BalaoDoCadastro token={token} onAbrirPerfil={() => setPage('perfil')} />
+        )}
 
         {/* Coluna flexível, e não bloco com rolagem própria. O `.admin-content-wrap`
             já se declara `flex: 1; overflow: auto`, mas isso só vale se o pai

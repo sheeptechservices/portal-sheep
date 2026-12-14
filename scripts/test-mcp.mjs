@@ -309,6 +309,28 @@ async function rodar({ O, R, F, H, P, V, C }) {
   eq('o status é o mesmo da ficha', await naBusca(dono, 'fechamento contabil'), `PRC-016 · Fechamento contábil/${naFicha}`);
   console.log(`         (${naFicha})`);
 
+  titulo('14. O que falta no cadastro');
+  const situacao = async quem => (await H.handleAdminData('GET', new URLSearchParams({ action: 'cadastro_situacao' }), {}, db, quem)).body;
+  const faltas = async quem => (await situacao(quem)).passos.map(p => p.faltam).join();
+  eq('quem nunca preencheu vê tudo por fazer', await faltas(ana), '10,1,4,5,1');
+  await post(ana, { action: 'privacidade_decidir', decisoes: { ciencia: true } });
+  const EMPRESA = { cnpj: '11222333000181', razao_social: 'Ana LTDA', tipo_empresa: 'LTDA', regime_tributario: 'Simples Nacional', cep: '30110000', logradouro: 'Rua A', numero: '1', bairro: 'Centro', cidade: 'Belo Horizonte', uf: 'MG' };
+  const PESSOA = { nome_completo: 'Ana Souza', cpf: '52998224725', celular: '31999990000' };
+  const CONTA = { banco: '001', agencia: '1234', conta: '123-4', tipo_conta: 'corrente', conta_confirmada: 'sim' };
+  const gravado = await post(ana, { action: 'salvar_perfil_cadastro', dados: { ...EMPRESA, ...PESSOA, residencial_diferente: 'sim' } });
+  eq('o cadastro de teste gravou', gravado.status, 200);
+  eq('morar em outro endereço soma os campos dele', await faltas(ana), '0,1,6,5,1');
+  await post(ana, { action: 'salvar_perfil_cadastro', dados: { ...EMPRESA, ...PESSOA, ...CONTA, residencial_diferente: 'nao' } });
+  eq('faltando só os arquivos', await faltas(ana), '0,1,0,0,1');
+  eq('e ainda não está completo', (await situacao(ana)).completo, false);
+  for (const tipo of ['ccmei', 'comprovante']) {
+    await db.execute({ sql: `INSERT INTO cadastro_arquivos (usuario_id, tipo, nome, mime, tamanho, partes, envio, criado_em) VALUES (?, ?, 'a.pdf', 'application/pdf', 1, 1, ?, ?)`, args: [ana.id, tipo, tipo, agora] });
+  }
+  const fim = await situacao(ana);
+  eq('com os dois arquivos, completo, mesmo sem os opcionais', `${fim.completo} ${fim.percentual}`, 'true 100');
+  eq('a resposta não leva dado nenhum do cadastro', JSON.stringify(fim).includes('11222333000181') || JSON.stringify(fim).includes('Ana'), false);
+  eq('o de um não mexe no do outro', await faltas(bia), '10,1,4,5,1');
+
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);
 }

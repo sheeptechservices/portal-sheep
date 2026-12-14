@@ -19,6 +19,8 @@ import { CAMPOS_DA_FINALIDADE, type Finalidade } from '../lib/privacidade';
 import { BlocoDeTermos, type EstadoDePrivacidade } from './Privacidade';
 import { SegSwitch } from '../components/SegSwitch';
 import { baixarPartes, pesoDoArquivo, salvarArquivo, subirArquivo } from '../lib/proposta/arquivo';
+import { estadoDoCadastro, type IdDoPasso } from '../lib/cadastroCompleto';
+import { aoPedirBloco, avisarCadastroGravado, pegarBlocoPedido } from '../lib/avisoDoCadastro';
 import { rotuloPapel } from './papeis';
 import { instante as formatarData, tempoRelativo } from '../lib/datas';
 import { useSubpagina } from '../lib/subpagina';
@@ -290,19 +292,6 @@ function ConectarIa({ token }: { token: string }) {
 
 // ─── Dados cadastrais ────────────────────────────────────────────────────────
 
-/** O que conta para o cadastro estar completo: o que o documento de LGPD marca
- *  como obrigatório nos blocos que a pessoa preenche (empresa, responsável e
- *  pagamento). O endereço residencial entra só quando é diferente do fiscal, e
- *  os dois arquivos contam junto, em `percentual`. */
-const ESSENCIAIS: CampoCadastro[] = [
-  'cnpj', 'razao_social', 'tipo_empresa', 'regime_tributario',
-  'cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf',
-  'nome_completo', 'cpf', 'celular', 'residencial_diferente',
-  'banco', 'agencia', 'conta', 'tipo_conta', 'conta_confirmada',
-];
-const ESSENCIAIS_RESIDENCIAIS: CampoCadastro[] = ['res_cep', 'res_logradouro', 'res_numero', 'res_bairro', 'res_cidade', 'res_uf'];
-const ARQUIVOS_ESSENCIAIS: TipoDeArquivo[] = ['ccmei', 'comprovante'];
-
 const digitos = (v: string) => v.replace(/\D/g, '');
 
 /** "1503" vira "15/03": o aniversário vai sem o ano. */
@@ -391,11 +380,13 @@ function Campo({ rotulo, largura, erro, dica, onBlur, children }: {
 }
 
 /** Um bloco do cadastro, com o desenho e uma linha dizendo para que serve. */
-function Secao({ icone, titulo, nota, children }: {
+function Secao({ id, icone, titulo, nota, children }: {
+  /** O bloco a que o balão do menu leva. */
+  id?: IdDoPasso;
   icone: ReactNode; titulo: string; nota: string; children: ReactNode;
 }) {
   return (
-    <section className="perfil-secao">
+    <section className="perfil-secao" id={id && `cadastro-${id}`}>
       <header className="perfil-secao-cabeca">
         <span className="perfil-secao-icone">{icone}</span>
         <div>
@@ -481,6 +472,26 @@ export default function PerfilPage({ token }: { token: string }) {
     return () => { vivo = false; };
   }, [token, fotoSessao, onSessionExpired]);
 
+  // O balão do menu pediu um bloco: volta para a aba do cadastro e rola até ele.
+  // Com a página ainda carregando, o pedido espera por ela.
+  const pronto = !!dados?.usuario;
+  useEffect(() => {
+    if (!pronto) return;
+    let relogio = 0;
+    const ir = () => {
+      const id = pegarBlocoPedido();
+      if (!id) return;
+      setAba('cadastro');
+      // Depois da troca de aba e da entrada da página, que mudam a altura.
+      relogio = window.setTimeout(() => {
+        document.getElementById(`cadastro-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }, 260);
+    };
+    ir();
+    const parar = aoPedirBloco(ir);
+    return () => { parar(); window.clearTimeout(relogio); };
+  }, [pronto, setAba]);
+
   const autorizado = (f: Finalidade) => !!privacidade?.finalidades[f]?.aceito;
 
   /** A autorização mudou no bloco de termos. A retirada já apagou os dados no
@@ -507,11 +518,11 @@ export default function PerfilPage({ token }: { token: string }) {
     const g = paraGravar(salvo);
     return CAMPOS.some(k => g[k] !== gravar_[k]);
   }, [salvo, gravar_]);
-  const exigidos = [...ESSENCIAIS, ...(form.residencial_diferente === 'sim' ? ESSENCIAIS_RESIDENCIAIS : [])];
-  const completos = exigidos.filter(k => gravar_[k] && !erros[k]).length
-    + ARQUIVOS_ESSENCIAIS.filter(t => arquivos.some(a => a.tipo === t)).length;
-  const totalExigido = exigidos.length + ARQUIVOS_ESSENCIAIS.length;
-  const percentual = Math.round((completos / totalExigido) * 100);
+  // A conta do que está completo é a mesma do balão do menu. Aqui ela anda com a
+  // digitação, e o que está fora do formato ainda não vale.
+  const { feitos: completos, total: totalExigido, percentual } = estadoDoCadastro(
+    k => !!gravar_[k as CampoCadastro] && !erros[k as CampoCadastro],
+    t => arquivos.some(a => a.tipo === t), form.residencial_diferente === 'sim');
 
   const set = (k: CampoCadastro) => (v: string) => setForm(f => ({ ...f, [k]: v }));
   const tocar = (k: CampoCadastro) => () => setTocados(t => (t.has(k) ? t : new Set(t).add(k)));
@@ -597,6 +608,7 @@ export default function PerfilPage({ token }: { token: string }) {
       const j = await api({ action: 'salvar_perfil_cadastro', dados: gravar_ });
       if (!j?.ok) throw new Error(j?.error ?? 'O servidor não respondeu. Tente de novo.');
       if (meu === pedido.current && j?.atualizado_em) setSalvoEm(j.atualizado_em);
+      avisarCadastroGravado();
     } catch (e) {
       // Só o último pedido desfaz: um anterior que falhe depois não pode
       // apagar uma gravação mais nova.
@@ -643,13 +655,15 @@ export default function PerfilPage({ token }: { token: string }) {
     setSubindo(s => { const n = { ...s }; delete n[tipo]; return n; });
     if (!r?.ok) { toast('error', 'O arquivo não subiu', r?.error ?? 'Tente de novo.'); return; }
     setArquivos(a => [...a.filter(x => x.tipo !== tipo), r.arquivo]);
+    avisarCadastroGravado();
   }
 
   async function removerArquivo(tipo: TipoDeArquivo) {
     const antes = arquivos;
     setArquivos(a => a.filter(x => x.tipo !== tipo));
     const r = await api({ action: 'remover_arquivo_cadastro', tipo });
-    if (!r?.ok) { setArquivos(antes); toast('error', 'O arquivo não saiu', r?.error ?? 'Tente de novo.'); }
+    if (!r?.ok) { setArquivos(antes); toast('error', 'O arquivo não saiu', r?.error ?? 'Tente de novo.'); return; }
+    avisarCadastroGravado();
   }
 
   async function baixarArquivo(a: ArquivoDoCadastro) {
@@ -759,7 +773,7 @@ export default function PerfilPage({ token }: { token: string }) {
     const nomeSubindo = subindo[tipo];
     const aceita = (ARQUIVOS_DO_CADASTRO[tipo].tipos as readonly string[]).join(',');
     return (
-      <div className="form-group perfil-campo l12">
+      <div className="form-group perfil-campo l12" id={`cadastro-${tipo}`}>
         <span className="form-label">{ARQUIVOS_DO_CADASTRO[tipo].nome}</span>
         <div className="perfil-arquivo troca" key={nomeSubindo ? 'subindo' : a ? 'tem' : 'vazio'}>
           {nomeSubindo ? (
@@ -849,7 +863,7 @@ export default function PerfilPage({ token }: { token: string }) {
             <div className={`perfil-ferramentas${aba === 'cadastro' ? '' : ' oculto'}`}
               aria-hidden={aba !== 'cadastro'}>
               <div className={`perfil-completo${percentual === 100 ? ' cheio' : ''}`}
-                title={`${completos} de ${ESSENCIAIS.length} dados essenciais`}>
+                title={`${completos} de ${totalExigido} dados essenciais`}>
                 <span className="perfil-completo-rotulo">Cadastro</span>
                 <span className="perfil-completo-barra"><span style={{ width: `${percentual}%` }} /></span>
                 <span className="perfil-completo-valor"><ContaAnimada valor={`${percentual}%`} /></span>
@@ -883,7 +897,7 @@ export default function PerfilPage({ token }: { token: string }) {
                   </span>
                 </div>
 
-                <Secao icone={<IconBuilding size={15} />} titulo="Empresa" nota="A pessoa jurídica que presta o serviço.">
+                <Secao id="empresa" icone={<IconBuilding size={15} />} titulo="Empresa" nota="A pessoa jurídica que presta o serviço.">
                   <Campo rotulo="CNPJ" largura={5} erro={erroDe('cnpj')} dica={dicaCnpj} onBlur={tocar('cnpj')}>
                     <span className="perfil-campo-com-giro">
                       <input className={`form-input${erroDe('cnpj') ? ' error' : ''}`} inputMode="numeric"
@@ -912,7 +926,7 @@ export default function PerfilPage({ token }: { token: string }) {
                   {campoDeArquivo('ccmei', 'PDF, JPG ou PNG, até 10 MB.')}
                 </Secao>
 
-                <Secao icone={<IconUser size={15} />} titulo="Responsável" nota="Quem responde pela empresa.">
+                <Secao id="responsavel" icone={<IconUser size={15} />} titulo="Responsável" nota="Quem responde pela empresa.">
                   <Campo rotulo="Nome completo" largura={8} onBlur={tocar('nome_completo')}>
                     <input className="form-input" value={form.nome_completo} maxLength={120}
                       placeholder={u.nome} autoComplete="name"
@@ -942,7 +956,7 @@ export default function PerfilPage({ token }: { token: string }) {
                   </div>
                 </Secao>
 
-                <Secao icone={<IconMoney size={15} />} titulo="Pagamento" nota="A conta da empresa, para os pagamentos.">
+                <Secao id="pagamento" icone={<IconMoney size={15} />} titulo="Pagamento" nota="A conta da empresa, para os pagamentos.">
                   <Campo rotulo="Banco" largura={6}>
                     <SelectSistema valor={form.banco} onChange={set('banco')} placeholder="Escolha o banco"
                       opcoes={BANCOS.map(b => ({ valor: b.codigo, label: b.codigo === '000' ? b.nome : `${b.codigo} - ${b.nome}` }))} />

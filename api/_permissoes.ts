@@ -404,6 +404,8 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   perfil: LIVRE,
   // O proprio cadastro: a acao so grava o de quem esta logado.
   salvar_perfil_cadastro: LIVRE,
+  // O que falta no próprio cadastro, para o balão do menu.
+  cadastro_situacao: LIVRE,
   // A privacidade e os arquivos do cadastro são sempre da pessoa da sessão; a
   // leitura do arquivo de outra pessoa confere a ficha dentro do handler.
   privacidade_estado: LIVRE,

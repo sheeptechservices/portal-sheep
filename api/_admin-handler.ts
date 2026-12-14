@@ -32,6 +32,7 @@ import {
 } from './_email.js';
 import { obterDdl } from './_schema.js';
 import { lerPontosFocais, limparPontosFocais } from '../src/lib/pontosFocais.js';
+import { estadoDoCadastro } from '../src/lib/cadastroCompleto.js';
 import { DDL_FILA_DE_EMAILS, enfileirarAvisos, enviarResumosVencidos } from './_resumo-email.js';
 import { DDL_AJUSTES_DO_CHAMADO, lerChamado, registrarChamado } from './_chamados-publico.js';
 import { DDL_LOGOS_DE_CLIENTES, conferirLogo, enderecoDaLogo } from './_logos-de-clientes.js';
@@ -4712,6 +4713,23 @@ async function despacharAdminData(
           privacidade,
           arquivos,
         },
+      };
+    }
+
+    // O que falta no cadastro de quem está logado, para o balão do menu. Só a
+    // situação: nenhum dado do cadastro sai por aqui.
+    if (action === 'cadastro_situacao') {
+      await garantirPrivacidade(db);
+      const [cadastro, arquivos] = await Promise.all([
+        db.execute({ sql: 'SELECT dados FROM usuarios_cadastro WHERE usuario_id = ?', args: [usuario.id] }),
+        db.execute({ sql: 'SELECT tipo FROM cadastro_arquivos WHERE usuario_id = ?', args: [usuario.id] }),
+      ]);
+      let dados: Record<string, unknown> = {};
+      try { dados = JSON.parse(String(cadastro.rows[0]?.dados ?? '{}')) ?? {}; } catch { /* ilegível conta como vazio */ }
+      const tipos = new Set(arquivos.rows.map(a => String(a.tipo)));
+      return {
+        status: 200,
+        body: estadoDoCadastro(c => !!String(dados[c] ?? '').trim(), t => tipos.has(t), dados.residencial_diferente === 'sim'),
       };
     }
 
