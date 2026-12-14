@@ -95,7 +95,7 @@ import { COR_STATUS_PROJETO } from '../lib/statusDoProjeto';
 import { useTelaCheia } from '../lib/useTelaCheia';
 import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
 import { DonosDaTarefa } from '../components/DonosDaTarefa';
-import { CartaoDaTarefa, RegraDoRetornoNoQuadro } from './CartaoDaTarefa';
+import { AcaoCopiarLink, AcaoDuplicar, CartaoDaTarefa, RegraDoRetornoNoQuadro } from './CartaoDaTarefa';
 import { regraDoRetorno, type Retorno } from '../lib/retornos';
 import { SeletorPessoas } from '../components/SeletorPessoas';
 import { CampoPontosFocais } from '../components/CampoPontosFocais';
@@ -1269,6 +1269,9 @@ interface AcoesEmMassa {
   alterarCada: (ts: Tarefa[], calcular: (t: Tarefa) => Record<string, unknown>, feito: (n: number) => string) => void;
   /** Pede a confirmação; quem confirma é o diálogo da página. */
   excluir: (ts: Tarefa[]) => void;
+  /** De uma tarefa só, no próprio card. Vem pelo mesmo contexto pelo mesmo
+   *  motivo: o card mora quatro camadas abaixo de quem grava. */
+  duplicar: (t: Tarefa) => void;
 }
 const AcoesEmMassaCtx = createContext<AcoesEmMassa | null>(null);
 
@@ -1303,6 +1306,7 @@ function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteA
   };
 }) {
   const etiquetario = useContext(EtiquetarioCtx);
+  const acoes = useContext(AcoesEmMassaCtx);
   const [aberta, setAberta] = useState(false);
   const [sobre, setSobre] = useState(false);
   // O mesmo movimento de arraste da tela de Tarefas e do Funil: a coluna que
@@ -1441,10 +1445,15 @@ function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteA
               opacity: loteArrastado && marcada && arrastando !== x.id ? 0.45 : 1,
               ...vagaCol.estiloDoCard(i),
             }}
-            acoes={(selecao || podeEditar) ? <>
+            acoes={<>
               {selecao && (
                 <CaixaDeMarcar marcada={marcada} rotulo={x.titulo}
                   onMarcar={intervalo => selecao.onMarcar(x, intervalo)} />
+              )}
+              {/* O link é leitura: quem só vê o quadro também copia. */}
+              <AcaoCopiarLink t={x} />
+              {podeEditar && acoes?.podeEditar && (
+                <AcaoDuplicar t={x} onDuplicar={() => acoes.duplicar(x)} />
               )}
               {podeEditar && (
                 <button type="button" className="kanban-card-acao perigo"
@@ -1453,7 +1462,7 @@ function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteA
                   <IconTrash size={12} />
                 </button>
               )}
-            </> : undefined}
+            </>}
           />
           );
         })}
@@ -6435,7 +6444,8 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
       entrega_id: t.entrega_id,
       titulo: `${t.titulo} (cópia)`, descricao: t.descricao,
       status: t.status, prioridade: t.prioridade, complexidade: t.complexidade ?? '',
-      responsavel_id: t.responsavel_id, prazo: t.prazo, etiquetas: t.etiquetas,
+      responsaveis: t.responsaveis, responsavel_id: t.responsavel_id, entregas: t.entregas,
+      prazo: t.prazo, etiquetas: t.etiquetas,
       concluida_em: t.concluida_em,
     });
     if (r?.error) { toast('error', 'Não foi possível duplicar', r.error); return; }
@@ -6704,7 +6714,8 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     alterar: (ts, campos, feito) => void alterarTarefas(ts, campos, feito),
     alterarCada: (ts, calcular, feito) => void alterarCadaTarefa(ts, calcular, feito),
     excluir: ts => setExcluindoVarias(ts),
-  }), [pode, rascunhoTarefa, excluindoTarefa, excluindoVarias, alterarTarefas, alterarCadaTarefa]);
+    duplicar: t => void duplicarTarefa(t),
+  }), [duplicarTarefa, pode, rascunhoTarefa, excluindoTarefa, excluindoVarias, alterarTarefas, alterarCadaTarefa]);
 
   // A ficha no endereço (`/projetos/<id>`): o link abre pelo mesmo caminho da
   // busca, esperando a lista; o voltar do navegador fecha. Fechar pelo voltar

@@ -20101,7 +20101,9 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   margin: 0;
   padding: 2px;
   border-radius: var(--radius-sm);
-  background: var(--sup-cartao-hover);
+  /* Fundo cheio por baixo do tom do card: no escuro o tom e translucido, e o
+     texto da linha de cima aparecia por tras dos icones. */
+  background: linear-gradient(var(--sup-cartao-hover), var(--sup-cartao-hover)), var(--bg);
   opacity: 0;
   transition: opacity var(--transition);
 }

@@ -24,6 +24,7 @@ import { DatePicker } from '../components/DatePicker';
 import { BotaoTelaCheia } from '../components/BotaoTelaCheia';
 import { useTelaCheia } from '../lib/useTelaCheia';
 import { lojaFixadas, useTarefasFixadas } from '../lib/tarefasFixadas';
+import { copiarLinkDaTarefa } from '../lib/linkDaTarefa';
 import { markdownDaTarefa, passosEmOrdem, type ComentarioExport } from '../lib/exportarTarefas';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { ancorar } from '../lib/ancorar';
@@ -965,19 +966,11 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   const fixadas = useTarefasFixadas();
   const fixada = !!rascunho.id && fixadas.some(f => f.id === rascunho.id);
 
-  /** Link que abre esta tarefa direto, para quem já tem acesso ao portal. É o
-   *  rota da gaveta (`/tarefas/996`), e o `prompt` é o plano
-   *  B: sem HTTPS ou com a permissão negada não existe área de transferência. */
+  /** Link que abre esta tarefa direto, o mesmo que o card copia. */
   async function copiarLink() {
-    if (!rascunho.id) return;
-    const url = linkDe({ pagina: 'tarefas', item: String(rascunho.id) });
-    try {
-      await navigator.clipboard.writeText(url);
-      setCopiado(true);
-      window.setTimeout(() => setCopiado(false), 2000);
-    } catch {
-      window.prompt('Copie o link da tarefa:', url);
-    }
+    if (!rascunho.id || !await copiarLinkDaTarefa(Number(rascunho.id))) return;
+    setCopiado(true);
+    window.setTimeout(() => setCopiado(false), 2000);
   }
 
   const [copiandoMd, setCopiandoMd] = useState(false);

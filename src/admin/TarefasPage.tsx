@@ -20,14 +20,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { iniciais, useAuth, useToast } from './AdminApp';
 import {
-  CartaoDaTarefa, Complexidade, Prazo, Prioridade, RegraDoRetornoNoQuadro, SeloDeChamado, SeloDeRetorno,
+  AcaoDuplicar, CartaoDaTarefa, Complexidade, Prazo, Prioridade, RegraDoRetornoNoQuadro, SeloDeChamado, SeloDeRetorno,
   etiquetasSemChamado,
 } from './CartaoDaTarefa';
 import { regraDoRetorno } from '../lib/retornos';
 import {
   IconAgrupar, IconAlert, IconArrowRight, IconCalendario, IconChamado, IconCheck, IconChevronDown, IconInbox,
   IconPrioridadeAlta, IconRecolher,
-  IconAjustes, IconDownload, IconDuplicar, IconNovaTarefa, IconOrdenar, IconPlus, IconRecentes, IconUndo,
+  IconAjustes, IconDownload, IconNovaTarefa, IconOrdenar, IconPlus, IconRecentes, IconUndo,
   IconSearch, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { SelectSistema } from '../components/SelectSistema';
@@ -1483,7 +1483,8 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
       entrega_id: t.entrega_id,
       titulo: `${t.titulo} (cópia)`, descricao,
       status: t.status, prioridade: t.prioridade, complexidade: t.complexidade ?? '',
-      responsavel_id: t.responsavel_id, prazo: t.prazo, etiquetas: t.etiquetas,
+      responsaveis: t.responsaveis, responsavel_id: t.responsavel_id, entregas: t.entregas,
+      prazo: t.prazo, etiquetas: t.etiquetas,
       concluida_em: t.concluida_em,
     });
     if (r?.error) { toast('error', 'Não foi possível duplicar', r.error); return; }
@@ -2258,17 +2259,7 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
             }}
             acoes={<>
               {selecao && <CaixaDaTarefa t={t} sel={selecao} />}
-              {onDuplicar && (
-                <button
-                  type="button"
-                  className="kanban-card-acao"
-                  title="Duplicar tarefa"
-                  aria-label={`Duplicar "${t.titulo}"`}
-                  onClick={e => { e.stopPropagation(); onDuplicar(t); }}
-                >
-                  <IconDuplicar size={12} />
-                </button>
-              )}
+              {onDuplicar && <AcaoDuplicar t={t} onDuplicar={() => onDuplicar(t)} />}
               {onVirarChamado && t.projeto_id && !veioDeChamado(t) && (
                 <button
                   type="button"

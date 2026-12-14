@@ -13,9 +13,10 @@
 //  as regras de quem pode mover e para onde.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { CSSProperties, DragEvent, MouseEvent, ReactNode } from 'react';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { ICONE_COMPLEXIDADE } from '../lib/complexidades';
-import { IconChamado, IconUndo } from '../components/icons';
+import { IconChamado, IconCheck, IconDuplicar, IconLink, IconUndo } from '../components/icons';
+import { copiarLinkDaTarefa } from '../lib/linkDaTarefa';
 import { textoDoRetorno, type RegraDoRetorno, type Retorno } from '../lib/retornos';
 import { DonosDaTarefa, type PessoaConhecida } from '../components/DonosDaTarefa';
 import { SinaisDaTarefa } from '../components/SinaisDaTarefa';
@@ -105,6 +106,36 @@ export function SeloDeChamado({ t }: { t: TarefaDoCartao }) {
  *  repeti-la como etiqueta seria dizer a mesma coisa duas vezes. */
 export const etiquetasSemChamado = (etiquetas: string[] | null | undefined) =>
   (etiquetas ?? []).filter(e => e !== 'Chamado');
+
+/** Copiar o link, nas ações que pairam no card. O ícone vira a marca de feito
+ *  por dois segundos, como na ficha da tarefa. */
+export function AcaoCopiarLink({ t }: { t: TarefaDoCartao }) {
+  const [copiado, setCopiado] = useState(false);
+  return (
+    <button type="button" className="kanban-card-acao"
+      title={copiado ? 'Link copiado' : 'Copiar link da tarefa'}
+      aria-label={`Copiar o link de "${t.titulo}"`}
+      onClick={async e => {
+        e.stopPropagation();
+        if (!await copiarLinkDaTarefa(t.id)) return;
+        setCopiado(true);
+        window.setTimeout(() => setCopiado(false), 2000);
+      }}>
+      {copiado ? <IconCheck size={12} /> : <IconLink size={12} />}
+    </button>
+  );
+}
+
+/** Duplicar, nas ações que pairam no card. */
+export function AcaoDuplicar({ t, onDuplicar }: { t: TarefaDoCartao; onDuplicar: () => void }) {
+  return (
+    <button type="button" className="kanban-card-acao"
+      title="Duplicar tarefa" aria-label={`Duplicar "${t.titulo}"`}
+      onClick={e => { e.stopPropagation(); onDuplicar(); }}>
+      <IconDuplicar size={12} />
+    </button>
+  );
+}
 
 export function CartaoDaTarefa({
   t, contexto, pessoas, corDaEtiqueta, concluida, prazoSemCobranca, marcada, aberta, acoes,
