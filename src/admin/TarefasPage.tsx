@@ -41,7 +41,7 @@ import { SkeletonCards, SkeletonTabela } from '../components/Skeleton';
 import { AbasPilula, FaixaDaPagina } from '../components/FaixaDaPagina';
 import { comecarArraste, terminarArraste, useMovimentoDosCartoes, useVagaDaColuna } from '../lib/arrasteDoQuadro';
 import { useSubpagina } from '../lib/subpagina';
-import { esquecerFicha, useFichaNaRota } from '../lib/rotas';
+import { esquecerFicha, lerRota, navegar, useFichaNaRota } from '../lib/rotas';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import {
@@ -1570,6 +1570,40 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     });
   }
 
+  /** Quantas vezes uma tarefa tomou o lugar de outra na ficha aberta. */
+  const [vezDaFicha, setVezDaFicha] = useState(0);
+  /** Abre a tarefa relacionada no lugar desta. O que estava na pausa da
+   *  digitação a ficha que sai grava sozinha. */
+  async function abrirRelacionada(id: number) {
+    // Por cima de outra tela, quem diz qual é a ficha é o endereço.
+    if (soFicha) {
+      const r = lerRota();
+      navegar({ ...r, params: { ...r.params, ficha: `tarefa.${id}` } }, 'replace');
+      return;
+    }
+    let t = tarefas.find(x => x.id === id);
+    if (!t) {
+      // Do arquivo, que não vem na carga: pede ao servidor, como o link faz.
+      const achada = await buscarTarefa(id);
+      const juntos = achada ? juntarTarefas(projetosRef.current, [achada]) : null;
+      const dela = juntos ? tarefasDosProjetos(juntos).find(x => x.id === id) : undefined;
+      if (juntos && dela) {
+        setProjetos(juntos);
+        setContadas(c => new Map(c).set(id, dela));
+        t = dela;
+      }
+    }
+    if (!t) {
+      toast('error', 'Tarefa não encontrada', 'Ela foi excluída, ou é de um projeto que você não vê.');
+      return;
+    }
+    nasceuAssim.current = null;
+    setVezDaFicha(n => n + 1);
+    abrirEdicao(t);
+  }
+  // Fechou de vez: a próxima abre com a entrada de sempre.
+  useEffect(() => { if (!form) setVezDaFicha(0); }, [form]);
+
   // Só a ficha: quando ela fecha, a camada inteira vai junto.
   const fichaJaAbriu = useRef(false);
   useEffect(() => {
@@ -1645,7 +1679,9 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   // A ficha da tarefa: ao lado do quadro em janela larga, como no mockup, e
   // na gaveta por cima nas estreitas, onde nao ha lado para ela.
   const fichaDaTarefa = form && (
-        <FormularioTarefa
+        // A chave troca quando uma relacionada abre no lugar: a ficha guarda o que
+        // já gravou, e herdar isso da anterior gravaria a nova sem ninguém mexer.
+        <FormularioTarefa key={vezDaFicha}
           rascunho={form}
           projetos={projetos}
           etapas={etapas}
@@ -1662,7 +1698,9 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
           onMudar={setForm}
           onFechar={() => void fecharTarefa()}
           onConversaMudou={reconciliar}
-          semEntrada={soFicha}
+          onAbrirTarefa={id => void abrirRelacionada(id)}
+          onRelacionou={() => { nasceuAssim.current = null; }}
+          semEntrada={soFicha || vezDaFicha > 0}
           onSalvar={() => salvar(form)}
           onExcluir={podeExcluir && form.id ? () => {
             const alvo = tarefas.find(x => x.id === form.id);

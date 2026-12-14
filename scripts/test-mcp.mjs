@@ -257,6 +257,33 @@ async function rodar({ O, R, F, H, P, V, C }) {
   const peloConector = await chamarF(ctxDono, 'criar_entrega', { projeto: 'p1', titulo: 'Folha', pontos_focais: ['Kenia'] });
   eq('criar pelo conector grava', await focaisDe(peloConector.id), '["Kenia"]');
 
+  titulo('12. Tarefas relacionadas');
+  const post = (quem, corpo) => H.handleAdminData('POST', new URLSearchParams(), corpo, db, quem);
+  const tarefaEm = async (projeto, nome) => Number((await post(dono, { action: 'salvar_tarefa', projeto_id: projeto, titulo: nome, descricao: '', etiquetas: [] })).body.id);
+  const [t1, t2, t3] = [await tarefaEm('p1', 'Um'), await tarefaEm('p1', 'Dois'), await tarefaEm('p2', 'Três')];
+  const relacionar = (quem, a, b, ligar = true) => post(quem, { action: 'relacionar_tarefas', tarefa_id: a, outra_id: b, ligar });
+  const relacionadas = async (quem, id) => {
+    const r = await H.handleAdminData('GET', new URLSearchParams({ action: 'tarefa_relacionadas', id: String(id) }), {}, db, quem);
+    return r.status === 200 ? r.body.tarefas.map(t => t.titulo).join() : r.status;
+  };
+  await relacionar(dono, t2, t1);
+  await relacionar(dono, t1, t2);
+  await relacionar(dono, t1, t3);
+  eq('a relação aparece de um lado', await relacionadas(dono, t1), 'Dois,Três');
+  eq('e do outro, uma vez só', await relacionadas(dono, t2), 'Um');
+  eq('com ela mesma não', (await relacionar(dono, t1, t1)).status, 400);
+  eq('com tarefa que não existe não', (await relacionar(dono, t1, 99999)).status, 404);
+  eq('membro não lê a de projeto em que não está', await relacionadas(ana, t1), 'Dois');
+  eq('membro não relaciona com a que não vê', (await relacionar(ana, t2, t3)).status >= 400, true);
+  eq('fora da equipe não lê a lista', await relacionadas(bia, t1) >= 400, true);
+  const doCliente = { id: 'cliente:x@x.com', email: '', nome: 'x', foto_url: null, papel: 'membro', cliente: { projetoId: 'p1' } };
+  eq('cliente não lê as relações', await relacionadas(doCliente, t1) >= 400, true);
+  eq('cliente não relaciona', (await relacionar(doCliente, t1, t2)).status >= 400, true);
+  await relacionar(dono, t2, t1, false);
+  eq('desfazer pelo outro lado desfaz', await relacionadas(dono, t1), 'Três');
+  await post(dono, { action: 'excluir_tarefa', id: t3 });
+  eq('excluir a tarefa leva a relação', Number((await db.execute('SELECT COUNT(*) AS n FROM tarefa_relacoes')).rows[0].n), 0);
+
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);
 }

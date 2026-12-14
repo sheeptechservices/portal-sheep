@@ -37,6 +37,7 @@ import { EditorRico } from '../components/EditorRico';
 import { Chip, ChipReuniao } from '../components/VinculoReuniao';
 import { Chave } from '../components/Chave';
 import { ReuniaoModal } from '../components/ReuniaoModal';
+import { SecaoRelacionadas, useTarefasRelacionadas } from './TarefasRelacionadas';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { linkDe } from '../lib/rotas';
 import { diaCurto as fmtDataCurta } from '../lib/datas';
@@ -902,7 +903,8 @@ export const AVISO_DOS_CHAMADOS = 'Os chamados de cliente que geraram alguma del
 
 export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etiquetaPorPapel,
   usuarioId, etq, pessoas, salvando, descricaoCarregando, somenteLeitura, podeComentar, api,
-  onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onVirarChamado, onEntregaCriada, onConversaMudou, embutida, semEntrada,
+  onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onVirarChamado, onEntregaCriada, onConversaMudou,
+  onAbrirTarefa, onRelacionou, embutida, semEntrada,
   externo }: {
   /** A ficha aberta pelo cliente, no quadro do projeto dele: a mesma tarefa,
    *  sem o que é do time - o link, o alfinete e a cópia em markdown, a escolha
@@ -917,6 +919,10 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   embutida?: boolean;
   /** Comentário entrou ou saiu, para o cartão atualizar as contagens dele. */
   onConversaMudou?: () => void;
+  /** Abre outra tarefa no lugar desta: o chip de uma relacionada. */
+  onAbrirTarefa?: (id: number) => void;
+  /** Uma relação entrou: a tarefa recém-criada deixa de estar intacta. */
+  onRelacionou?: () => void;
   /** Recebe a entrega que acabou de nascer pelo seletor, para a tela a pôr na
    *  lista do projeto. Ausente para quem não edita projeto - e aí o seletor não
    *  oferece criar, porque o servidor recusaria. */
@@ -1088,6 +1094,10 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
     });
   })();
   const { toast } = useToast();
+  const nomeDoProjeto = (id: string) => projetos.find(p => p.id === id)?.nome ?? null;
+  const relacionadas = useTarefasRelacionadas({
+    tarefaId: rascunho.id ?? null, api, ativo: !externo, podeEditar: !somenteLeitura, nomeDoProjeto, onRelacionou,
+  });
 
   /** Fixa ou desafixa no gesto; recusado, o alfinete volta e o toast explica. */
   async function alternarFixada() {
@@ -1686,6 +1696,15 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
             </section>
           )}
 
+          {/* Só em tarefa que já existe, como o diário: a relação aponta para o
+              número dela. */}
+          {rascunho.id != null && api && !externo && (
+            <SecaoRelacionadas tarefaId={rascunho.id} lista={relacionadas.lista} projetoId={rascunho.projeto_id}
+              corDaEtapa={s => etapas.find(e => e.nome === s)?.cor} api={api} podeEditar={!somenteLeitura}
+              nomeDoProjeto={nomeDoProjeto}
+              onAlternar={(t, ligar) => void relacionadas.alternar(t, ligar)} onAbrir={onAbrirTarefa} />
+          )}
+
           {/* Só em tarefa que já existe: diário de tarefa não gravada não é
               nada, e o comentário não teria onde pendurar. */}
           {rascunho.id != null && api && (
@@ -1753,6 +1772,8 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   );
   const reuniaoModal = (
     <>
+      {/* O link de outra tarefa escrito num campo daqui: relacionar ou não. */}
+      {relacionadas.pergunta}
       {/* A reunião aberta pelo chip. Fora da gaveta porque é modal central: ela
           cobre a tela, e não o painel. */}
       {reuniaoAberta && api && (
@@ -1777,7 +1798,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   if (embutida) {
     return (
       <aside className={`tarefa-detalhe${saindo ? ' saindo' : ''}`} aria-label="Detalhe da tarefa">
-        <div className="tarefa-detalhe-folha">
+        <div className="tarefa-detalhe-folha" {...relacionadas.observador}>
           {miolo}
         </div>
         {reuniaoModal}
@@ -1794,6 +1815,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
       style={{ zIndex: 10000 }} {...fundo}>
       <div className={`admin-modal painel-gaveta tarefa-central${telaCheia ? ' tela-cheia' : ''}`}
         role="dialog" aria-modal="true"
+        {...relacionadas.observador}
         onClick={e => e.stopPropagation()}>
 
         {miolo}

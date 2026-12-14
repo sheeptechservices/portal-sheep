@@ -291,6 +291,9 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   projeto_acesso_senha: 'projetos:ver',
   salvar_tarefa: 'tarefas:editar',
   excluir_tarefa: 'tarefas:excluir',
+  // As tarefas relacionadas: ver é leitura da ficha, ligar e desligar é edição.
+  tarefa_relacionadas: 'tarefas:ver',
+  relacionar_tarefas: 'tarefas:editar',
   // O diário e a conversa do card: ler é leitura de tarefa, escrever é a
   // permissão própria. Apagar entra em `comentar` porque o servidor limita a
   // quem escreveu, para todo papel.

@@ -2574,6 +2574,21 @@ async function migrarSchema(db: Client) {
                ON reuniao_vinculos (tipo, alvo_id)`);
   } catch { /* índice já existe */ }
 
+  // As tarefas relacionadas. A relação não tem direção: guarda-se uma linha só
+  // por par, com a de menor id na frente, e as duas fichas leem a mesma.
+  await ddl(`
+    CREATE TABLE IF NOT EXISTS tarefa_relacoes (
+      menor_id      INTEGER NOT NULL,
+      maior_id      INTEGER NOT NULL,
+      criado_em     TEXT NOT NULL,
+      criado_por_id TEXT,
+      PRIMARY KEY (menor_id, maior_id)
+    )
+  `);
+  try {
+    await ddl(`CREATE INDEX IF NOT EXISTS idx_tarefa_relacao_maior ON tarefa_relacoes (maior_id)`);
+  } catch { /* índice já existe */ }
+
   // O que o Fireflies devolve além do resumo - tópicos com horário,
   // palavras-chave, itens de ação. JSON num campo só: é conteúdo de leitura,
   // não dado que a casa consulte ou cruze.
@@ -5834,6 +5849,43 @@ async function despacharAdminData(
       return { status: 200, body: { subtarefas: r.rows } };
     }
 
+    // ── Tarefas relacionadas ────────────────────────────────────────────────
+    // Coisa do time: a relação pode apontar para outro projeto, e o cliente no
+    // quadro dele não pode nem saber o nome da tarefa do outro lado.
+    if (action === 'tarefa_relacionadas') {
+      const id = Number(query.get('id') ?? 0);
+      if (!Number.isInteger(id) || id <= 0) return { status: 400, body: { error: 'id ausente.' } };
+      if (usuario?.cliente) return FORA_DO_QUADRO;
+      const barrado = await guardaDaEquipe(db, usuario, id, 'tarefa');
+      if (barrado) return barrado;
+      const r = await db.execute({
+        sql: `SELECT t.id, t.titulo, t.status, t.projeto_id, t.projetos, p.nome AS projeto_nome
+              FROM tarefa_relacoes r
+              JOIN projeto_tarefas t ON t.id = CASE WHEN r.menor_id = ? THEN r.maior_id ELSE r.menor_id END
+              LEFT JOIN projetos p ON p.id = t.projeto_id
+              WHERE r.menor_id = ? OR r.maior_id = ?
+              ORDER BY r.criado_em, t.id`,
+        args: [id, id, id],
+      });
+      // O mesmo corte da listagem: o membro não lê o título da tarefa de um
+      // projeto em que não está, mesmo que alguém a tenha relacionado.
+      const soDaEquipe = papelEfetivo(usuario?.email, usuario?.papel) === 'membro';
+      const meus = soDaEquipe
+        ? new Set([PROJETO_GERAL, ...(await db.execute({
+          sql: 'SELECT projeto_id FROM projeto_equipe WHERE usuario_id = ?', args: [usuario?.id ?? ''],
+        })).rows.map(x => String(x.projeto_id))])
+        : null;
+      return {
+        status: 200,
+        body: {
+          tarefas: r.rows.filter(t => !meus || projetosDaTarefa(t).some(p => meus.has(p))).map(t => ({
+            id: Number(t.id), titulo: String(t.titulo ?? ''), status: String(t.status ?? ''),
+            projeto_id: String(t.projeto_id ?? ''), projeto_nome: t.projeto_nome == null ? null : String(t.projeto_nome),
+          })),
+        },
+      };
+    }
+
     // ── Tarefas, em recorte ─────────────────────────────────────────────────
     // A listagem com filtro que o MCP usa. A da tela vem dentro de `projetos`,
     // que desce o banco inteiro de uma vez; aqui o filtro é no SQL e a resposta
@@ -8926,6 +8978,7 @@ function faltaEmProjeto(p: any): string | null {
       // Sem isto o banco acumula conversa órfã, que ninguém mais alcança.
       await db.execute({ sql: 'DELETE FROM tarefa_eventos WHERE tarefa_id = ?', args: [body.id] });
       await db.execute({ sql: 'DELETE FROM tarefa_subtarefas WHERE tarefa_id = ?', args: [body.id] });
+      await db.execute({ sql: 'DELETE FROM tarefa_relacoes WHERE menor_id = ? OR maior_id = ?', args: [body.id, body.id] });
       const conversas = await db.execute({
         sql: 'SELECT id FROM tarefa_comentarios WHERE tarefa_id = ?', args: [body.id],
       });
@@ -8936,6 +8989,34 @@ function faltaEmProjeto(p: any): string | null {
       }
       await db.execute({ sql: 'DELETE FROM tarefa_comentarios WHERE tarefa_id = ?', args: [body.id] });
       return { status: 200, body: { ok: true } };
+    }
+
+    // Liga ou desliga duas tarefas. Precisa enxergar as duas: relacionar é
+    // mostrar uma na ficha da outra.
+    if (action === 'relacionar_tarefas') {
+      const a = Number(body?.tarefa_id);
+      const b = Number(body?.outra_id);
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a <= 0 || b <= 0) {
+        return { status: 400, body: { error: 'Diga as duas tarefas.' } };
+      }
+      if (a === b) return { status: 400, body: { error: 'Uma tarefa não se relaciona com ela mesma.' } };
+      if (usuario?.cliente) return FORA_DO_QUADRO;
+      for (const id of [a, b]) {
+        const barrado = await guardaDaEquipe(db, usuario, id, 'tarefa');
+        if (barrado) return barrado;
+      }
+      const par = [Math.min(a, b), Math.max(a, b)];
+      if (body?.ligar === false) {
+        await db.execute({ sql: 'DELETE FROM tarefa_relacoes WHERE menor_id = ? AND maior_id = ?', args: par });
+        return { status: 200, body: { ok: true, ligado: false } };
+      }
+      const existem = await db.execute({ sql: 'SELECT COUNT(*) AS n FROM projeto_tarefas WHERE id IN (?, ?)', args: par });
+      if (Number(existem.rows[0]?.n) !== 2) return { status: 404, body: { error: 'Tarefa não encontrada.' } };
+      await db.execute({
+        sql: 'INSERT OR IGNORE INTO tarefa_relacoes (menor_id, maior_id, criado_em, criado_por_id) VALUES (?,?,?,?)',
+        args: [...par, new Date().toISOString(), autorId],
+      });
+      return { status: 200, body: { ok: true, ligado: true } };
     }
 
     // ── Diário e conversa da tarefa ─────────────────────────────────────────

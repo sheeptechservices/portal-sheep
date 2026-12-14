@@ -6508,6 +6508,22 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     prazo: t.prazo ?? '', etiquetas: t.etiquetas,
   }), []);
 
+  /** Quantas vezes uma tarefa tomou o lugar de outra na ficha aberta. */
+  const [vezDaTarefa, setVezDaTarefa] = useState(0);
+  /** Abre a tarefa relacionada no lugar da que está aberta. Aqui todas as
+   *  tarefas já vieram na carga, então não há o que pedir ao servidor. */
+  const abrirRelacionada = useCallback((id: number) => {
+    const t = projetos.flatMap(p => p.tarefas ?? []).find(x => x.id === id);
+    if (!t) {
+      toast('error', 'Tarefa não encontrada', 'Ela foi excluída, ou é de um projeto que você não vê.');
+      return;
+    }
+    setVezDaTarefa(n => n + 1);
+    abrirTarefa(t);
+  }, [projetos, abrirTarefa, toast]);
+  // Fechou de vez: a próxima abre com a entrada de sempre.
+  useEffect(() => { if (!rascunhoTarefa) setVezDaTarefa(0); }, [rascunhoTarefa]);
+
   /** Grava o rascunho inteiro, como faz a tela de Tarefas. Diferente do arraste
    *  no quadro, aqui a pessoa apertou "Salvar": vale o formulário todo. */
   /** Devolve `false` quando não gravou - o painel precisa saber para não dar a
@@ -7711,7 +7727,9 @@ carregando ? (
         )}
 
         {rascunhoTarefa && (
-          <FormularioTarefa
+          // A chave troca quando uma relacionada abre no lugar: ver TarefasPage.
+          <FormularioTarefa key={vezDaTarefa} semEntrada={vezDaTarefa > 0}
+            onAbrirTarefa={abrirRelacionada}
             rascunho={rascunhoTarefa}
             projetos={projetos}
             etapas={etapasTarefa}
