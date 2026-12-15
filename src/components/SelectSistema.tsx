@@ -61,6 +61,8 @@ export function SelectSistema<T extends string>({
   criar?: {
     rotulo: string;
     onCriar: (texto: string) => Promise<boolean>;
+    /** O que o campo de busca diz. Padrão: "Buscar ou criar". */
+    buscar?: string;
     /** Criar sem nome digitado: o clique vai direto ao `onCriar` com o texto
      *  vazio. É para quando criar abre um cadastro próprio, que pergunta o nome
      *  lá dentro - e aí obrigar a digitar antes seria perguntar duas vezes. */
@@ -251,7 +253,7 @@ export function SelectSistema<T extends string>({
           {buscando && (
             <input ref={campoBusca} autoFocus className="form-input" value={busca}
               onChange={e => setBusca(e.target.value)}
-              placeholder={criar ? 'Buscar ou criar' : 'Buscar'}
+              placeholder={criar ? criar.buscar ?? 'Buscar ou criar' : 'Buscar'}
               onKeyDown={e => {
                 if (e.key === 'Escape') { setBusca(''); setAberto(false); }
                 // Enter escolhe a única que sobrou: com a lista já reduzida a

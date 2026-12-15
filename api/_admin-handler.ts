@@ -33,6 +33,7 @@ import {
 import { obterDdl } from './_schema.js';
 import { lerPontosFocais, limparPontosFocais } from '../src/lib/pontosFocais.js';
 import { estadoDoCadastro } from '../src/lib/cadastroCompleto.js';
+import { OUTRO_BANCO } from '../src/lib/bancos.js';
 import { DDL_FILA_DE_EMAILS, enfileirarAvisos, enviarResumosVencidos } from './_resumo-email.js';
 import { DDL_AJUSTES_DO_CHAMADO, lerChamado, registrarChamado } from './_chamados-publico.js';
 import { DDL_LOGOS_DE_CLIENTES, conferirLogo, enderecoDaLogo } from './_logos-de-clientes.js';
@@ -4052,14 +4053,14 @@ const CAMPOS_DO_CADASTRO: Record<string, number> = {
   cep: 8, logradouro: 120, numero: 20, complemento: 60, bairro: 80, cidade: 80, uf: 2,
   nome_completo: 120, cpf: 11, celular: 13, residencial_diferente: 3,
   res_cep: 8, res_logradouro: 120, res_numero: 20, res_complemento: 60, res_bairro: 80, res_cidade: 80, res_uf: 2,
-  banco: 3, agencia: 6, conta: 20, tipo_conta: 10, conta_confirmada: 3, pix_tipo: 10, pix_chave: 140,
+  banco: 3, banco_outro: 80, banco_outro_codigo: 8, agencia: 6, conta: 20, tipo_conta: 10, conta_confirmada: 3, pix_tipo: 10, pix_chave: 140,
   aniversario: 5, presente_preferencia: 20, presente_gostos: 80, camiseta: 3, brinde_diferente: 3,
   brinde_cep: 8, brinde_logradouro: 120, brinde_numero: 20, brinde_complemento: 60,
   brinde_bairro: 80, brinde_cidade: 80, brinde_uf: 2,
   emergencia_nome: 120, emergencia_telefone: 13, emergencia_parentesco: 40,
   cargo_divulgacao: 80,
 };
-const SO_DIGITOS = new Set(['cpf', 'cnpj', 'cep', 'res_cep', 'brinde_cep', 'celular', 'emergencia_telefone', 'agencia']);
+const SO_DIGITOS = new Set(['cpf', 'cnpj', 'cep', 'res_cep', 'brinde_cep', 'celular', 'emergencia_telefone', 'agencia', 'banco_outro_codigo']);
 const UFS_DO_BRASIL = new Set(['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG',
   'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO']);
 const LISTAS_DO_CADASTRO: Record<string, string[]> = {
@@ -4134,6 +4135,11 @@ function conferirCadastro(cru: unknown): { dados: Record<string, string> } | { e
     }
   }
   if (dados.banco && !/^\d{3}$/.test(dados.banco)) return { erro: 'Banco desconhecido.' };
+  // O nome e o número escritos à mão só existem para o banco fora da lista.
+  if (dados.banco !== OUTRO_BANCO) { delete dados.banco_outro; delete dados.banco_outro_codigo; }
+  if (dados.banco_outro_codigo && (![3, 8].includes(dados.banco_outro_codigo.length) || dados.banco_outro_codigo === OUTRO_BANCO)) {
+    return { erro: 'O número do banco tem 3 dígitos, ou 8 quando é o ISPB.' };
+  }
   if ((dados.banco || dados.agencia || dados.conta) && dados.conta_confirmada !== 'sim') {
     return { erro: 'Confirme que a conta bancária está em nome do CNPJ informado.' };
   }
@@ -4797,7 +4803,8 @@ async function despacharAdminData(
       const tipos = new Set(arquivos.rows.map(a => String(a.tipo)));
       return {
         status: 200,
-        body: estadoDoCadastro(c => !!String(dados[c] ?? '').trim(), t => tipos.has(t), dados.residencial_diferente === 'sim'),
+        body: estadoDoCadastro(c => !!String(dados[c] ?? '').trim(), t => tipos.has(t),
+          { residencialDiferente: dados.residencial_diferente === 'sim', outroBanco: dados.banco === OUTRO_BANCO }),
       };
     }
 

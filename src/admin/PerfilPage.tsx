@@ -14,7 +14,7 @@ import {
   SO_DIGITOS, TIPOS_CONTA, TIPOS_EMPRESA, TIPOS_PIX, VAZIO, alternarGosto, gostosDe, mascaraPix, paraTela,
   type ArquivoDoCadastro, type Cadastro, type CampoCadastro, type TipoDeArquivo,
 } from '../lib/cadastro';
-import { BANCOS } from '../lib/bancos';
+import { BANCOS, OUTRO_BANCO, bancoDoCodigo } from '../lib/bancos';
 import { CAMPOS_DA_FINALIDADE, type Finalidade } from '../lib/privacidade';
 import { BlocoDeTermos, type EstadoDePrivacidade } from './Privacidade';
 import { SegSwitch } from '../components/SegSwitch';
@@ -314,6 +314,7 @@ function paraGravar(c: Cadastro): Cadastro {
   const g = { ...VAZIO };
   for (const k of CAMPOS) g[k] = SO_DIGITOS.includes(k) ? digitos(c[k]) : c[k].trim();
   if (g.presente_preferencia !== 'sheep') g.presente_gostos = '';
+  if (g.banco !== OUTRO_BANCO) { g.banco_outro = ''; g.banco_outro_codigo = ''; }
   return g;
 }
 
@@ -347,6 +348,10 @@ function errosDo(c: Cadastro): Partial<Record<CampoCadastro, string>> {
   if (c.aniversario.trim() && !aniversarioValido(c.aniversario.trim())) e.aniversario = 'Use dia e mês, como 15/03.';
   if ((c.banco || c.agencia.trim() || c.conta.trim()) && c.conta_confirmada !== 'sim') {
     e.conta_confirmada = 'Confirme que a conta está em nome do CNPJ.';
+  }
+  const numero = digitos(c.banco_outro_codigo);
+  if (c.banco === OUTRO_BANCO && numero && ((numero.length !== 3 && numero.length !== 8) || numero === OUTRO_BANCO)) {
+    e.banco_outro_codigo = 'São 3 números, ou 8 quando é o ISPB.';
   }
   if (c.pix_tipo === 'cpf') e.pix_tipo = 'A chave precisa ser da empresa: escolha outro tipo.';
   const chave = c.pix_chave.trim();
@@ -525,10 +530,20 @@ export default function PerfilPage({ token }: { token: string }) {
   // digitação, e o que está fora do formato ainda não vale.
   const { feitos: completos, total: totalExigido, percentual } = estadoDoCadastro(
     k => !!gravar_[k as CampoCadastro] && !erros[k as CampoCadastro],
-    t => arquivos.some(a => a.tipo === t), form.residencial_diferente === 'sim');
+    t => arquivos.some(a => a.tipo === t),
+    { residencialDiferente: form.residencial_diferente === 'sim', outroBanco: form.banco === OUTRO_BANCO });
 
   const set = (k: CampoCadastro) => (v: string) => setForm(f => ({ ...f, [k]: v }));
   const tocar = (k: CampoCadastro) => () => setTocados(t => (t.has(k) ? t : new Set(t).add(k)));
+  /** A lista inteira, com o nome oficial embaixo de quem é conhecido por outro.
+   *  "Outro banco" só entra quando é o escolhido: para chegar nele, o caminho é
+   *  o pé da lista, depois de procurar. */
+  const opcoesDeBanco = useMemo(() => [
+    ...(form.banco === OUTRO_BANCO ? [{ valor: OUTRO_BANCO, label: 'Outro banco' }] : []),
+    ...BANCOS.map(b => ({
+      valor: b.codigo, label: `${b.codigo} - ${b.nome}`, descricao: b.nome === b.oficial ? undefined : b.oficial,
+    })),
+  ], [form.banco]);
   const erroDe = (k: CampoCadastro) => ((tocados.has(k) || tentouGravar) ? erros[k] : undefined);
 
   /** CEP completo e diferente do último: procura o endereço nas três bases, em
@@ -575,6 +590,18 @@ export default function PerfilPage({ token }: { token: string }) {
       void procurarCep('', cepDoCnpj);
     }
   }
+  /** O número do banco escrito à mão. Se ele é de um banco da lista, o campo
+   *  Banco passa a ser esse: a pessoa só não o tinha achado pelo nome. Conferido
+   *  ao sair do campo, e não a cada tecla: os três primeiros números de um ISPB
+   *  também podem ser o código de outro banco. */
+  function conferirNumeroDoBanco() {
+    tocar('banco_outro_codigo')();
+    const daLista = bancoDoCodigo(digitos(form.banco_outro_codigo));
+    if (form.banco !== OUTRO_BANCO || !daLista) return;
+    setForm(f => ({ ...f, banco: daLista.codigo, banco_outro: '', banco_outro_codigo: '' }));
+    toast('success', 'Este banco está na lista', `${daLista.codigo} - ${daLista.nome} ficou escolhido.`);
+  }
+
   function mudarCnpj(v: string) {
     const m = mascaraCnpj(v);
     set('cnpj')(m);
@@ -960,13 +987,43 @@ export default function PerfilPage({ token }: { token: string }) {
                 </Secao>
 
                 <Secao id="pagamento" icone={<IconMoney size={15} />} titulo="Pagamento" nota="A conta da empresa, para os pagamentos.">
-                  <Campo rotulo="Banco" largura={6}>
-                    <SelectSistema valor={form.banco} onChange={set('banco')} placeholder="Escolha o banco"
-                      opcoes={BANCOS.map(b => ({ valor: b.codigo, label: b.codigo === '000' ? b.nome : `${b.codigo} - ${b.nome}` }))} />
-                  </Campo>
-                  <Campo rotulo="Tipo de conta" largura={6}>
-                    <SelectSistema valor={form.tipo_conta} onChange={set('tipo_conta')} placeholder="Escolha" opcoes={TIPOS_CONTA} />
-                  </Campo>
+                  <div className="perfil-campo l12 perfil-abre">
+                    <div className="perfil-campos">
+                      <Campo rotulo="Banco" largura={6}>
+                        <SelectSistema valor={form.banco} onChange={set('banco')} placeholder="Escolha o banco"
+                          classeLista="lista-de-bancos" opcoes={opcoesDeBanco}
+                          criar={{
+                            rotulo: 'Não achei o meu banco', semNome: true, buscar: 'Nome ou número do banco',
+                            onCriar: async nome => {
+                              setForm(f => ({ ...f, banco: OUTRO_BANCO, banco_outro: nome || f.banco_outro }));
+                              return true;
+                            },
+                          }} />
+                      </Campo>
+                      <Campo rotulo="Tipo de conta" largura={6}>
+                        <SelectSistema valor={form.tipo_conta} onChange={set('tipo_conta')} placeholder="Escolha" opcoes={TIPOS_CONTA} />
+                      </Campo>
+                    </div>
+                    {/* O banco fora da lista: o nome e o número, que é com eles que o
+                        pagamento acha a conta. */}
+                    <div className={`revelar${form.banco === OUTRO_BANCO ? ' aberto' : ''}`}>
+                      <div><div className="perfil-campos">
+                        <Campo rotulo="Nome do banco" largura={6}>
+                          <input className="form-input" value={form.banco_outro} maxLength={80}
+                            tabIndex={form.banco === OUTRO_BANCO ? 0 : -1} placeholder="Como aparece no app"
+                            onChange={e => set('banco_outro')(e.target.value)} />
+                        </Campo>
+                        <Campo rotulo="Número do banco" largura={6} erro={erroDe('banco_outro_codigo')}
+                          dica="Os 3 números do banco. Se ele não tiver, os 8 do ISPB, que ficam junto dos dados da conta no app."
+                          onBlur={conferirNumeroDoBanco}>
+                          <input className={`form-input${erroDe('banco_outro_codigo') ? ' error' : ''}`} inputMode="numeric"
+                            value={form.banco_outro_codigo} maxLength={8} placeholder="3 ou 8 números"
+                            tabIndex={form.banco === OUTRO_BANCO ? 0 : -1}
+                            onChange={e => set('banco_outro_codigo')(digitos(e.target.value))} />
+                        </Campo>
+                      </div></div>
+                    </div>
+                  </div>
                   <Campo rotulo="Agência" largura={4}>
                     <input className="form-input" inputMode="numeric" value={form.agencia} maxLength={6} placeholder="0000"
                       onChange={e => set('agencia')(digitos(e.target.value))} />

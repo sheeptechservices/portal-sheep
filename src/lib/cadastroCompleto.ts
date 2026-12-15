@@ -33,6 +33,8 @@ const PASSOS: readonly Passo[] = [
 ];
 /** O endereço residencial entra só quando é diferente do fiscal. */
 const RESIDENCIAIS = ['res_cep', 'res_logradouro', 'res_numero', 'res_bairro', 'res_cidade', 'res_uf'];
+/** O banco fora da lista vem com o nome e o número escritos por extenso. */
+const OUTRO_BANCO = ['banco_outro', 'banco_outro_codigo'];
 
 export interface PassoDoCadastro { id: IdDoPasso; titulo: string; faltam: number; total: number; arquivo: boolean }
 export interface EstadoDoCadastro { passos: PassoDoCadastro[]; feitos: number; total: number; percentual: number; completo: boolean }
@@ -44,10 +46,14 @@ export interface EstadoDoCadastro { passos: PassoDoCadastro[]; feitos: number; t
  * formato não conta; no servidor, o que está gravado já passou pela conferência.
  */
 export function estadoDoCadastro(
-  temCampo: (campo: string) => boolean, temArquivo: (tipo: string) => boolean, residencialDiferente: boolean,
+  temCampo: (campo: string) => boolean, temArquivo: (tipo: string) => boolean,
+  /** As respostas que pedem campos a mais. */
+  quando: { residencialDiferente: boolean; outroBanco: boolean },
 ): EstadoDoCadastro {
   const passos = PASSOS.map(p => {
-    const campos = [...(p.campos ?? []), ...(p.id === 'responsavel' && residencialDiferente ? RESIDENCIAIS : [])];
+    const campos = [...(p.campos ?? []),
+      ...(p.id === 'responsavel' && quando.residencialDiferente ? RESIDENCIAIS : []),
+      ...(p.id === 'pagamento' && quando.outroBanco ? OUTRO_BANCO : [])];
     const total = p.arquivo ? 1 : campos.length;
     const feitos = p.arquivo ? Number(temArquivo(p.arquivo)) : campos.filter(temCampo).length;
     return { id: p.id, titulo: p.titulo, faltam: total - feitos, total, arquivo: !!p.arquivo };

@@ -28,7 +28,7 @@ export const CAMPOS = [
   'nome_completo', 'cpf', 'celular', 'residencial_diferente',
   'res_cep', 'res_logradouro', 'res_numero', 'res_complemento', 'res_bairro', 'res_cidade', 'res_uf',
   // 3. Pagamento
-  'banco', 'agencia', 'conta', 'tipo_conta', 'conta_confirmada', 'pix_tipo', 'pix_chave',
+  'banco', 'banco_outro', 'banco_outro_codigo', 'agencia', 'conta', 'tipo_conta', 'conta_confirmada', 'pix_tipo', 'pix_chave',
   // 6. Presentes (opcional)
   'aniversario', 'presente_preferencia', 'presente_gostos', 'camiseta', 'brinde_diferente',
   'brinde_cep', 'brinde_logradouro', 'brinde_numero', 'brinde_complemento', 'brinde_bairro', 'brinde_cidade', 'brinde_uf',
@@ -44,7 +44,7 @@ export const VAZIO = Object.fromEntries(CAMPOS.map(c => [c, ''])) as Cadastro;
 
 /** Vão gravados só com os dígitos; na tela, com a máscara. */
 export const SO_DIGITOS: CampoCadastro[] = [
-  'cpf', 'cnpj', 'cep', 'res_cep', 'brinde_cep', 'celular', 'emergencia_telefone', 'agencia',
+  'cpf', 'cnpj', 'cep', 'res_cep', 'brinde_cep', 'celular', 'emergencia_telefone', 'agencia', 'banco_outro_codigo',
 ];
 
 export const TIPOS_EMPRESA = ['MEI', 'ME', 'EPP', 'LTDA', 'SLU', 'Outro'];
@@ -113,7 +113,8 @@ export const SECOES: { titulo: string; finalidade?: 'presentes' | 'emergencia' |
     ['res_complemento', 'Complemento'], ['res_bairro', 'Bairro'], ['res_cidade', 'Cidade'], ['res_uf', 'Estado'],
   ] },
   { titulo: 'Pagamento', campos: [
-    ['banco', 'Banco'], ['agencia', 'Agência'], ['conta', 'Conta'], ['tipo_conta', 'Tipo de conta'],
+    ['banco', 'Banco'], ['banco_outro', 'Nome do banco'], ['banco_outro_codigo', 'Número do banco'],
+    ['agencia', 'Agência'], ['conta', 'Conta'], ['tipo_conta', 'Tipo de conta'],
     ['conta_confirmada', 'Conta em nome do CNPJ'], ['pix_tipo', 'Tipo de chave Pix'], ['pix_chave', 'Chave Pix'],
   ] },
   { titulo: 'Presentes', finalidade: 'presentes', campos: [

@@ -1,44 +1,46 @@
 // ─────────────────────────────────────────────────────────────────────────────
-//  Os bancos do campo de pagamento do cadastro, com o código de compensação.
-//  Os que o time usa de verdade (os digitais e os grandes), e não a lista
-//  inteira do Banco Central: com trezentas linhas, achar o próprio banco vira
-//  trabalho. O que faltar entra aqui.
+//  Os bancos do campo de pagamento do cadastro.
+//
+//  A lista é a do Banco Central, inteira (`bancosDoBancoCentral.ts`, refeita por
+//  `npm run bancos`). Aqui fica só o que a fonte não tem: o nome pelo qual cada
+//  banco é conhecido. Ninguém procura "Nu Pagamentos S.A. - Instituição de
+//  Pagamento", procura Nubank - e quem tem nome conhecido vem primeiro.
 // ─────────────────────────────────────────────────────────────────────────────
+import { BANCOS_DO_BANCO_CENTRAL } from './bancosDoBancoCentral.js';
 
-export const BANCOS: { codigo: string; nome: string }[] = [
-  { codigo: '001', nome: 'Banco do Brasil' },
-  { codigo: '033', nome: 'Santander' },
-  { codigo: '077', nome: 'Inter' },
-  { codigo: '104', nome: 'Caixa Econômica Federal' },
-  { codigo: '208', nome: 'BTG Pactual' },
-  { codigo: '212', nome: 'Banco Original' },
-  { codigo: '237', nome: 'Bradesco' },
-  { codigo: '260', nome: 'Nubank' },
-  { codigo: '290', nome: 'PagBank' },
-  { codigo: '323', nome: 'Mercado Pago' },
-  { codigo: '336', nome: 'C6 Bank' },
-  { codigo: '341', nome: 'Itaú' },
-  { codigo: '380', nome: 'PicPay' },
-  { codigo: '403', nome: 'Cora' },
-  { codigo: '422', nome: 'Safra' },
-  { codigo: '536', nome: 'Neon' },
-  { codigo: '623', nome: 'Pan' },
-  { codigo: '633', nome: 'Rendimento' },
-  { codigo: '637', nome: 'Sofisa' },
-  { codigo: '655', nome: 'Votorantim (BV)' },
-  { codigo: '748', nome: 'Sicredi' },
-  { codigo: '756', nome: 'Sicoob' },
-  { codigo: '084', nome: 'Uniprime' },
-  { codigo: '085', nome: 'Ailos' },
-  { codigo: '133', nome: 'Cresol' },
-  { codigo: '197', nome: 'Stone' },
-  { codigo: '274', nome: 'BMP Money Plus' },
-  { codigo: '461', nome: 'Asaas' },
-  { codigo: '000', nome: 'Outro banco' },
-];
+const CONHECIDOS: Record<string, string> = {
+  '001': 'Banco do Brasil', '003': 'Banco da Amazônia', '004': 'Banco do Nordeste', '021': 'Banestes',
+  '023': 'Conta Simples', '033': 'Santander', '037': 'Banpará', '041': 'Banrisul', '047': 'Banese',
+  '069': 'Crefisa', '070': 'BRB', '077': 'Inter', '079': 'PicPay Bank', '082': 'Topázio', '084': 'Sisprime',
+  '085': 'Ailos', '099': 'Uniprime', '102': 'XP Investimentos', '104': 'Caixa Econômica Federal', '121': 'Agibank',
+  '125': 'Genial', '133': 'Cresol', '136': 'Unicred', '174': 'Pefisa (Pernambucanas)', '197': 'Stone',
+  '208': 'BTG Pactual', '212': 'Banco Original', '218': 'BS2', '237': 'Bradesco', '246': 'ABC Brasil',
+  '260': 'Nubank', '290': 'PagBank (PagSeguro)', '301': 'Dock', '318': 'BMG', '323': 'Mercado Pago',
+  '329': 'QI Tech', '335': 'Digio', '336': 'C6 Bank', '341': 'Itaú', '348': 'Banco XP', '364': 'Efí (Gerencianet)',
+  '380': 'PicPay', '383': 'Ebanx', '389': 'Mercantil', '396': 'MagaluPay', '401': 'Iugu', '403': 'Cora',
+  '404': 'SumUp', '413': 'Banco BV', '422': 'Safra', '450': 'FitBank', '461': 'Asaas', '509': 'Celcoin',
+  '536': 'Neon', '542': 'InfinitePay (CloudWalk)', '595': 'iFood Pago', '620': 'Revolut', '623': 'Pan',
+  '633': 'Rendimento', '634': 'Tribanco (Triângulo)', '637': 'Sofisa', '655': 'Votorantim', '665': 'Stark Bank',
+  '707': 'Daycoval', '748': 'Sicredi', '756': 'Sicoob', '769': '99Pay',
+};
+
+/** O valor do campo quando o banco não está na lista: aí a pessoa escreve o
+ *  nome e o número dele (`banco_outro` e `banco_outro_codigo`). */
+export const OUTRO_BANCO = '000';
+
+export interface Banco { codigo: string; nome: string; oficial: string }
+
+/** Os conhecidos primeiro, e cada grupo em ordem alfabética. */
+export const BANCOS: readonly Banco[] = BANCOS_DO_BANCO_CENTRAL
+  .map(([codigo, oficial]) => ({ codigo, oficial, nome: CONHECIDOS[codigo] ?? oficial }))
+  .sort((a, b) => Number(!CONHECIDOS[a.codigo]) - Number(!CONHECIDOS[b.codigo]) || a.nome.localeCompare(b.nome, 'pt-BR'));
+
+const POR_CODIGO = new Map(BANCOS.map(b => [b.codigo, b]));
+export const bancoDoCodigo = (codigo: string): Banco | undefined => POR_CODIGO.get(codigo);
 
 /** "260 - Nubank", para ler na ficha. */
 export function nomeDoBanco(codigo: string): string {
-  const b = BANCOS.find(x => x.codigo === codigo);
-  return b ? (b.codigo === '000' ? b.nome : `${b.codigo} - ${b.nome}`) : codigo;
+  if (codigo === OUTRO_BANCO) return 'Outro banco';
+  const b = POR_CODIGO.get(codigo);
+  return b ? `${b.codigo} - ${b.nome}` : codigo;
 }

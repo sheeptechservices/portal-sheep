@@ -24174,6 +24174,9 @@ td .selo-chamado { margin-left: 6px; }
    buraco. Em painel estreito, os curtos dobram e depois tudo vira coluna. */
 .perfil-campos { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px 14px; }
 .perfil-campo { min-width: 0; }
+/* Campos que abrem outros logo abaixo, numa célula só da grade: como linha
+   própria, o bloco fechado ainda somaria um vão, e o espaço sairia dobrado. */
+.perfil-abre > .revelar > div > :first-child { padding-top: 12px; }
 .perfil-campo.l3 { grid-column: span 3; }
 .perfil-campo.l4 { grid-column: span 4; }
 .perfil-campo.l5 { grid-column: span 5; }
@@ -26664,3 +26667,23 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
   .balao-cadastro, .balao-cadastro.saindo { animation: none; }
   .balao-cadastro-seta, .balao-cadastro-barra > span { transition: none; }
 }
+
+/* A lista de bancos: os nomes oficiais passam de cem letras, e sem teto a lista
+   cresceria com o maior deles até cobrir a tela. */
+.lista-de-bancos { max-width: min(460px, calc(100vw - 20px)); }
+.lista-de-bancos .status-select-option > span { min-width: 0; }
+.lista-de-bancos .select-opcao-descricao { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* São centenas de linhas: a busca e a saída para quem não achou ficam paradas
+   nas duas pontas, e só os bancos rolam. O campo de vidro dos painéis é
+   translúcido: aqui ele ganha um fundo cheio por baixo (daí o `!important`,
+   que é o da regra de lá), e a sombra de cima cobre a folga da lista. */
+.status-select-dropdown.lista-de-bancos > .form-input {
+  position: sticky; top: 0; z-index: 1;
+  background: linear-gradient(var(--campo-vidro), var(--campo-vidro)), var(--white) !important;
+  box-shadow: 0 -6px 0 3px var(--white) !important;
+}
+.status-select-dropdown.lista-de-bancos > .form-input:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--gray2) 16%, transparent), 0 -6px 0 3px var(--white) !important;
+}
+.lista-de-bancos > .select-criar { position: sticky; bottom: -6px; z-index: 1; background: var(--white); }
+.lista-de-bancos > .select-criar:hover:not(:disabled), .lista-de-bancos > .select-criar:focus-visible { background: var(--bg); }

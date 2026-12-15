@@ -4,6 +4,7 @@ import { useAuth, useToast, iniciais } from './AdminApp';
 import { IconCheck, IconCheckCircle, IconDownload, IconLink, IconSave, IconX } from '../components/icons';
 import { rotuloPapel } from './papeis';
 import { tempoRelativo } from '../lib/datas';
+import { OUTRO_BANCO } from '../lib/bancos';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { linkDe } from '../lib/rotas';
@@ -59,6 +60,7 @@ const SITUACOES = ['Ativo', 'Inativo', 'Encerrado'];
 function campoVisivel(c: Cadastro, campo: CampoCadastro) {
   if (campo.startsWith('res_')) return c.residencial_diferente === 'sim';
   if (campo.startsWith('brinde_') && campo !== 'brinde_diferente') return c.brinde_diferente === 'sim';
+  if (campo.startsWith('banco_outro')) return c.banco === OUTRO_BANCO;
   if (campo === 'presente_gostos') return c.presente_preferencia === 'sheep';
   return true;
 }
