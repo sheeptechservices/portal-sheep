@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@libsql/client';
-import { validateAdminSession } from './_admin-handler.js';
+import { sessaoDoPedido } from './_sessao.js';
 import { getQuery } from './_query.js';
 
 function getDb() {
@@ -14,9 +14,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   const db = getDb();
-  const sessionToken = String(req.headers['x-admin-session'] ?? '');
-  const valid = await validateAdminSession(db, sessionToken).catch(() => false);
-  if (!valid) return res.status(401).json({ error: 'Unauthorized' });
+  if (!await sessaoDoPedido(db, req).catch(() => null)) return res.status(401).json({ error: 'Unauthorized' });
 
   const id = getQuery(req).get('id') ?? undefined;
 

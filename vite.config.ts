@@ -263,230 +263,46 @@ export default defineConfig(({ mode }) => {
             })
           })
 
-          // /api/admin-data - all admin CRUD (uses shared _admin-handler)
+          // /api/admin-data - o mesmo handler que a Vercel executa, com um `res` de
+          // mentira. Até 12/2026 era uma cópia escrita à mão, e cada mudança de
+          // entrada ou de sessão precisava ser feita duas vezes.
           server.middlewares.use((req: IncomingMessage, res: ServerResponse, next: () => void) => {
             const url = new URL(req.url ?? '/', `http://localhost`)
             if (!url.pathname.startsWith('/api/admin-data')) return next()
 
-            let body = ''
-            req.on('data', (chunk: Buffer) => { body += chunk.toString() })
+            const pedacos: Buffer[] = []
+            req.on('data', (chunk: Buffer) => { pedacos.push(chunk) })
             req.on('end', async () => {
-              res.setHeader('Content-Type', 'application/json')
               try {
-                const { createClient } = await import('@libsql/client')
-                const db = createClient({ url: env.TURSO_DATABASE_URL, authToken: env.TURSO_AUTH_TOKEN })
-                const { handleAdminData, createAdminSession, getAdminSession, deleteAdminSession, checkLoginRateLimit, recordFailedLogin, clearLoginAttempts, upsertUsuarioGoogle, registrarAuditoria, usuarioPorSenha, donoDoTokenSenha, usarTokenSenha } = await import('./api/_admin-handler')
-                const qs = new URLSearchParams(url.search)
-                const parsed = body ? JSON.parse(body) : {}
-                const bodyAction = req.method === 'POST' ? (parsed?.action ?? '') : ''
-
-                // Entrada por senha compartilhada removida em 28/08/2026 - espelha
-                // api/admin-data.ts.
-                if (bodyAction === 'login') {
-                  res.statusCode = 410
-                  res.end(JSON.stringify({ error: 'A entrada por senha compartilhada foi desativada.' }))
-                  return
+                // Na Vercel as variáveis já nascem em `process.env`; aqui vêm do `.env`.
+                for (const [k, v] of Object.entries(env)) process.env[k] ??= v
+                const { default: handler } = await import('./api/admin-data')
+                const corpo = Buffer.concat(pedacos).toString('utf8')
+                let status = 200
+                const falso = {
+                  setHeader: (k: string, v: string | string[]) => { res.setHeader(k, v); return falso },
+                  status: (s: number) => { status = s; return falso },
+                  json: (b: unknown) => {
+                    res.statusCode = status
+                    res.setHeader('Content-Type', 'application/json')
+                    res.end(JSON.stringify(b))
+                    return falso
+                  },
+                  // O áudio da narração sai em bytes.
+                  send: (b: Buffer | string) => { res.statusCode = status; res.end(b); return falso },
+                  end: (b?: Buffer | string) => { res.statusCode = status; res.end(b); return falso },
                 }
-
-                // E-mail e senha do convidado - espelha api/admin-data.ts.
-                if (bodyAction === 'login-senha') {
-                  const ip = String(
-                    (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() ??
-                    req.socket?.remoteAddress ??
-                    '0.0.0.0'
-                  )
-                  if (await checkLoginRateLimit(db, ip)) {
-                    res.statusCode = 429
-                    res.end(JSON.stringify({ error: 'Muitas tentativas incorretas. Aguarde 15 minutos.' }))
-                    return
-                  }
-                  const email = String(parsed?.email ?? '').trim().toLowerCase()
-                  const senha = String(parsed?.senha ?? '')
-                  const usuario = email && senha ? await usuarioPorSenha(db, email, senha) : null
-                  if (!usuario) {
-                    await recordFailedLogin(db, ip)
-                    res.statusCode = 401
-                    res.end(JSON.stringify({ error: 'E-mail ou senha incorretos.' }))
-                    return
-                  }
-                  await clearLoginAttempts(db, ip)
-                  const token = await createAdminSession(db, usuario.id)
-                  await registrarAuditoria(db, usuario, 'login-senha', usuario.email)
-                  res.end(JSON.stringify({ token, usuario }))
-                  return
-                }
-
-                // Login com o Google - espelha api/admin-data.ts
-                if (bodyAction === 'login-google') {
-                  const ip = String(
-                    (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() ??
-                    req.socket?.remoteAddress ??
-                    '0.0.0.0'
-                  )
-                  const blocked = await checkLoginRateLimit(db, ip)
-                  if (blocked) {
-                    res.statusCode = 429
-                    res.end(JSON.stringify({ error: 'Muitas tentativas incorretas. Aguarde 15 minutos.' }))
-                    return
-                  }
-                  const { configGoogle, trocarCodigoGoogle, verificarIdTokenGoogle } = await import('./api/_google-auth')
-                  const cfg = configGoogle(env)
-                  if (!cfg.clientId) {
-                    res.statusCode = 503
-                    res.end(JSON.stringify({ error: 'Login com o Google não está configurado.' }))
-                    return
-                  }
-                  try {
-                    const codigo = String(parsed?.code ?? '')
-                    let idToken = String(parsed?.credential ?? '')
-                    let accessToken: string | null = null
-                    if (codigo) {
-                      const tokens = await trocarCodigoGoogle(codigo, cfg)
-                      idToken = tokens.idToken
-                      accessToken = tokens.accessToken
-                    }
-                    const conta = await verificarIdTokenGoogle(idToken, cfg)
-                    const usuario = await upsertUsuarioGoogle(db, conta, accessToken)
-                    await clearLoginAttempts(db, ip)
-                    const token = await createAdminSession(db, usuario.id)
-                    await registrarAuditoria(db, usuario, 'login-google', usuario.email)
-                    console.log('[admin-data] login-google ok:', usuario.email)
-                    res.statusCode = 200
-                    res.end(JSON.stringify({ token, usuario }))
-                  } catch (err) {
-                    console.warn('[admin-data] login-google recusado:', (err as Error).message)
-                    await recordFailedLogin(db, ip)
-                    res.statusCode = 401
-                    res.end(JSON.stringify({ error: 'Esta conta Google não tem acesso.' }))
-                  }
-                  return
-                }
-
-                // A voz das apresentações, sem sessão - espelha api/admin-data.ts.
-                if (req.method === 'GET' && qs.get('narracao')) {
-                  const { audioDoTrecho } = await import('./api/_narracao')
-                  const audio = await audioDoTrecho(db, qs.get('narracao') ?? '')
-                  if (!audio) { res.statusCode = 404; res.end(); return }
-                  res.setHeader('Content-Type', 'audio/mpeg')
-                  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
-                  res.end(audio)
-                  return
-                }
-                if (bodyAction === 'voz-ticket') {
-                  const { queimarTicket } = await import('./api/_narracao')
-                  const ok = await queimarTicket(db, parsed?.ticket)
-                  res.statusCode = ok ? 200 : 403
-                  res.end(JSON.stringify({ ok }))
-                  return
-                }
-                if (bodyAction === 'narracao-duracoes') {
-                  const { duracoesDosTrechos } = await import('./api/_narracao')
-                  res.end(JSON.stringify({ duracoes: await duracoesDosTrechos(db, parsed?.chaves) }))
-                  return
-                }
-
-                // A proposta aberta pelo link - espelha api/admin-data.ts.
-                if (bodyAction === 'proposta-publica') {
-                  const { propostaPublica } = await import('./api/_proposta-publica')
-                  const proposta = await propostaPublica(db, String(parsed?.token ?? ''))
-                  res.setHeader('Cache-Control', 'no-store')
-                  if (!proposta) {
-                    res.statusCode = 404
-                    res.end(JSON.stringify({ error: 'Esta proposta não está mais disponível.' }))
-                    return
-                  }
-                  res.end(JSON.stringify(proposta))
-                  return
-                }
-                if (bodyAction === 'proposta-publica-parte') {
-                  const { partePublica } = await import('./api/_proposta-publica')
-                  const base64 = await partePublica(db, String(parsed?.token ?? ''), Number(parsed?.ordem))
-                  res.setHeader('Cache-Control', 'no-store')
-                  if (base64 == null) {
-                    res.statusCode = 404
-                    res.end(JSON.stringify({ error: 'Esta proposta não está mais disponível.' }))
-                    return
-                  }
-                  res.end(JSON.stringify({ base64 }))
-                  return
-                }
-
-                // O convite de criar a senha - espelha api/admin-data.ts.
-                if (bodyAction === 'senha-token-info') {
-                  const dono = await donoDoTokenSenha(db, String(parsed?.token ?? ''))
-                  if (!dono) {
-                    res.statusCode = 410
-                    res.end(JSON.stringify({ error: 'Este link não vale mais. Peça um novo ao time.' }))
-                    return
-                  }
-                  res.end(JSON.stringify({ nome: dono.nome, email: dono.email }))
-                  return
-                }
-
-                if (bodyAction === 'senha-token-usar') {
-                  const ip = String(
-                    (req.headers['x-forwarded-for'] as string)?.split(',')[0].trim() ??
-                    req.socket?.remoteAddress ??
-                    '0.0.0.0'
-                  )
-                  if (await checkLoginRateLimit(db, ip)) {
-                    res.statusCode = 429
-                    res.end(JSON.stringify({ error: 'Muitas tentativas. Aguarde 15 minutos.' }))
-                    return
-                  }
-                  const r = await usarTokenSenha(db, String(parsed?.token ?? ''), String(parsed?.senha ?? ''))
-                  if (!r.ok) {
-                    await recordFailedLogin(db, ip)
-                    res.statusCode = 400
-                    res.end(JSON.stringify({ error: r.erro }))
-                    return
-                  }
-                  await clearLoginAttempts(db, ip)
-                  const token = await createAdminSession(db, r.usuario.id)
-                  await registrarAuditoria(db, r.usuario, 'senha-criada-por-link', r.usuario.email)
-                  res.end(JSON.stringify({ token, usuario: r.usuario }))
-                  return
-                }
-
-                // Validate session
-                const sessionToken = String(req.headers['x-admin-session'] ?? '')
-                if (!sessionToken) {
-                  res.statusCode = 401
-                  res.end(JSON.stringify({ error: 'Unauthorized' }))
-                  return
-                }
-                const sessao = await getAdminSession(db, sessionToken).catch(() => null)
-                if (!sessao) {
-                  res.statusCode = 401
-                  res.end(JSON.stringify({ error: 'Sessão expirada.' }))
-                  return
-                }
-
-                // Logout
-                if (bodyAction === 'logout') {
-                  await deleteAdminSession(db, sessionToken).catch(() => {})
-                  res.statusCode = 200
-                  res.end(JSON.stringify({ ok: true }))
-                  return
-                }
-
-                process.env.RESEND_API_KEY     = process.env.RESEND_API_KEY     ?? env.RESEND_API_KEY
-                process.env.RESEND_FROM_EMAIL  = process.env.RESEND_FROM_EMAIL  ?? env.RESEND_FROM_EMAIL
-                // Chave-mestra p/ criptografar credenciais de integração (cofre no banco)
-                process.env.APP_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY ?? env.APP_ENCRYPTION_KEY
-                process.env.D4SIGN_CRYPT_KEY   = process.env.D4SIGN_CRYPT_KEY   ?? env.D4SIGN_CRYPT_KEY
-                process.env.ANTHROPIC_API_KEY  = process.env.ANTHROPIC_API_KEY  ?? env.ANTHROPIC_API_KEY
-                // Credenciais/produtos da DEPS - para a action deps_config refletir o estado real no dev local
-                process.env.DEPS_EMAIL         = process.env.DEPS_EMAIL         ?? env.DEPS_EMAIL
-                process.env.DEPS_SENHA         = process.env.DEPS_SENHA         ?? env.DEPS_SENHA
-                process.env.DEPS_PRODUTO_PJ    = process.env.DEPS_PRODUTO_PJ    ?? env.DEPS_PRODUTO_PJ
-                process.env.DEPS_PRODUTO_PF    = process.env.DEPS_PRODUTO_PF    ?? env.DEPS_PRODUTO_PF
-                const result = await handleAdminData(req.method ?? 'GET', qs, parsed, db, sessao.usuario)
-                res.statusCode = result.status
-                res.end(JSON.stringify(result.body))
+                await handler(
+                  {
+                    method: req.method, headers: req.headers, socket: req.socket, url: req.url,
+                    query: Object.fromEntries(url.searchParams), body: corpo ? JSON.parse(corpo) : {},
+                  } as never,
+                  falso as never,
+                )
               } catch (err) {
                 console.error('[api/admin-data]', err)
                 res.statusCode = 500
+                res.setHeader('Content-Type', 'application/json')
                 res.end(JSON.stringify({ error: 'Internal error' }))
               }
             })

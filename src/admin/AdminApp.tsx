@@ -8,7 +8,8 @@ import { IconAcessos, IconAlert, IconArrowRight, IconBalao, IconCheck, IconChevr
 import { lojaFixadas, useTarefasFixadas } from '../lib/tarefasFixadas';
 import { lojaTema, comRevelacao } from '../lib/tema';
 import { lojaSubpagina, useSubpaginaAtual } from '../lib/subpagina';
-import { lerRota, navegar, releerEndereco, useRota } from '../lib/rotas';
+import { lerRota, navegar, useRota } from '../lib/rotas';
+import { SESSAO, esquecerSessao, largarSessaoAntiga, temSessao, temSessaoAntiga, trazerSessaoAntiga } from '../lib/sessao';
 import { FichaCarregando } from '../components/FichaCarregando';
 import {
   criarPode, podeAbrirPagina, podeGerenciarUsuarios, podeVerUsuarios, PERMISSAO_DA_PAGINA,
@@ -831,7 +832,6 @@ function Sidebar({
 }
 
 // ── Login ─────────────────────────────────────────────────────────────────────
-const SESSION_KEY = 'dux_admin_token';
 
 // ── Entrar com o Google ───────────────────────────────────────────────────────
 // Sem client_id configurado o bloco inteiro some, para não sobrar um botão morto
@@ -942,7 +942,7 @@ function BotaoGoogle({ onCodigo, entrando }: { onCodigo: (c: string) => void; en
 // outra coisa: e-mail e senha por pessoa, só de quem foi convidado no painel de
 // Usuários, para o cliente ou parceiro que não tem conta Google nenhuma. Cada
 // entrada continua assinada por alguém.
-function LoginScreen({ onLogin, saindo }: { onLogin: (token: string) => void; saindo: boolean }) {
+function LoginScreen({ onLogin, saindo }: { onLogin: () => void; saindo: boolean }) {
   const [error, setError] = useState('');
   /** Por qual porta a entrada está correndo. Um booleano só punha "Entrando…"
    *  nos dois botões ao mesmo tempo - e quem clicou num deles ficava sem saber
@@ -978,9 +978,8 @@ function LoginScreen({ onLogin, saindo }: { onLogin: (token: string) => void; sa
         body: JSON.stringify({ action: 'login-google', code }),
       });
       if (res.ok) {
-        const { token } = await res.json();
-        localStorage.setItem(SESSION_KEY, token);
-        onLogin(token);
+        // A sessão já veio no cookie desta resposta.
+        onLogin();
       } else {
         const data = await res.json().catch(() => ({}));
         recusar(data.error ?? 'Esta conta Google não tem acesso.');
@@ -1005,9 +1004,8 @@ function LoginScreen({ onLogin, saindo }: { onLogin: (token: string) => void; sa
         body: JSON.stringify({ action: 'login-senha', email: email.trim(), senha }),
       });
       if (res.ok) {
-        const { token } = await res.json();
-        localStorage.setItem(SESSION_KEY, token);
-        onLogin(token);
+        // A sessão já veio no cookie desta resposta.
+        onLogin();
       } else {
         const data = await res.json().catch(() => ({}));
         recusar(data.error ?? 'E-mail ou senha incorretos.');
@@ -2264,19 +2262,6 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
 }
 
 // ── Root ──────────────────────────────────────────────────────────────────────
-// Computed once at module load - reads URL params before any history.replaceState clears them
-const _urlState = (() => {
-  const p = new URLSearchParams(window.location.search);
-  const urlToken = p.get('session');
-  if (urlToken) {
-    const clean = new URL(window.location.href);
-    clean.searchParams.delete('session');
-    history.replaceState(null, '', clean.toString());
-    releerEndereco();
-  }
-  return { urlToken };
-})();
-
 /** A tela de conectar do MCP. Lido uma vez: nada no portal navega para cá. */
 const CONECTANDO_MCP = window.location.pathname.replace(/\/+$/, '') === '/mcp/conectar';
 
@@ -2284,13 +2269,16 @@ const CONECTANDO_MCP = window.location.pathname.replace(/\/+$/, '') === '/mcp/co
 const SAIDA_MS = 300;
 
 export default function AdminApp() {
-  const [token, setToken] = useState<string | null>(() => {
-    if (_urlState.urlToken) {
-      localStorage.setItem(SESSION_KEY, _urlState.urlToken);
-      return _urlState.urlToken;
-    }
-    return localStorage.getItem(SESSION_KEY);
-  });
+  // O que as telas chamam de token é só a palavra que manda usar o cookie: o
+  // token de verdade a página não vê (ver `lib/sessao`).
+  const [token, setToken] = useState<string | null>(() => (temSessao() ? SESSAO : null));
+  // Quem já estava dentro na versão anterior entra sem passar pelo login.
+  const [trocando, setTrocando] = useState(temSessaoAntiga);
+  useEffect(() => {
+    if (!trocando) { largarSessaoAntiga(); return; }
+    void trazerSessaoAntiga().then(ok => { if (ok) setToken(SESSAO); setTrocando(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Troca de tela em duas etapas: quem sai roda a animação de saída e só então
   // a outra monta, com a sua de entrada. Sem isso o corte é seco.
@@ -2310,7 +2298,7 @@ export default function AdminApp() {
 
   function logout() {
     const t = token;
-    localStorage.removeItem(SESSION_KEY);
+    esquecerSessao();
     // Solta a conta escolhida no GIS. Hoje o botão não usa auto_select, mas o
     // Google guarda a escolha para a próxima visita: sair tem que apagar isso,
     // senão a sessão seguinte volta com a mesma conta sem perguntar.
@@ -2326,7 +2314,8 @@ export default function AdminApp() {
     trocarTela(() => setToken(null));
   }
 
-  if (!token) return <LoginScreen onLogin={t => trocarTela(() => setToken(t))} saindo={saindo} />;
+  if (trocando) return <div className="login-tela"><div className="dux-spinner-row"><span className="dux-spinner" /></div></div>;
+  if (!token) return <LoginScreen onLogin={() => trocarTela(() => setToken(SESSAO))} saindo={saindo} />;
   // O consentimento do MCP ocupa a tela inteira, no lugar do portal: quem chega
   // aqui veio de um aplicativo de IA e volta para ele. Sem sessão, a entrada de
   // cima aparece primeiro e o endereço continua este.

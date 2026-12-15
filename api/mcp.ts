@@ -80,7 +80,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(400).json(erro(null, ERRO_PARSE, 'Corpo vazio.'));
   }
 
-  const ctx: Ctx = { db, usuario, permissoes: await permissoesDoUsuario(db, usuario), cache: new Map() };
+  // A auditoria separa o que a IA fez do que a pessoa fez na tela.
+  const ctx: Ctx = { db, usuario: { ...usuario, origem: 'ia' }, permissoes: await permissoesDoUsuario(db, usuario), cache: new Map() };
   const responder = async (msg: MensagemRpc) => {
     try {
       return await atender(msg, SERVIDOR, ctx);

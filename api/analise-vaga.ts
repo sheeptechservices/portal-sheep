@@ -2,7 +2,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { randomUUID } from 'crypto';
 import { createClient } from '@libsql/client';
 import type { Client } from '@libsql/client';
-import { getAdminSession, registrarAuditoria } from './_admin-handler.js';
+import { registrarAuditoria } from './_admin-handler.js';
+import { sessaoDoPedido } from './_sessao.js';
 import { exigirFerramenta } from './_permissoes.js';
 import { analisarVaga, conferirAnexos, type EventoDaAnalise } from './_analise-vaga.js';
 
@@ -104,8 +105,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const db = getDb();
-  const token = String(req.headers['x-admin-session'] ?? '');
-  const sessao = await getAdminSession(db, token).catch(() => null);
+  const sessao = await sessaoDoPedido(db, req).catch(() => null);
   if (!sessao) return res.status(401).json({ error: 'Unauthorized' });
 
   const recusa = await exigirFerramenta(db, sessao.usuario, 'talentos:analisar');

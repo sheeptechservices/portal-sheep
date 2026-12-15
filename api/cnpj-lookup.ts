@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@libsql/client';
-import { getAdminSession } from './_admin-handler.js';
+import { sessaoDoPedido } from './_sessao.js';
 import { getQuery } from './_query.js';
 
 // Normaliza capital social (número ou "1.234,56" / "1234.56") para Number | null
@@ -92,13 +92,11 @@ async function tryCNPJa(digits: string) {
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Consulta paga a terceiros, saindo da infraestrutura da Sheep: sem sessão
   // isto é um proxy aberto para qualquer um na internet.
-  const token = String(req.headers['x-admin-session'] ?? '');
-  if (!token) return res.status(401).json({ error: 'Unauthorized' });
   const db = createClient({
     url: process.env.TURSO_DATABASE_URL!,
     authToken: process.env.TURSO_AUTH_TOKEN!,
   });
-  const sessao = await getAdminSession(db, token).catch(() => null);
+  const sessao = await sessaoDoPedido(db, req).catch(() => null);
   if (!sessao) return res.status(401).json({ error: 'Unauthorized' });
 
   // Quem consulta CNPJ é a tela do Funil, o gerador de contratos e o Perfil -

@@ -13,14 +13,11 @@
 import { useEffect, useState } from 'react';
 import { CampoSenha } from '../components/CampoSenha';
 import { IconAlert, IconCheck, IconSpinner } from '../components/icons';
+import { temSessao, temSessaoAntiga } from '../lib/sessao';
 
 /** O mesmo mínimo que o servidor exige. Aqui ele só evita a ida ao servidor
  *  para ouvir o óbvio - quem decide continua sendo ele. */
 const SENHA_MINIMA = 8;
-
-/** A mesma chave que o portal usa: criada a senha, a sessão já vem junto e a
- *  pessoa entra sem digitar nada de novo. */
-const SESSION_KEY = 'dux_admin_token';
 
 type Estado =
   | { fase: 'conferindo' }
@@ -33,7 +30,7 @@ export default function CriarSenha({ token }: { token: string }) {
   /** Já havia alguém entrado nesta janela. O convite continua valendo - quem
    *  manda aqui é o token, não a sessão -, mas criar a senha troca a conta da
    *  janela, e isso precisa ser dito antes e não depois. */
-  const [sessaoAberta] = useState(() => !!localStorage.getItem(SESSION_KEY));
+  const [sessaoAberta] = useState(() => temSessao() || temSessaoAntiga());
   const [senha, setSenha] = useState('');
   const [repetida, setRepetida] = useState('');
   const [erro, setErro] = useState<string | null>(null);
@@ -79,9 +76,8 @@ export default function CriarSenha({ token }: { token: string }) {
         setEstado({ fase: 'pronto', nome: estado.nome, email: estado.email });
         return;
       }
-      // A sessão vem junto: entrar de novo logo depois de criar a senha seria
-      // pedir a mesma prova duas vezes.
-      localStorage.setItem(SESSION_KEY, d.token);
+      // A sessão vem junto, no cookie desta resposta: entrar de novo logo depois
+      // de criar a senha seria pedir a mesma prova duas vezes.
       window.location.replace('/');
     } catch {
       setErro('Erro de conexão. Tente novamente.');

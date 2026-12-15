@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@libsql/client';
-import { getAdminSession, registrarAuditoria } from './_admin-handler.js';
+import { registrarAuditoria } from './_admin-handler.js';
+import { sessaoDoPedido } from './_sessao.js';
 import { exigir } from './_permissoes.js';
 
 // Integração DEPS (api-portal.deps.com.br)
@@ -75,12 +76,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   // Auth - mesma sessão do admin (consulta a bureau tem custo)
-  const sessionToken = String(req.headers['x-admin-session'] ?? '');
-  if (!sessionToken) return res.status(401).json({ error: 'Unauthorized' });
   const db = getDb();
   let sessao;
   try {
-    sessao = await getAdminSession(db, sessionToken);
+    sessao = await sessaoDoPedido(db, req);
     if (!sessao) return res.status(401).json({ error: 'Unauthorized' });
   } catch (err) {
     console.error('[deps-consulta] session error', err);

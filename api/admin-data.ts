@@ -1,11 +1,12 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@libsql/client';
 import {
-  handleAdminData, createAdminSession, getAdminSession, deleteAdminSession,
+  handleAdminData,
   checkLoginRateLimit, recordFailedLogin, clearLoginAttempts, upsertUsuarioGoogle, registrarAuditoria,
   usuarioConvidadoAtivo, usuarioPorSenha, donoDoTokenSenha, usarTokenSenha,
   type SessaoAdmin,
 } from './_admin-handler.js';
+import { entrar, sair, sessaoDoPedido, trocarSessaoAntiga } from './_sessao.js';
 import { getQuery } from './_query.js';
 import { partePublica, propostaPublica } from './_proposta-publica.js';
 import { audioDoTrecho, duracoesDosTrechos, queimarTicket } from './_narracao.js';
@@ -57,7 +58,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(401).json({ error: 'E-mail ou senha incorretos.' });
       }
       await clearLoginAttempts(db, ip);
-      const token = await createAdminSession(db, usuario.id);
+      const token = await entrar(db, req, res, usuario.id);
       await registrarAuditoria(db, usuario, 'login-senha', usuario.email);
       console.log('[admin-data] login-senha ok:', usuario.email);
       return res.status(200).json({ token, usuario });
@@ -116,7 +117,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(401).json({ error: 'Esta conta Google não tem acesso.' });
       }
       await clearLoginAttempts(db, ip);
-      const token = await createAdminSession(db, usuario.id);
+      const token = await entrar(db, req, res, usuario.id);
       await registrarAuditoria(db, usuario, 'login-google', usuario.email);
       console.log('[admin-data] login-google ok:', usuario.email);
       return res.status(200).json({ token, usuario });
@@ -232,7 +233,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: r.erro });
       }
       await clearLoginAttempts(db, ip);
-      const token = await createAdminSession(db, r.usuario.id);
+      const token = await entrar(db, req, res, r.usuario.id);
       await registrarAuditoria(db, r.usuario, 'senha-criada-por-link', r.usuario.email);
       console.log('[admin-data] senha criada por link:', r.usuario.email);
       return res.status(200).json({ token, usuario: r.usuario });
@@ -243,14 +244,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   // Validate session for all other requests
-  const sessionToken = String(req.headers['x-admin-session'] ?? '');
-  if (!sessionToken) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
   let sessao: SessaoAdmin | null;
   try {
-    sessao = await getAdminSession(db, sessionToken);
+    // Quem já estava dentro quando a sessão foi para o cookie: troca a antiga.
+    if (bodyAction === 'sessao-trocar') {
+      const token = await trocarSessaoAntiga(db, req, res);
+      return token ? res.status(200).json({ token }) : res.status(401).json({ error: 'Sessão expirada.' });
+    }
+    // Sair vem antes da conferência: a sessão vencida também limpa o cookie.
+    if (bodyAction === 'logout') {
+      await sair(db, req, res);
+      return res.status(200).json({ ok: true });
+    }
+    sessao = await sessaoDoPedido(db, req);
   } catch (err) {
     console.error('[admin-data] session validation error', err);
     return res.status(500).json({ error: 'Internal error' });
@@ -258,12 +264,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (!sessao) {
     return res.status(401).json({ error: 'Sessão expirada.' });
-  }
-
-  // Logout
-  if (bodyAction === 'logout') {
-    await deleteAdminSession(db, sessionToken).catch(() => {});
-    return res.status(200).json({ ok: true });
   }
 
   const qs = getQuery(req);

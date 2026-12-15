@@ -1,3 +1,4 @@
+import { SESSAO } from '../lib/sessao';
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type {
@@ -2519,10 +2520,9 @@ function AnexosModal({ oportunidadeId, onClose }: { oportunidadeId: string; onCl
   const [preview, setPreview] = useState<number | null>(null); // índice em pré-visualização (modal sobre modal)
 
   useEffect(() => {
-    const token = localStorage.getItem('dux_admin_token') ?? '';
     let urls: string[] = [];
     fetch(`/api/admin-data?action=get_oportunidade_files&id=${encodeURIComponent(oportunidadeId)}`, {
-      headers: { 'x-admin-session': token },
+      headers: { 'x-admin-session': SESSAO },
     })
       .then(r => r.json())
       .then(d => {
@@ -2810,9 +2810,8 @@ function ChipsDeProposta({ propostas, empresa }: { propostas: PropostaDoCard[]; 
  *  caminho do modal de anexos aqui do lado: o card é folha da árvore, e passar
  *  o token por três componentes só para chegar nele não paga. */
 async function pedir(caminho: string): Promise<any> {
-  const token = localStorage.getItem('dux_admin_token') ?? '';
   try {
-    const r = await fetch(`/api/admin-data${caminho}`, { headers: { 'x-admin-session': token } });
+    const r = await fetch(`/api/admin-data${caminho}`, { headers: { 'x-admin-session': SESSAO } });
     return await r.json();
   } catch {
     return { error: 'Erro de conexão.' };

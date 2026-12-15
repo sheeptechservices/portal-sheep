@@ -55,11 +55,14 @@ interface Acao {
   acao: string;
   alvo: string | null;
   criado_em: string;
+  /** De onde saiu: a tela, a IA pelo MCP, ou um programa com a sua sessão. */
+  origem?: 'tela' | 'ia' | 'fora' | null;
 }
 
 /** Rótulo legível para o código gravado na auditoria. */
 const ACAO_LABEL: Record<string, string> = {
   'login-google': 'Entrou com a conta Google',
+  acesso_fora_da_tela: 'Sessão usada por um programa',
   comment: 'Comentou',
   delete_comment: 'Excluiu um comentário',
   move: 'Moveu de etapa',
@@ -843,7 +846,7 @@ export default function PerfilPage({ token }: { token: string }) {
               <Linha rotulo="Primeiro acesso" valor={<>{formatarData(u.criado_em)} <span className="perfil-relativo">{tempoRelativo(u.criado_em)}</span></>} />
               <Linha rotulo="Último acesso" valor={<>{formatarData(u.ultimo_acesso)} <span className="perfil-relativo">{tempoRelativo(u.ultimo_acesso)}</span></>} />
               <Linha rotulo="Forma de entrada" valor="Conta Google do domínio, verificada no servidor" />
-              <Linha rotulo="Duração da sessão" valor="8 horas, renovada a cada entrada" />
+              <Linha rotulo="Duração da sessão" valor="7 dias sem uso, e no máximo 30 dias desde a entrada" />
             </div>
           </section>
 
@@ -1099,7 +1102,11 @@ export default function PerfilPage({ token }: { token: string }) {
                   <tbody>
                     {acoes.map((a, i) => (
                       <tr key={`${a.criado_em}-${i}`}>
-                        <td style={{ fontWeight: 600 }}>{rotuloAcao(a.acao)}</td>
+                        <td style={{ fontWeight: 600 }}>
+                          {rotuloAcao(a.acao)}{' '}
+                          {a.origem === 'ia' && <span className="usuarios-tag" title="Feito por uma IA conectada em seu nome">pela IA</span>}
+                          {a.origem === 'fora' && a.acao !== 'acesso_fora_da_tela' && <span className="usuarios-tag" title="Sua sessão foi usada por um programa, e não por uma tela do portal">fora da tela</span>}
+                        </td>
                         <td style={{ color: 'var(--gray2)', fontSize: 12 }}>{a.alvo ?? '-'}</td>
                         <td style={{ whiteSpace: 'nowrap' }}>
                           {formatarData(a.criado_em)} <span className="perfil-relativo">{tempoRelativo(a.criado_em)}</span>

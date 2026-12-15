@@ -14358,6 +14358,11 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   color: var(--green);
   background: var(--green-soft);
 }
+/* A sessão usada por um programa: pede um olhar, e não é acusação. */
+.usuarios-tag.alerta {
+  color: var(--red);
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
 
 .usuarios-email { color: var(--gray); font-size: 12.5px; word-break: break-all; }
 

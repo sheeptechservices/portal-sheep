@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@libsql/client';
-import { getAdminSession } from './_admin-handler.js';
+import { sessaoDoPedido } from './_sessao.js';
 import { exigirFerramenta } from './_permissoes.js';
 import { htmlEmPdf } from './_pdf-da-proposta.js';
 import { propostaPublica, tokenDeProposta } from './_proposta-publica.js';
@@ -36,8 +36,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const p = tokenDeProposta(publico) ? await propostaPublica(db, publico).catch(() => null) : null;
     if (!p || !('dados' in p)) return res.status(404).json({ error: 'Esta proposta não está mais disponível.' });
   } else {
-    const token = String(req.headers['x-admin-session'] ?? '');
-    const sessao = await getAdminSession(db, token).catch(() => null);
+    const sessao = await sessaoDoPedido(db, req).catch(() => null);
     if (!sessao) return res.status(401).json({ error: 'Unauthorized' });
 
     // Baixar uma proposta é ver uma proposta: vale para quem monta e para quem

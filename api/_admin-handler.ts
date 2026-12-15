@@ -1734,6 +1734,9 @@ async function migrarSchema(db: Client) {
     )
   `);
   try { await ddl(`CREATE INDEX IF NOT EXISTS idx_auditoria_criado ON auditoria (criado_em DESC)`); } catch {}
+  // De onde saiu a ação: a tela, a IA ou um programa com a sessão da pessoa.
+  // Nulo é o que foi gravado antes de a origem existir.
+  try { await ddl(`ALTER TABLE auditoria ADD COLUMN origem TEXT`); } catch {}
 
   await ddl(`
     CREATE TABLE IF NOT EXISTS login_attempts (
@@ -2994,6 +2997,10 @@ function comoAcaoInexistente(
 //  única que não tinha, saiu em 28/08/2026. Registros gravados antes disso
 //  seguem com o nome que ela carimbava ("Acesso compartilhado"), como texto.
 
+/** A anotação de sessão usada por fora da tela (`auditarForaDaTela`). */
+const ACESSO_FORA = 'acesso_fora_da_tela';
+const DIA_MS = 24 * 60 * 60 * 1000;
+
 export interface UsuarioAdmin {
   id: string;
   email: string;
@@ -3004,6 +3011,9 @@ export interface UsuarioAdmin {
   /** Só no cliente que entrou no quadro do projeto dele: não é pessoa do
    *  portal, e alcança só as tarefas daquele projeto (`guardaDoCliente`). */
   cliente?: { projetoId: string };
+  /** De onde veio este pedido: uma tela do portal, a IA pelo MCP, ou um
+   *  programa usando a sessão da pessoa. Vai para a auditoria. */
+  origem?: 'tela' | 'ia' | 'fora';
 }
 
 export interface SessaoAdmin {
@@ -3430,17 +3440,17 @@ async function fotoDoPerfilGoogle(accessToken: string, emailSessao: string): Pro
 
 /**
  * Quanto tempo uma sessão sobrevive sem ser usada. A janela anda para frente a
- * cada uso (ver `renovarSessao`), então quem abre o painel de vez em quando
- * durante o mês nunca precisa entrar de novo - antes eram oito horas fixas
- * desde o login, e entrar de manhã significava entrar de novo no dia seguinte.
+ * cada uso (ver `renovarSessao`), então quem abre o painel toda semana quase
+ * nunca precisa entrar de novo. Eram trinta dias até 12/2026: tempo demais para
+ * uma sessão esquecida num computador emprestado continuar abrindo a porta.
  */
-const SESSAO_OCIOSA_MS = 30 * 24 * 60 * 60 * 1000;
+const SESSAO_OCIOSA_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Teto absoluto, contado da entrada e independente de uso. Sem ele a janela
  * deslizante nunca fecharia, e uma aba esquecida aberta valeria para sempre.
  */
-const SESSAO_MAXIMA_MS = 90 * 24 * 60 * 60 * 1000;
+export const SESSAO_MAXIMA_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Passo da renovação. Renovar a cada requisição somaria uma escrita no banco em
@@ -3455,16 +3465,52 @@ const RENOVAR_APOS_MS = 60 * 60 * 1000;
  */
 const SESSAO_ATIVA_MS = 2 * 60 * 60 * 1000;
 
-export async function createAdminSession(db: Client, usuarioId?: string | null): Promise<string> {
+/** O banco guarda só o resumo do token: quem lê a tabela não ganha sessão
+ *  nenhuma. O prefixo separa a sessão de agora da antiga, gravada em claro. */
+const PREFIXO_DO_RESUMO = 'h:';
+const ehTokenNovo = (token: string) => /^[0-9a-f]{64}$/.test(token);
+const chaveDaSessao = (token: string) =>
+  (ehTokenNovo(token) ? PREFIXO_DO_RESUMO + createHash('sha256').update(token).digest('hex') : token);
+
+/**
+ * Até quando a sessão aberta antes do cookie ainda vale pelo cabeçalho. O
+ * portal troca sozinho a de quem abre a tela (`renovarPeloCookie`); depois deste
+ * dia, quem não abriu entra de novo, e o token copiado do navegador morre.
+ */
+const SESSOES_ANTIGAS_ATE = '2026-12-23T03:00:00.000Z';
+/** O que resta à sessão antiga depois da troca: o dia de trabalho de outra aba
+ *  que ainda não recarregou. */
+const SOBRA_DA_ANTIGA_MS = 12 * 60 * 60 * 1000;
+
+/** Abre uma sessão e devolve o token, que só existe aqui e no cookie. `desde` é
+ *  a entrada original, quando esta continua outra: o teto conta dela. */
+export async function abrirSessao(db: Client, usuarioId: string, desde?: string): Promise<string> {
   await ensureAdminSchema(db);
-  const token = randomUUID();
+  const token = randomBytes(32).toString('hex');
   const now = new Date().toISOString();
-  const exp = new Date(Date.now() + SESSAO_OCIOSA_MS).toISOString();
+  const nasceu = Date.parse(desde ?? now);
+  const exp = new Date(Math.min(Date.now() + SESSAO_OCIOSA_MS, nasceu + SESSAO_MAXIMA_MS)).toISOString();
   await db.execute({ sql: 'DELETE FROM admin_sessions WHERE expires_at <= ?', args: [now] });
   await db.execute({
     sql: `INSERT INTO admin_sessions (token, created_at, expires_at, usuario_id, visto_em)
           VALUES (?, ?, ?, ?, ?)`,
-    args: [token, now, exp, usuarioId ?? null, now],
+    args: [chaveDaSessao(token), new Date(nasceu).toISOString(), exp, usuarioId, now],
+  });
+  return token;
+}
+
+/** A sessão antiga continuada numa de cookie. Nulo quando ela já não vale, ou
+ *  quando a entrada passou do teto: aí a pessoa entra de novo. */
+export async function renovarPeloCookie(db: Client, antigo: string): Promise<string | null> {
+  const sessao = await getAdminSession(db, antigo);
+  if (!sessao) return null;
+  const r = await db.execute({ sql: 'SELECT created_at FROM admin_sessions WHERE token = ?', args: [antigo] });
+  const desde = String(r.rows[0]?.created_at ?? '');
+  if (!(Date.parse(desde) + SESSAO_MAXIMA_MS > Date.now())) return null;
+  const token = await abrirSessao(db, sessao.usuario.id, desde);
+  await db.execute({
+    sql: 'UPDATE admin_sessions SET expires_at = MIN(expires_at, ?) WHERE token = ?',
+    args: [new Date(Date.now() + SOBRA_DA_ANTIGA_MS).toISOString(), antigo],
   });
   return token;
 }
@@ -3476,6 +3522,8 @@ export async function createAdminSession(db: Client, usuarioId?: string | null):
  * por causa de um UPDATE seria pior do que renovar uma hora mais tarde.
  */
 async function renovarSessao(db: Client, token: string, row: Record<string, any>): Promise<void> {
+  // A antiga está de saída: renovar desfaria o prazo dela.
+  if (!ehTokenNovo(token)) return;
   const agora = Date.now();
   const visto = Date.parse(String(row.visto_em ?? row.created_at ?? ''));
   if (Number.isFinite(visto) && agora - visto < RENOVAR_APOS_MS) return;
@@ -3486,7 +3534,7 @@ async function renovarSessao(db: Client, token: string, row: Record<string, any>
   try {
     await db.execute({
       sql: 'UPDATE admin_sessions SET expires_at = ?, visto_em = ? WHERE token = ?',
-      args: [nova, new Date(agora).toISOString(), token],
+      args: [nova, new Date(agora).toISOString(), chaveDaSessao(token)],
     });
   } catch { /* a sessão continua valendo com a validade anterior */ }
 }
@@ -3498,13 +3546,15 @@ async function renovarSessao(db: Client, token: string, row: Record<string, any>
 export async function getAdminSession(db: Client, token: string): Promise<SessaoAdmin | null> {
   await ensureAdminSchema(db);
   const now = new Date().toISOString();
+  // Nem o resumo guardado no banco serve de token, nem a antiga passa do prazo.
+  if (!ehTokenNovo(token) && (token.startsWith(PREFIXO_DO_RESUMO) || now > SESSOES_ANTIGAS_ATE)) return null;
   const res = await db.execute({
     sql: `SELECT s.token, s.usuario_id, s.created_at, s.visto_em,
                  u.id, u.email, u.nome, u.foto_url, u.papel, u.ativo
           FROM admin_sessions s
           LEFT JOIN usuarios u ON u.id = s.usuario_id
           WHERE s.token = ? AND s.expires_at > ?`,
-    args: [token, now],
+    args: [chaveDaSessao(token), now],
   });
   const row = res.rows[0] as Record<string, any> | undefined;
   if (!row) return null;
@@ -3518,10 +3568,6 @@ export async function getAdminSession(db: Client, token: string): Promise<Sessao
   // Sessão boa e em uso: a validade anda para frente.
   await renovarSessao(db, token, row);
   return { token, usuario: rowToUsuario(row) };
-}
-
-export async function validateAdminSession(db: Client, token: string): Promise<boolean> {
-  return (await getAdminSession(db, token)) !== null;
 }
 
 /**
@@ -3575,7 +3621,7 @@ export async function registrarAuditoria(
 ): Promise<void> {
   try {
     await db.execute({
-      sql: 'INSERT INTO auditoria (usuario_id, usuario_nome, usuario_email, acao, alvo, criado_em) VALUES (?, ?, ?, ?, ?, ?)',
+      sql: 'INSERT INTO auditoria (usuario_id, usuario_nome, usuario_email, acao, alvo, criado_em, origem) VALUES (?, ?, ?, ?, ?, ?, ?)',
       args: [
         usuario.id,
         usuario.nome,
@@ -3583,6 +3629,7 @@ export async function registrarAuditoria(
         acao,
         alvo ?? null,
         new Date().toISOString(),
+        usuario.origem ?? null,
       ],
     });
   } catch (err) {
@@ -3590,8 +3637,29 @@ export async function registrarAuditoria(
   }
 }
 
+/** Quem já foi anotado hoje por esta instância: a conferência no banco não
+ *  precisa se repetir a cada pedido de um programa que faz centenas. */
+const foraAnotados = new Map<string, number>();
+
+/**
+ * A sessão usada por fora da tela, anotada uma vez por dia por pessoa. É o único
+ * registro de quem só lê: a auditoria das ações guarda o que é escrito.
+ */
+export async function auditarForaDaTela(db: Client, usuario: UsuarioAdmin, programa: string): Promise<void> {
+  const agora = Date.now();
+  if (agora - (foraAnotados.get(usuario.id) ?? 0) < DIA_MS) return;
+  foraAnotados.set(usuario.id, agora);
+  try {
+    const ja = await db.execute({
+      sql: 'SELECT 1 FROM auditoria WHERE usuario_id = ? AND acao = ? AND criado_em > ? LIMIT 1',
+      args: [usuario.id, ACESSO_FORA, new Date(agora - DIA_MS).toISOString()],
+    });
+    if (!ja.rows.length) await registrarAuditoria(db, usuario, ACESSO_FORA, programa.slice(0, 120) || 'Programa sem nome');
+  } catch { /* o registro não derruba o pedido */ }
+}
+
 export async function deleteAdminSession(db: Client, token: string): Promise<void> {
-  await db.execute({ sql: 'DELETE FROM admin_sessions WHERE token = ?', args: [token] });
+  await db.execute({ sql: 'DELETE FROM admin_sessions WHERE token = ?', args: [chaveDaSessao(token)] });
 }
 
 const RATE_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
@@ -4688,7 +4756,7 @@ async function despacharAdminData(
         // pendência anterior a isso tem o nome, mas não o id.
         conta('SELECT COUNT(*) c FROM oportunidade_pendencias WHERE criado_por_id = ?'),
         conta('SELECT COUNT(*) c FROM auditoria WHERE usuario_id = ?'),
-        conta('SELECT acao, alvo, criado_em FROM auditoria WHERE usuario_id = ? ORDER BY id DESC LIMIT 15'),
+        conta('SELECT acao, alvo, criado_em, origem FROM auditoria WHERE usuario_id = ? ORDER BY id DESC LIMIT 15'),
         conta('SELECT dados, atualizado_em FROM usuarios_cadastro WHERE usuario_id = ?'),
       ]);
       await garantirPrivacidade(db);
@@ -4954,8 +5022,8 @@ async function despacharAdminData(
         // Quem está com o painel aberto agora. Uma pessoa pode ter mais de uma
         // sessão viva (outro navegador, outro computador), daí o COUNT.
         db.execute({
-          // Pelo último uso, e não pela validade: com a janela deslizante de 30
-          // dias, "sessão viva" passou a significar "entrou no último mês".
+          // Pelo último uso, e não pela validade: com a janela deslizante,
+          // "sessão viva" quer dizer só "entrou na última semana".
           sql: `SELECT usuario_id, COUNT(*) c FROM admin_sessions
                 WHERE expires_at > ? AND usuario_id IS NOT NULL
                   AND COALESCE(visto_em, created_at) > ?
@@ -4964,6 +5032,11 @@ async function despacharAdminData(
         }),
       ]);
       const abertas = new Map(sessoes.rows.map(r => [String(r.usuario_id), Number(r.c)]));
+      // A última vez, no mês, em que a sessão de cada um foi usada por fora.
+      const fora = new Map((await db.execute({
+        sql: `SELECT usuario_id, MAX(criado_em) AS em FROM auditoria WHERE acao = ? AND criado_em > ? GROUP BY usuario_id`,
+        args: [ACESSO_FORA, new Date(Date.now() - 30 * DIA_MS).toISOString()],
+      })).rows.map(r => [String(r.usuario_id), String(r.em)]));
       const usuarios = lista.rows.map(r => {
         const email = String(r.email);
         return {
@@ -4982,6 +5055,7 @@ async function despacharAdminData(
           criado_em: String(r.criado_em ?? ''),
           ultimo_acesso: r.ultimo_acesso != null ? String(r.ultimo_acesso) : null,
           sessoes_abertas: abertas.get(String(r.id)) ?? 0,
+          fora_da_tela_em: fora.get(String(r.id)) ?? null,
         };
       });
       // Admin no topo, depois Master, depois Membro. A ordenação é aqui, e não

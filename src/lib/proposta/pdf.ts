@@ -8,15 +8,14 @@
 //  HTML, porque ali ela é para ver, e não para mandar.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { SESSAO } from '../sessao';
+
 /** Pede o PDF ao servidor e baixa com o nome dado (sem a extensão). */
 export async function baixarPdfDaProposta(html: string, nome: string, token?: string,
   /** O token do link público: quem baixa é o cliente, sem sessão do portal. */
   tokenPublico?: string)
   : Promise<{ ok: true } | { ok: false; erro: string }> {
-  let sessao = token ?? '';
-  if (!sessao && !tokenPublico) {
-    try { sessao = localStorage.getItem('dux_admin_token') ?? ''; } catch { /* sem armazenamento */ }
-  }
+  const sessao = token || SESSAO;
   let res: Response;
   try {
     res = await fetch('/api/proposta-pdf', {

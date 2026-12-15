@@ -58,6 +58,9 @@ interface UsuarioLinha {
   criado_em: string;
   ultimo_acesso: string | null;
   sessoes_abertas: number;
+  /** A última vez, no mês, em que a sessão foi usada por um programa, e não por
+   *  uma tela do portal. */
+  fora_da_tela_em: string | null;
 }
 
 interface Resposta {
@@ -643,6 +646,12 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
                           {u.sessoes_abertas > 0 && (
                             <span className="usuarios-tag online" title={`${u.sessoes_abertas} ${u.sessoes_abertas === 1 ? 'sessão aberta' : 'sessões abertas'}`}>
                               no painel
+                            </span>
+                          )}
+                          {u.fora_da_tela_em && (
+                            <span className="usuarios-tag alerta"
+                              title={`A sessão desta pessoa foi usada por um programa, e não por uma tela do portal, em ${formatarData(u.fora_da_tela_em)}. O caminho certo para automação é o MCP.`}>
+                              fora da tela
                             </span>
                           )}
                         </span>

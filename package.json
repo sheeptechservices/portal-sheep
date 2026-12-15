@@ -10,6 +10,7 @@
     "check:acessos": "node scripts/check-permissoes.mjs",
     "test:acessos": "node scripts/test-permissoes.mjs",
     "test:mcp": "node scripts/test-mcp.mjs",
+    "test:sessao": "node scripts/test-sessao.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
