@@ -39,6 +39,9 @@ import { SeletorLista } from '../components/SeletorLista';
 import FiltroPeriodo from '../components/FiltroPeriodo';
 import { SkeletonCards, SkeletonTabela } from '../components/Skeleton';
 import { AbasPilula, FaixaDaPagina } from '../components/FaixaDaPagina';
+import { PROJETO_GERAL } from '../lib/projetoGeral';
+import { travaDeEtapas, type TravaDeEtapa } from '../lib/moverEtapa';
+import { AvisoDaTrava, type Barrado } from './AvisoDaTrava';
 import { comecarArraste, terminarArraste, useMovimentoDosCartoes, useVagaDaColuna } from '../lib/arrasteDoQuadro';
 import { useSubpagina } from '../lib/subpagina';
 import { esquecerFicha, lerRota, navegar, useFichaNaRota } from '../lib/rotas';
@@ -444,6 +447,11 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   const et = useMemo(() => indexar(etapas), [etapas]);
   const etq = useMemo(() => indexarEtiquetas(etiquetas), [etiquetas]);
   const regraRetorno = useMemo(() => regraDoRetorno(etapas), [etapas]);
+  /** Para quais etapas esta pessoa não move, pelo papel dela em cada projeto. */
+  const travaDaEtapa = useMemo(
+    () => travaDeEtapas(etapas, projetos, usuario, PROJETO_GERAL), [etapas, projetos, usuario]);
+  /** O que acabou de ser barrado: abre a caixa que diz quem pode mover. */
+  const [barrado, setBarrado] = useState<Barrado | null>(null);
   const entrada = etapas.find(e => Number(e.is_entrada) === 1)?.nome ?? etapas[0]?.nome ?? '';
 
   const podeEditar = pode('tarefas:editar');
@@ -1033,6 +1041,8 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
    *  prioridade. A pintura é otimista - arrastar tem que responder na hora - e a
    *  recarga em seguida traz a entrega já reavaliada. */
   async function mover(t: TarefaComProjeto, campo: 'status' | 'prioridade', valor: string) {
+    const trava = campo === 'status' ? travaDaEtapa(t.projeto_id, valor) : null;
+    if (trava) { setBarrado({ travas: [trava] }); return; }
     setProjetos(ps => ps.map(p => ({
       ...p,
       tarefas: (p.tarefas ?? []).map(x => (x.id === t.id ? { ...x, [campo]: valor } : x)),
@@ -1085,7 +1095,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
   const visiveis = useMemo(() => grupos.flatMap(g => g.tarefas), [grupos]);
   const sel = useSelecao(visiveis, {
     ativo: podeSelecionar,
-    ocupado: !!form || !!excluindo || excluindoLote,
+    ocupado: !!form || !!excluindo || excluindoLote || !!barrado,
   });
   const { selecao, selecionadas, marcar, limpar: limparSelecao } = sel;
   const clicarTarefa = (t: TarefaComProjeto, e: React.MouseEvent) => sel.clicar(t, e, abrirEdicao);
@@ -1100,8 +1110,17 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     const chaves = Object.keys(pintura) as (keyof Tarefa)[];
     // A que já está como pedido não vai ao servidor: arrastar cinco cards para
     // a coluna onde dois já moram grava três, e o aviso conta três.
-    const alvo = selecionadas.filter(t =>
+    const pedidas = selecionadas.filter(t =>
       chaves.some(k => JSON.stringify(t[k] ?? null) !== JSON.stringify(pintura[k] ?? null)));
+    // As que o papel da pessoa não deixa ir ficam onde estão, sem piscar na
+    // outra coluna: o papel é por projeto, e o lote pode misturar vários.
+    const travaDe = (t: TarefaComProjeto) =>
+      (pintura.status ? travaDaEtapa(t.projeto_id, pintura.status) : null);
+    const travas = pedidas.flatMap(t => travaDe(t) ?? []);
+    const alvo = pedidas.filter(t => !travaDe(t));
+    if (travas.length) {
+      setBarrado({ travas, titulo: alvo.length ? `${travas.length} de ${pedidas.length} não mudaram` : undefined });
+    }
     if (alvo.length === 0) return;
     const antes = new Map(alvo.map(t => [t.id, t]));
     mudancasRef.current++;
@@ -1426,7 +1445,17 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     // Vindo do "+" de uma coluna, a tarefa nasce naquela etapa: quem pede uma
     // tarefa dali já disse em que ponto do fluxo ela entra, e abrir na etapa de
     // entrada obrigaria a corrigir logo em seguida.
-    const base = { ...tarefaNova(), titulo: TITULO_PADRAO, status: status || entrada };
+    const etapa = status || entrada;
+    const partida = tarefaNova();
+    // O projeto de partida é só o primeiro da lista. Se nele a etapa pedida não
+    // é desta pessoa, a tarefa nasce no primeiro em que é.
+    const naPartida = etapa === entrada ? null : travaDaEtapa(partida.projeto_id, etapa);
+    const projetoId = naPartida ? projetos.find(p => !travaDaEtapa(p.id, etapa))?.id : partida.projeto_id;
+    if (projetoId === undefined) {
+      if (naPartida) setBarrado({ travas: [naPartida], titulo: `Você não cria em "${etapa}"` });
+      return;
+    }
+    const base = { ...partida, projeto_id: projetoId, titulo: TITULO_PADRAO, status: etapa };
     nasceuAssim.current = JSON.stringify(base);
     setForm(base);
     criando.current = api('', 'POST', { action: 'salvar_tarefa', ...base, entrega_id: null })
@@ -1477,15 +1506,18 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
       toast('error', 'Não foi possível duplicar', 'A tarefa original não veio do servidor. Tente de novo.');
       return;
     }
+    // Numa etapa que não é desta pessoa, a cópia nasce na de entrada, aberta.
+    const etapa = travaDaEtapa(t.projeto_id, t.status) ? entrada : t.status;
+    const concluidaEm = etapa === t.status ? t.concluida_em : null;
     const r = await api('', 'POST', {
       action: 'salvar_tarefa',
       projeto_id: t.projeto_id, projetos: t.projetos ?? [t.projeto_id],
       entrega_id: t.entrega_id,
       titulo: `${t.titulo} (cópia)`, descricao,
-      status: t.status, prioridade: t.prioridade, complexidade: t.complexidade ?? '',
+      status: etapa, prioridade: t.prioridade, complexidade: t.complexidade ?? '',
       responsaveis: t.responsaveis, responsavel_id: t.responsavel_id, entregas: t.entregas,
       prazo: t.prazo, etiquetas: t.etiquetas,
-      concluida_em: t.concluida_em,
+      concluida_em: concluidaEm,
     });
     if (r?.error) { toast('error', 'Não foi possível duplicar', r.error); return; }
     // A cópia entra na coluna com o id que acabou de voltar, e não depois de
@@ -1493,12 +1525,13 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
     if (r?.id) {
       inserirTarefa({
         ...t, id: Number(r.id), titulo: `${t.titulo} (cópia)`, descricao,
+        status: etapa, concluida_em: concluidaEm,
         ordem: Number(r.ordem ?? t.ordem),
         criado_em: String(r.criado_em ?? new Date().toISOString()),
         comentarios: 0, anexos: 0,
       });
     }
-    toast('success', 'Tarefa duplicada');
+    toast('success', 'Tarefa duplicada', etapa === t.status ? undefined : `A cópia nasceu em "${etapa}".`);
     reconciliar();
   }
 
@@ -1694,6 +1727,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
           descricaoCarregando={descricaoPendente != null && descricaoPendente === form.id}
           somenteLeitura={!podeEditar}
           podeComentar={pode('tarefas:comentar')}
+          travaDaEtapa={travaDaEtapa}
           api={api}
           onMudar={setForm}
           onFechar={() => void fecharTarefa()}
@@ -1739,6 +1773,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
           <VirarChamado titulo={virando.titulo} onFechar={() => setVirando(null)}
             onConfirmar={dados => { const t = virando; setVirando(null); void virarChamado(t, dados); }} />
         )}
+        {barrado && <AvisoDaTrava barrado={barrado} onFechar={() => setBarrado(null)} />}
       </>
     );
   }
@@ -1902,7 +1937,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
             </span>
           )}
         </p>
-        <Quadro grupos={grupos} pessoas={pessoas} agrupamento={agrupamento} et={et} etq={etq} podeEditar={podeEditar}
+        <Quadro travaDaEtapa={travaDaEtapa} grupos={grupos} pessoas={pessoas} agrupamento={agrupamento} et={et} etq={etq} podeEditar={podeEditar}
           abertaId={form?.id ?? null}
           onAbrir={abrirEdicao} onMover={mover}
           onCriarNaEtapa={podeEditar ? novaTarefa : undefined}
@@ -1929,6 +1964,7 @@ export default function TarefasPage({ token, filtroInicial, onFiltroAplicado, ab
 
       {/* O que se faz com todas as marcadas de uma vez. Cada ação só aparece
           para quem pode fazê-la com uma tarefa sozinha. */}
+      {barrado && <AvisoDaTrava barrado={barrado} onFechar={() => setBarrado(null)} />}
       {podeSelecionar && (
         <BarraDeSelecao total={selecionadas.length} singular="tarefa selecionada"
           plural="tarefas selecionadas" onLimpar={limparSelecao}>
@@ -2120,7 +2156,10 @@ const INTENCAO_MS = 200;
  *  abrir com intenção: mouse parado em cima, ou uma tarefa arrastada até ela. */
 function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado, isOver, onAbrir, onDragOver,
   onDragLeave, onDrop, onArrastar, onSoltar, onCriarNaEtapa, onFixarRecolhida, onExcluir, onDuplicar, onVirarChamado, selecao,
-  abertaId }: {
+  abertaId, recusa }: {
+  /** O card arrastado não pode vir para cá: a coluna se apaga e não abre vaga.
+   *  Soltar ainda é aceito, porque é ele que traz o aviso com o motivo. */
+  recusa: boolean;
   abertaId?: number | null;
   grupo: Grupo;
   pessoas: Pessoa[];
@@ -2156,7 +2195,7 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
   const corpo = useRef<HTMLDivElement>(null);
   // O quadro responde ao arraste: a coluna que recebe abre vaga na altura do
   // ponteiro, e quem muda de lugar ao soltar desliza até a posição nova.
-  const vagaCol = useVagaDaColuna(corpo, grupo.chave, podeEditar && arrastando !== null && isOver);
+  const vagaCol = useVagaDaColuna(corpo, grupo.chave, podeEditar && arrastando !== null && isOver && !recusa);
   useMovimentoDosCartoes(corpo, arrastando !== null);
   const [noFim, setNoFim] = useState(true);
   const conferirFim = useCallback(() => {
@@ -2197,7 +2236,8 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
     recolhivel ? 'kanban-column-collapsible' : '',
     recolhivel && aberta ? 'is-open' : '',
     recolhivel && arrastando !== null ? 'drop-ready' : '',
-    isOver ? 'drag-over' : '',
+    isOver && !recusa ? 'drag-over' : '',
+    recusa ? 'recusa-o-card' : '',
   ].filter(Boolean).join(' ');
 
   return (
@@ -2208,6 +2248,7 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
         if (!podeEditar || arrastando === null) return;
         e.preventDefault();
         onDragOver();
+        if (recusa) return;
         vagaCol.sobre(e.clientY);
         if (recolhivel) segurarAberta();
       }}
@@ -2342,7 +2383,8 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
 }
 
 function Quadro({ abertaId, grupos, pessoas, agrupamento, et, etq, podeEditar, onAbrir, onMover, onCriarNaEtapa,
-  onFixarRecolhida, onExcluir, onDuplicar, onVirarChamado, selecao, onMoverSelecao }: {
+  onFixarRecolhida, onExcluir, onDuplicar, onVirarChamado, selecao, onMoverSelecao, travaDaEtapa }: {
+  travaDaEtapa: TravaDeEtapa;
   /** A tarefa aberta na ficha ao lado: o card dela acende. */
   abertaId?: number | null;
   grupos: Grupo[];
@@ -2374,6 +2416,10 @@ function Quadro({ abertaId, grupos, pessoas, agrupamento, et, etq, podeEditar, o
   const arrastavel = podeEditar && campo !== null;
   const loteArrastado = arrastando != null && !!selecao?.selecao.has(arrastando)
     && selecao.selecao.size > 1 && !!onMoverSelecao;
+  /** O que está na mão: o card, ou o lote todo. A coluna só recusa quando
+   *  nenhum deles pode ir para lá. */
+  const naMao = arrastando == null || campo !== 'status' ? []
+    : grupos.flatMap(g => g.tarefas).filter(t => (loteArrastado ? selecao!.selecao.has(t.id) : t.id === arrastando));
 
   return (
     <div className={`kanban-board${selecao?.selecao.size ? ' selecionando' : ''}`}>
@@ -2388,6 +2434,8 @@ function Quadro({ abertaId, grupos, pessoas, agrupamento, et, etq, podeEditar, o
           arrastando={arrastando}
           loteArrastado={loteArrastado}
           isOver={sobre === grupo.chave}
+          recusa={naMao.length > 0
+            && naMao.every(t => t.status !== grupo.chave && !!travaDaEtapa(t.projeto_id, grupo.chave))}
           onAbrir={onAbrir}
           onDragOver={() => setSobre(grupo.chave)}
           onDragLeave={() => setSobre(x => (x === grupo.chave ? null : x))}

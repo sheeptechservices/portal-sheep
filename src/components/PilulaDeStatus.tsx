@@ -18,7 +18,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { IconCheck, IconChevronDown } from './icons';
+import { IconCadeado, IconCheck, IconChevronDown } from './icons';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { ancorar, LISTA_FECHADA, type PosicaoDaLista } from '../lib/ancorar';
 
@@ -30,6 +30,10 @@ export interface OpcaoDeStatus {
   /** O critério de quando usar esta etapa, escrito em Configurações. Vira a
    *  dica da linha: o nome cabe em duas palavras, o critério nem sempre. */
   descricao?: string | null;
+  /** Por que esta opção não pode ser escolhida. A linha continua na lista,
+   *  apagada e com o motivo na dica: sumir com ela faria o seletor mentir sobre
+   *  o fluxo. */
+  trava?: string | null;
 }
 
 /** O cinza de quem não tem cor: etapa que saiu da configuração continua sendo o
@@ -37,13 +41,15 @@ export interface OpcaoDeStatus {
 const SEM_COR = '#6E6F69';
 
 export function PilulaDeStatus({
-  valor, opcoes, onEscolher, rotulo = 'Etapa', vazio = 'Sem etapa',
+  valor, opcoes, onEscolher, onTravada, rotulo = 'Etapa', vazio = 'Sem etapa',
   desabilitado, compacta, largura = 200,
 }: {
   /** A chave da opção escolhida. */
   valor: string | number | null | undefined;
   opcoes: OpcaoDeStatus[];
   onEscolher: (opcao: OpcaoDeStatus) => void;
+  /** Clicou numa opção travada: quem chama explica o porquê. */
+  onTravada?: (opcao: OpcaoDeStatus) => void;
   /** O que a pílula é, para quem lê pelo leitor de tela: "Etapa", "Status". */
   rotulo?: string;
   /** O que dizer quando nada está escolhido. */
@@ -91,12 +97,17 @@ export function PilulaDeStatus({
           style={{ top: pos.top, bottom: pos.bottom, left: pos.left, width: pos.width }}>
           {opcoes.map(o => {
             const ativo = String(o.chave) === String(valor ?? '');
+            // A escolhida nunca aparece travada: já se está nela.
+            const trava = ativo ? null : o.trava;
             return (
-              <div key={o.chave} className={`status-select-option${ativo ? ' active' : ''}`}
-                title={o.descricao ?? undefined}
-                onClick={() => { onEscolher(o); setAberto(false); }}>
+              <div key={o.chave}
+                className={`status-select-option${ativo ? ' active' : ''}${trava ? ' travada' : ''}`}
+                title={trava ?? o.descricao ?? undefined}
+                aria-disabled={trava ? true : undefined}
+                onClick={() => { (trava ? onTravada : onEscolher)?.(o); setAberto(false); }}>
                 <span className="status-select-dot" style={{ background: o.cor }} />
                 <span>{o.nome}</span>
+                {trava && <span className="status-select-cadeado"><IconCadeado size={12} /></span>}
                 {ativo && (
                   <span style={{ marginLeft: 'auto', color: o.cor, display: 'inline-flex' }}>
                     <IconCheck size={12} />

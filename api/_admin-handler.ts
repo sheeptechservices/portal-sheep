@@ -15,6 +15,7 @@ import {
   normalizarUrl, perfilDaInstancia, qrDaInstancia, type ConfigEvolution,
 } from './_evolution.js';
 import { mensagemDeChamadoConcluido } from './_whatsapp-mensagens.js';
+import { travaDaEtapaPara } from '../src/lib/moverEtapa.js';
 import { regraDoRetorno, type RegraDoRetorno, type Retorno } from '../src/lib/retornos.js';
 import {
   casaComOFiltro, compararTarefas, etapasDoArquivo, type FiltroDeTarefas,
@@ -2227,6 +2228,12 @@ async function migrarSchema(db: Client) {
   // passa a ser de todo mundo, e este campo so diz quem recebe o aviso.
   try {
     await ddl(`ALTER TABLE tarefa_status_configs ADD COLUMN notificar_papeis TEXT`);
+  } catch { /* coluna ja existe */ }
+
+  // Quem pode mover tarefa para a etapa, por papel na equipe do projeto. Lista
+  // vazia ou nula e "todo mundo" (ver `src/lib/moverEtapa.ts`).
+  try {
+    await ddl(`ALTER TABLE tarefa_status_configs ADD COLUMN mover_papeis TEXT`);
   } catch { /* coluna ja existe */ }
 
   // O aviso de etapa no inbox: uma linha por pessoa avisada, para a gaveta
@@ -5336,6 +5343,7 @@ async function despacharAdminData(
             // deveria precisar saber que isto mora como JSON.
             papeis: JSON.parse(String(e.papeis ?? '[]')) as string[],
             notificar_papeis: JSON.parse(String(e.notificar_papeis ?? '[]')) as string[],
+            mover_papeis: JSON.parse(String(e.mover_papeis ?? '[]')) as string[],
           })),
         },
       };
@@ -5498,7 +5506,7 @@ async function despacharAdminData(
           args: [PROJETO_GERAL, soDaEquipe ? 1 : 0, PROJETO_GERAL, usuario?.id ?? '', PROJETO_GERAL],
         }),
         db.execute(`
-          SELECT e.projeto_id, e.usuario_id, e.papel, u.nome, u.email, u.foto_url
+          SELECT e.projeto_id, e.usuario_id, e.papel, u.nome, u.email, u.foto_url, u.ativo
           FROM projeto_equipe e JOIN usuarios u ON u.id = e.usuario_id
           ORDER BY u.nome
         `),
@@ -5606,7 +5614,10 @@ async function despacharAdminData(
         repositorios: linksDoProjeto(p.repositorios, p.repositorio, MAX_REPOSITORIOS),
         drives: linksDoProjeto(p.drives, p.drive, MAX_DRIVES),
         equipe: equipe.rows.filter(e => e.projeto_id === p.id)
-          .map(e => ({ id: e.usuario_id, nome: e.nome, email: e.email, foto_url: e.foto_url, papel: e.papel })),
+          .map(e => ({
+            id: e.usuario_id, nome: e.nome, email: e.email, foto_url: e.foto_url, papel: e.papel,
+            ativo: Number(e.ativo) === 1,
+          })),
         arquivos: arqs.rows.filter(a => a.projeto_id === p.id),
         entregas: entregas.rows.filter(x => x.projeto_id === p.id).map(x => {
           // A tarefa conta em cada entrega a que serve, e não só na principal.
@@ -8561,7 +8572,7 @@ function faltaEmProjeto(p: any): string | null {
         : null;
       const linhaAntes = t.id
         ? (await db.execute({
-          sql: 'SELECT projeto_id, projetos, entrega_id, entregas, complexidade, descricao FROM projeto_tarefas WHERE id = ?',
+          sql: 'SELECT projeto_id, projetos, entrega_id, entregas, complexidade, descricao, status FROM projeto_tarefas WHERE id = ?',
           args: [t.id],
         })).rows[0]
         : null;
@@ -8691,6 +8702,45 @@ function faltaEmProjeto(p: any): string | null {
       // divergir do momento em que a mudança de fato ocorreu.
       const etapas = await etapasDeTarefa(db);
       const statusPedido = String(t.status ?? etapas.entrada);
+
+      // A etapa pode ser só de alguns papéis do projeto. Conta como mover tudo
+      // o que põe a tarefa lá: trocar a etapa, criar já nela e trazer de outro
+      // projeto - sem os dois últimos, a trava se contornaria pela porta do
+      // lado. Ficam livres a etapa de entrada, na tarefa que chega ao projeto
+      // (é onde toda tarefa nasce), e a mudança feita pela regra de uma
+      // etiqueta, que é configuração da casa e não gesto de quem etiquetou. O
+      // cliente no quadro dele tem a régua própria, e não é papel de equipe.
+      const chegaAoProjeto = !linhaAntes || String(linhaAntes.projeto_id) !== principal;
+      if (
+        !usuario.cliente && principal !== PROJETO_GERAL
+        && papelEfetivo(usuario.email, usuario.papel) === 'membro'
+        && (chegaAoProjeto ? statusPedido !== etapas.entrada : String(linhaAntes?.status) !== statusPedido)
+        && !regras.some(r => r.mover_para)
+      ) {
+        const [etapa, equipe] = await Promise.all([
+          db.execute({
+            sql: 'SELECT mover_papeis FROM tarefa_status_configs WHERE ativo = 1 AND nome = ?',
+            args: [statusPedido],
+          }),
+          // A equipe inteira, e não só o papel de quem pede: a recusa diz a
+          // quem pedir.
+          db.execute({
+            sql: `SELECT e.usuario_id, e.papel, u.nome, u.ativo
+                  FROM projeto_equipe e JOIN usuarios u ON u.id = e.usuario_id
+                  WHERE e.projeto_id = ? ORDER BY u.nome`,
+            args: [principal],
+          }),
+        ]);
+        const pessoas = equipe.rows.map(m => ({
+          id: String(m.usuario_id), nome: String(m.nome), papel: String(m.papel), ativo: Number(m.ativo) === 1,
+        }));
+        const trava = travaDaEtapaPara(
+          { nome: statusPedido, mover_papeis: listaDeTexto(etapa.rows[0]?.mover_papeis) },
+          pessoas.find(m => m.id === usuario.id)?.papel,
+          { id: principal, equipe: pessoas },
+        );
+        if (trava) return { status: 403, body: { error: trava.texto } };
+      }
       // Só avisa quando a tarefa realmente trocou de coluna - salvar o título de
       // novo não é notícia para ninguém. Tarefa nova sempre é.
       let mudouDeEtapa = true;
@@ -12585,7 +12635,7 @@ function faltaEmProjeto(p: any): string | null {
           status: {
             id: Number(r.lastInsertRowid), nome, cor: body.cor ?? '#6E6F69',
             ordem, ativo: 1, is_entrada: 0, is_conclusao: 0, descricao,
-            papeis: [], notificar_papeis: [],
+            papeis: [], notificar_papeis: [], mover_papeis: [],
           },
         },
       };
@@ -12607,9 +12657,13 @@ function faltaEmProjeto(p: any): string | null {
       await db.execute({
         sql: `UPDATE tarefa_status_configs
               SET nome = ?, cor = ?, descricao = ?, notificar_papeis = ?
+                  ${Array.isArray(body.mover_papeis) ? ', mover_papeis = ?' : ''}
               WHERE id = ?`,
         args: [nome, body.cor ?? '#6E6F69', String(body.descricao ?? '').trim() || null,
           JSON.stringify(Array.isArray(body.notificar_papeis) ? body.notificar_papeis : []),
+          // Só quando vem no corpo: uma aba aberta antes deste campo existir
+          // renomearia a etapa e, de quebra, a destravaria.
+          ...(Array.isArray(body.mover_papeis) ? [JSON.stringify(body.mover_papeis.map(String))] : []),
           body.id],
       });
       // As tarefas apontam pelo nome: sem isto, renomear as deixaria órfãs de

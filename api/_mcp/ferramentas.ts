@@ -1591,7 +1591,8 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     name: 'listar_status',
     title: 'Listar etapas',
     description: 'As etapas do quadro de tarefas, na ordem. entrada: onde a tarefa nova nasce; '
-      + 'conclusao: fecha a tarefa; desconsiderada: fora das contas.',
+      + 'conclusao: fecha a tarefa; desconsiderada: fora das contas; quem_move: papéis na equipe do '
+      + 'projeto que podem levar tarefa para lá (vazio é todos; master e admin sempre podem).',
     inputSchema: { type: 'object', properties: {} },
     annotations: LEITURA,
     acoes: ['tarefa_status_configs'],
@@ -1601,6 +1602,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         entrada: Number(e.is_entrada) === 1,
         conclusao: Number(e.is_conclusao) === 1,
         desconsiderada: Number(e.is_excluded) === 1,
+        quem_move: e.mover_papeis ?? [],
       }));
     },
   },

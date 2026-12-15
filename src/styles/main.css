@@ -4585,7 +4585,7 @@ body.arrastando-painel {
   flex-direction: column;
   /* Sem teto: quem limita é o `align-items: stretch` do quadro. */
   min-height: 0;
-  transition: border-color var(--transition), background var(--transition);
+  transition: border-color var(--transition), background var(--transition), opacity var(--transition);
 }
 
 .kanban-column.drag-over {
@@ -4753,7 +4753,8 @@ body.arrastando-painel {
   transition:
     flex-basis var(--col-open) var(--col-ease),
     background 200ms ease,
-    border-color 200ms ease;
+    border-color 200ms ease,
+    opacity var(--transition);
 }
 
 /* Enquanto um card está sendo arrastado, os traços engordam um pouco e ganham a
@@ -20348,6 +20349,46 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .tarefa-cartao.selecionado .tarefa-cartao-rodape,
 .tarefa-cartao.selecionado .tarefa-cartao-rodape * { color: var(--on-yellow); }
 :is(.casca-janela, .quadro-externo, .admin-modal) .tarefa-cartao .kanban-card-acoes { top: 7px; right: 7px; }
+/* Enquanto um card está na mão, a coluna para onde o papel da pessoa não deixa
+   movê-lo se apaga: diz que não é destino antes de ele ser solto. */
+.kanban-column.recusa-o-card { opacity: .4; }
+/* A opção que existe e não é desta pessoa: apagada, com o cadeado. */
+.status-select-option.travada { color: var(--gray2); }
+.status-select-option.travada .status-select-dot { opacity: .45; }
+.status-select-cadeado { margin-left: auto; display: inline-flex; color: var(--gray2); }
+/* Quem pode mover, na caixa que explica o bloqueio. */
+.trava-projetos { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; max-height: 46vh; overflow-y: auto; }
+.trava-rotulo {
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--gray2);
+}
+.trava-quem { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.trava-quem li { display: flex; align-items: center; gap: 10px; padding: 5px 0; }
+.trava-nome {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--black);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trava-papel { flex-shrink: 0; font-size: 12px; color: var(--gray); }
+.trava-ninguem { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--gray); }
+/* A regra por extenso, no alto de uma lista de escolha. */
+.select-ajuda {
+  margin: 0;
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--sup-painel-borda);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--gray2);
+}
 /* A linha de cima guarda o lugar da caixa, e ela dispensa a chapa de fundo: nao
    ha texto passando por tras. */
 .selecionando .tarefa-cartao .tarefa-cartao-topo { padding-right: 24px; }

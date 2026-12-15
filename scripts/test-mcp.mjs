@@ -446,6 +446,56 @@ async function rodar({ O, R, F, H, P, V, C, K, T }) {
   const soTarefas = await quadro(ana);
   eq('quem vê tarefas e não vê projetos continua com o quadro, sem acessos', `${soTarefas.projetos.some(x => x.id === 'p1')} ${soTarefas.projetos.flatMap(x => x.acessos).length}`, 'true 0');
 
+  titulo('18. Quem pode mover tarefa para cada etapa');
+  await permitir(['tarefas:ver', 'tarefas:editar', 'projetos:ver', 'projetos:editar']);
+  const etapasDe = async quem => (await H.handleAdminData('GET', new URLSearchParams({ action: 'tarefa_status_configs' }), {}, db, quem)).body.statuses;
+  const inicio = await etapasDe(admin);
+  eq('toda etapa nasce livre', inicio.every(e => e.mover_papeis.length === 0), true);
+  const entradaDe = inicio.find(e => Number(e.is_entrada) === 1).nome;
+  const fimDe = inicio.find(e => Number(e.is_conclusao) === 1);
+  const meio = inicio.find(e => e.nome !== entradaDe && e.nome !== fimDe.nome);
+  const configurar = (e, extra) => post(admin, { action: 'update_tarefa_status', id: e.id, nome: e.nome, cor: e.cor, descricao: e.descricao, notificar_papeis: [], ...extra });
+  await configurar(fimDe, { mover_papeis: ['Gestor', 'QA'] });
+  await configurar(fimDe, {});
+  eq('gravar sem o campo não destrava', (await etapasDe(admin)).find(e => e.id === fimDe.id).mover_papeis.join(), 'Gestor,QA');
+
+  const gravarTarefa = (quem, corpo) => post(quem, { action: 'salvar_tarefa', projeto_id: 'p1', titulo: '[TESTE] trava', responsaveis: [], etiquetas: [], ...corpo });
+  const alvo = (await gravarTarefa(ana, { status: entradaDe })).body.id;
+  const statusDe = async id => String((await db.execute({ sql: 'SELECT status FROM projeto_tarefas WHERE id = ?', args: [id] })).rows[0].status);
+  eq('Dev move para etapa livre', (await gravarTarefa(ana, { id: alvo, status: meio.nome })).status, 200);
+  const recusada = await gravarTarefa(ana, { id: alvo, status: fimDe.nome });
+  eq('Dev não move para a travada', `${recusada.status} ${recusada.body.error}`, `403 Só Gestor e QA movem tarefas para "${fimDe.nome}" neste projeto. Ninguém da equipe tem esse papel hoje: peça a um Master ou Admin.`);
+  await db.execute("INSERT INTO projeto_equipe (projeto_id, usuario_id, papel) VALUES ('p1', 'u-bia', 'QA'), ('p1', 'u-caio', 'Gestor')");
+  const comNomes = async () => (await gravarTarefa(ana, { id: alvo, status: fimDe.nome })).body.error.split('. ')[1];
+  eq('a recusa diz quem da equipe pode', await comNomes(), 'Quem pode: Bia Lima (QA) e Caio (Gestor).');
+  await db.execute("UPDATE usuarios SET ativo = 0 WHERE id = 'u-caio'");
+  eq('sem indicar quem perdeu o acesso ao portal', await comNomes(), 'Quem pode: Bia Lima (QA).');
+  await db.execute("UPDATE usuarios SET ativo = 1 WHERE id = 'u-caio'");
+  eq('e a tarefa fica onde estava', await statusDe(alvo), meio.nome);
+  eq('nem cria já dentro dela', (await gravarTarefa(ana, { status: fimDe.nome })).status, 403);
+  const daGeral = (await post(ana, { action: 'salvar_tarefa', projeto_id: 'geral', titulo: '[TESTE] geral', status: fimDe.nome, responsaveis: [], etiquetas: [] }));
+  eq('na Geral, que não tem equipe, a etapa é livre', daGeral.status, 200);
+  eq('mas trazer de lá para o projeto conta como mover', (await gravarTarefa(ana, { id: daGeral.body.id, status: fimDe.nome })).status, 403);
+  eq('pela etapa de entrada ela entra', (await gravarTarefa(ana, { id: daGeral.body.id, status: entradaDe })).status, 200);
+
+  eq('o admin move, com ou sem papel no projeto', (await gravarTarefa(admin, { id: alvo, status: fimDe.nome })).status, 200);
+  eq('o Dev edita o resto da tarefa que já está lá', (await gravarTarefa(ana, { id: alvo, status: fimDe.nome, titulo: '[TESTE] outro título' })).status, 200);
+  eq('e pode tirá-la de lá', (await gravarTarefa(ana, { id: alvo, status: meio.nome })).status, 200);
+
+  await db.execute("UPDATE projeto_equipe SET papel = 'Gestor' WHERE projeto_id = 'p1' AND usuario_id = 'u-ana'");
+  await db.execute("INSERT INTO projeto_equipe (projeto_id, usuario_id, papel) VALUES ('p2', 'u-ana', 'Dev')");
+  eq('como Gestora do projeto, ela move', (await gravarTarefa(ana, { id: alvo, status: fimDe.nome })).status, 200);
+  eq('no outro, onde é Dev, não', (await gravarTarefa(ana, { projeto_id: 'p2', status: fimDe.nome })).status, 403);
+
+  await configurar(inicio.find(e => e.nome === entradaDe), { mover_papeis: ['QA'] });
+  eq('entrada travada: a tarefa ainda nasce nela', (await gravarTarefa(ana, { status: entradaDe })).status, 200);
+  eq('mas não volta para ela', (await gravarTarefa(ana, { id: alvo, status: entradaDe })).status, 403);
+  await db.execute({ sql: "INSERT INTO tarefa_etiquetas (nome, ativo, mover_para) VALUES ('[TESTE] volta', 1, ?)", args: [entradaDe] });
+  const comEtiqueta = await gravarTarefa(ana, { id: alvo, status: fimDe.nome, etiquetas: ['[TESTE] volta'] });
+  eq('a regra de uma etiqueta move por ela', `${comEtiqueta.status} ${await statusDe(alvo)}`, `200 ${entradaDe}`);
+  const pelaIa = await chamarF(await ctx(ana), 'listar_status', {});
+  eq('a IA lê quem move cada etapa', JSON.stringify(pelaIa).includes('quem_move'), true);
+
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);
 }

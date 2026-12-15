@@ -9,7 +9,7 @@ import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { ancorarCaixa } from '../lib/ancorar';
 import {
   IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo,
-  IconClipboard, IconEntrada, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
+  IconCadeado, IconClipboard, IconEntrada, IconEnvelope, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
   IconLink, IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { Chave } from '../components/Chave';
@@ -2595,6 +2595,9 @@ interface EtapaTarefa {
    *  onde a tarefa estava, e quem não podia mexer continuava vendo o card de
    *  qualquer jeito. O papel aqui governa quem é chamado, e não quem enxerga. */
   notificar_papeis: string[];
+  /** Papéis que podem mover tarefa para cá, pelo papel da pessoa na equipe de
+   *  cada projeto. Vazio é "todo mundo". */
+  mover_papeis?: string[];
   ordem: number;
   is_entrada: number;
   /** A estrela de conversão: a etapa que quer dizer "feito". */
@@ -2655,20 +2658,24 @@ function EtapaTarefaRow({
   }, [paletaPos]);
 
   async function salvar(novoNome: string, novaCor: string, novaDesc = descricao,
-    papeis = etapa.notificar_papeis) {
+    papeis = etapa.notificar_papeis, quemMove = etapa.mover_papeis ?? []) {
     const limpo = novoNome.trim();
     const desc = novaDesc.trim();
     if (!limpo) { setNome(etapa.nome); return; }
-    const mudouPapel = papeis !== etapa.notificar_papeis;
+    const mudouPapel = papeis !== etapa.notificar_papeis
+      || quemMove.join() !== (etapa.mover_papeis ?? []).join();
     if (!mudouPapel && limpo === etapa.nome && novaCor === etapa.cor
       && desc === (etapa.descricao ?? '')) return;
     // A linha muda na hora e a gravação vai atrás. Esperar a resposta para
     // marcar o papel deixava o tique aparecer meio segundo depois do clique, e
     // quem escolhe papel escolhe vários seguidos.
-    onUpdate({ ...etapa, nome: limpo, cor: novaCor, descricao: desc || null, notificar_papeis: papeis });
+    onUpdate({
+      ...etapa, nome: limpo, cor: novaCor, descricao: desc || null,
+      notificar_papeis: papeis, mover_papeis: quemMove,
+    });
     const r = await api('', 'POST', {
       action: 'update_tarefa_status', id: etapa.id, nome: limpo, cor: novaCor,
-      descricao: desc, notificar_papeis: papeis,
+      descricao: desc, notificar_papeis: papeis, mover_papeis: quemMove,
     });
     if (r?.error) {
       toast('error', 'Não foi possível salvar', r.error);
@@ -2794,6 +2801,15 @@ function EtapaTarefaRow({
         </div>
 
         <div className="status-row-right" onClick={e => e.stopPropagation()}>
+          {/* Quem pode mover tarefa para cá, também por papel no projeto. Vazio
+              é todo mundo, que é como toda etapa nasce. */}
+          <SeletorPapeis valor={etapa.mover_papeis ?? []}
+            icone={<IconCadeado size={12} />} prefixo="Move"
+            rotuloVazio="Todos movem"
+            titulo="Quem pode mover tarefas para esta etapa"
+            ajuda="Quem pode mover tarefas para cá, pelo papel em cada projeto. Nenhum marcado: todos movem. Master e Admin sempre movem."
+            onChange={p => void salvar(nome, cor, descricao, etapa.notificar_papeis, p)} />
+
           {/* Quem é avisado quando uma tarefa chega aqui, por papel na equipe do
               projeto: no inbox e por e-mail. Papel, e não pessoa - o time de um
               projeto muda, e uma lista de nomes envelhece sozinha. Vazio é uma
@@ -2802,6 +2818,8 @@ function EtapaTarefaRow({
               Ver a etapa é de todo mundo: o quadro mostra onde a tarefa está
               para quem a abre, e esconder coluna fazia ele mentir. */}
           <SeletorPapeis valor={etapa.notificar_papeis}
+            icone={<IconEnvelope size={12} />} prefixo="Avisa"
+            ajuda="Quem é avisado, no inbox e por e-mail, quando uma tarefa chega aqui."
             rotuloVazio="Não avisa"
             titulo="Quem é avisado quando uma tarefa chega nesta etapa"
             onChange={p => void salvar(nome, cor, descricao, p)} />
@@ -3098,7 +3116,7 @@ interface EtiquetaTarefa {
  *  Como as etapas, este dropdown não fecha ao escolher - papel quase sempre vem
  *  em conjunto - e por isso tem dispensa própria: rolagem recoloca a lista em
  *  vez de fechá-la. */
-function SeletorPapeis({ valor, onChange, rotuloVazio = 'Todos', titulo }: {
+function SeletorPapeis({ valor, onChange, rotuloVazio = 'Todos', titulo, icone, prefixo, ajuda }: {
   valor: string[];
   onChange: (v: string[]) => void;
   /** O que dizer sem nenhum papel escolhido. Na etiqueta, vazio é "todos veem";
@@ -3106,16 +3124,22 @@ function SeletorPapeis({ valor, onChange, rotuloVazio = 'Todos', titulo }: {
   rotuloVazio?: string;
   /** A dica do gatilho, também com a pergunta de quem chama. */
   titulo?: string;
+  /** Com dois destes na mesma linha, o ícone e a palavra antes dos papéis é que
+   *  dizem qual pergunta cada um responde. */
+  icone?: React.ReactNode;
+  prefixo?: string;
+  /** A regra por extenso, no alto da lista. */
+  ajuda?: string;
 }) {
   const [aberto, setAberto] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const triggerRef = useRef<HTMLButtonElement>(null);
   const dropRef = useRef<HTMLDivElement>(null);
 
-  const LARGURA = 230;
+  const LARGURA = ajuda ? 280 : 230;
   // Com a descricao cada papel ocupa duas linhas: a conta da altura segue isso,
   // senao a lista abre medindo metade do que vai ter.
-  const ALTURA = 8 + PAPEIS_EQUIPE.length * 52;
+  const ALTURA = 8 + PAPEIS_EQUIPE.length * 52 + (ajuda ? 132 : 0);
 
   const medir = useCallback(() => {
     const r = triggerRef.current!.getBoundingClientRect();
@@ -3134,7 +3158,7 @@ function SeletorPapeis({ valor, onChange, rotuloVazio = 'Todos', titulo }: {
       && (triggerRef.current?.contains(alvo) || dropRef.current?.contains(alvo));
     const aoClicar = (e: MouseEvent) => { if (!dentro(e.target as Node)) setAberto(false); };
     const recolocar = (e?: Event) => {
-      if (e && dropRef.current?.contains(e.target as Node)) return;
+      if (e?.target instanceof Node && dropRef.current?.contains(e.target)) return;
       setPos(medir());
     };
     document.addEventListener('mousedown', aoClicar);
@@ -3150,7 +3174,7 @@ function SeletorPapeis({ valor, onChange, rotuloVazio = 'Todos', titulo }: {
   // O rótulo diz o estado sem precisar abrir: quem vê, ou "todos".
   const rotulo = valor.length === 0
     ? rotuloVazio
-    : valor.length <= 2 ? valor.join(', ') : `${valor[0]} +${valor.length - 1}`;
+    : `${prefixo ? `${prefixo}: ` : ''}${valor.length <= 2 ? valor.join(', ') : `${valor[0]} +${valor.length - 1}`}`;
 
   return (
     <>
@@ -3169,8 +3193,8 @@ function SeletorPapeis({ valor, onChange, rotuloVazio = 'Todos', titulo }: {
           ? { borderColor: 'var(--yellow)', color: 'var(--black)' }
           : undefined}
       >
-        <IconUser size={12} />
-        <span style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {icone ?? <IconUser size={12} />}
+        <span style={{ maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {rotulo}
         </span>
         <span aria-hidden="true" style={{
@@ -3185,7 +3209,11 @@ function SeletorPapeis({ valor, onChange, rotuloVazio = 'Todos', titulo }: {
       {aberto && createPortal(
         <div ref={dropRef} className="status-select-dropdown"
           role="listbox" aria-multiselectable="true"
-          style={{ top: pos.top, left: pos.left, width: LARGURA, zIndex: 10002 }}>
+          style={{ top: pos.top, left: pos.left, width: LARGURA, zIndex: 10002,
+            // Os quatro papéis inteiros à vista: no teto padrão da lista, a
+            // explicação do alto empurrava o último para baixo da dobra.
+            maxHeight: `min(${ALTURA}px, calc(100vh - 16px))` }}>
+          {ajuda && <p className="select-ajuda">{ajuda}</p>}
           {PAPEIS_EQUIPE.map(p => {
             const ativo = valor.includes(p);
             return (
@@ -3862,7 +3890,7 @@ export default function ConfiguracoesPage({ token }: { token: string }) {
     ? 'Conecte ferramentas externas ao sistema.'
     : escopo === 'funil'
     ? 'As etapas do funil e as notificações de cada uma.'
-    : 'As colunas do quadro de tarefas, quem cada uma avisa, e as etiquetas.';
+    : 'As colunas do quadro de tarefas, quem move para cada uma, quem ela avisa, e as etiquetas.';
 
   return (
     <div className="admin-content-wrap pagina-cristal pagina-configuracoes">

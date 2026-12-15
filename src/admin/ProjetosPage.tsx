@@ -86,6 +86,8 @@ import {
   type EtapaTarefa, type Etiquetario, type EtiquetaTarefa, type Rascunho as RascunhoTarefa,
 } from './FormularioTarefa';
 import { LinhasDeAcesso, senhaDoAcesso } from './LinhasDeAcesso';
+import { travaDeEtapas, type TravaDeEtapa } from '../lib/moverEtapa';
+import { AvisoDaTrava, type Barrado } from './AvisoDaTrava';
 import { PreviaArquivo } from '../components/PreviaArquivo';
 import { SelectSistema } from '../components/SelectSistema';
 import { CorpoRecolhivel, TituloRecolhivel, useSecaoRecolhivel } from '../components/SecaoRecolhivel';
@@ -193,7 +195,7 @@ export const TIPOS_PROJETO = ['BI', 'IA', 'SaaS', 'Automação', 'Integração',
 const LIMITE_ANEXO = 8 * 1024 * 1024;
 
 interface Pessoa { id: string; nome: string; email: string; foto_url: string | null }
-interface Membro extends Pessoa { papel: string }
+interface Membro extends Pessoa { papel: string; ativo?: boolean }
 
 export interface Arquivo {
   id: number;
@@ -1273,13 +1275,17 @@ interface AcoesEmMassa {
   /** De uma tarefa só, no próprio card. Vem pelo mesmo contexto pelo mesmo
    *  motivo: o card mora quatro camadas abaixo de quem grava. */
   duplicar: (t: Tarefa) => void;
+  /** Para quais etapas esta pessoa não move, pelo papel dela em cada projeto. */
+  travaDaEtapa: TravaDeEtapa;
 }
 const AcoesEmMassaCtx = createContext<AcoesEmMassa | null>(null);
 
 const nTarefas = (n: number) => (n === 1 ? '1 tarefa' : `${n} tarefas`);
 
-function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteArrastado, onAbrir, onCriar,
+function ColunaDoQuadro({ recusa, etapa, tarefas, pessoas, podeEditar, arrastando, loteArrastado, onAbrir, onCriar,
   onExcluir, onSoltarAqui, onArrastar, onFimDoArraste, onFixarRecolhida, entregaDe, selecao }: {
+  /** O card arrastado não pode vir para cá, como na tela de Tarefas. */
+  recusa: boolean;
   etapa: EtapaTarefa;
   tarefas: Tarefa[];
   pessoas: Pessoa[];
@@ -1314,7 +1320,7 @@ function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteA
   // recebe abre vaga na altura do ponteiro, e quem muda de lugar ao soltar
   // desliza até a posição nova (ver `lib/arrasteDoQuadro`).
   const corpo = useRef<HTMLDivElement>(null);
-  const vagaCol = useVagaDaColuna(corpo, etapa.nome, podeEditar && arrastando !== null && sobre);
+  const vagaCol = useVagaDaColuna(corpo, etapa.nome, podeEditar && arrastando !== null && sobre && !recusa);
   useMovimentoDosCartoes(corpo, arrastando !== null);
   const abrirTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fecharTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1347,7 +1353,8 @@ function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteA
     recolhivel ? 'kanban-column-collapsible' : '',
     recolhivel && aberta ? 'is-open' : '',
     recolhivel && arrastando !== null ? 'drop-ready' : '',
-    sobre ? 'drag-over' : '',
+    sobre && !recusa ? 'drag-over' : '',
+    recusa ? 'recusa-o-card' : '',
   ].filter(Boolean).join(' ');
 
   return (
@@ -1357,6 +1364,7 @@ function ColunaDoQuadro({ etapa, tarefas, pessoas, podeEditar, arrastando, loteA
         if (!podeEditar || arrastando === null) return;
         ev.preventDefault();
         setSobre(true);
+        if (recusa) return;
         vagaCol.sobre(ev.clientY);
         if (recolhivel) segurarAberta();
       }}
@@ -1543,11 +1551,17 @@ function QuadroDeTarefasSemRegra({ tarefas, etapas, pessoas, podeEditar, onAbrir
   } : undefined;
   const loteArrastado = arrastando != null && sel.selecao.has(arrastando) && sel.selecao.size > 1;
   const etapaDe = (nome: string) => etapas.find(e => e.nome === nome);
+  /** O que está na mão: o card, ou o lote todo. A coluna só recusa quando
+   *  nenhum deles pode ir para lá. */
+  const naMao = arrastando == null ? []
+    : loteArrastado ? sel.selecionadas : tarefas.filter(t => t.id === arrastando);
 
   return (
     <div className={`kanban-board painel-kanban${alto ? ' painel-kanban-alto' : ''}${sel.selecao.size ? ' selecionando' : ''}`}>
       {etapas.map(et => (
         <ColunaDoQuadro key={et.id}
+          recusa={!!acoes && naMao.length > 0
+            && naMao.every(t => t.status !== et.nome && !!acoes.travaDaEtapa(t.projeto_id, et.nome))}
           etapa={et}
           tarefas={daColuna(et.nome)}
           pessoas={pessoas}
@@ -6064,6 +6078,10 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     ?? etapasTarefa[0]?.nome ?? '';
   /** A etapa de conversão, para onde vai a tarefa marcada como feita. Vem de
    *  Configurações > Etapas: é a mesma que faz a entrega contar progresso. */
+  const travaDaEtapa = useMemo(
+    () => travaDeEtapas(etapasTarefa, projetos, usuario, PROJETO_GERAL), [etapasTarefa, projetos, usuario]);
+  /** O que acabou de ser barrado: abre a caixa que diz quem pode mover. */
+  const [barrado, setBarrado] = useState<Barrado | null>(null);
   const etapaDeConclusao = etapasTarefa.find(e => Number(e.is_conclusao) === 1)?.nome ?? '';
 
 
@@ -6362,29 +6380,33 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
   /** Cópia da tarefa, a partir do relatório. Mesma regra da tela de Tarefas:
    *  igual em tudo, inclusive etapa e data de conclusão. */
   const duplicarTarefa = useCallback(async (t: Tarefa) => {
+    // Numa etapa que não é desta pessoa, a cópia nasce na de entrada, aberta.
+    const etapa = travaDaEtapa(t.projeto_id, t.status) ? etapaDeEntrada : t.status;
+    const concluidaEm = etapa === t.status ? t.concluida_em : null;
     const r = await api('', 'POST', {
       action: 'salvar_tarefa',
       projeto_id: t.projeto_id, projetos: t.projetos ?? [t.projeto_id],
       entrega_id: t.entrega_id,
       titulo: `${t.titulo} (cópia)`, descricao: t.descricao,
-      status: t.status, prioridade: t.prioridade, complexidade: t.complexidade ?? '',
+      status: etapa, prioridade: t.prioridade, complexidade: t.complexidade ?? '',
       responsaveis: t.responsaveis, responsavel_id: t.responsavel_id, entregas: t.entregas,
       prazo: t.prazo, etiquetas: t.etiquetas,
-      concluida_em: t.concluida_em,
+      concluida_em: concluidaEm,
     });
     if (r?.error) { toast('error', 'Não foi possível duplicar', r.error); return; }
     // A cópia entra na lista com o id que o servidor acabou de devolver.
     if (r?.id) {
       inserirTarefa({
         ...t, id: Number(r.id), titulo: `${t.titulo} (cópia)`,
+        status: etapa, concluida_em: concluidaEm,
         ordem: Number(r.ordem ?? t.ordem),
         criado_em: String(r.criado_em ?? new Date().toISOString()),
         comentarios: 0, anexos: 0,
       });
     }
-    toast('success', 'Tarefa duplicada');
+    toast('success', 'Tarefa duplicada', etapa === t.status ? undefined : `A cópia nasceu em "${etapa}".`);
     reconciliar();
-  }, [api, inserirTarefa, reconciliar, toast]);
+  }, [api, etapaDeEntrada, inserirTarefa, reconciliar, toast, travaDaEtapa]);
 
   /** A tarefa que acabou de nascer do "+" de uma entrega, enquanto o id não
    *  volta. A gravação automática do painel pode sair antes dele, e sem esta
@@ -6399,6 +6421,8 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
   const criarTarefaNoProjeto = useCallback((
     p: Projeto, entregaId: number | null, status?: string, prazo?: string | null,
   ) => {
+    const trava = status && status !== etapaDeEntrada ? travaDaEtapa(p.id, status) : null;
+    if (trava) { setBarrado({ travas: [trava], titulo: `Você não cria em "${trava.etapa}"` }); return; }
     const base: RascunhoTarefa = {
       projeto_id: p.id, entrega_id: entregaId == null ? '' : String(entregaId), titulo: TITULO_PADRAO,
       descricao: '', status: status || etapaDeEntrada, prioridade: PRIORIDADE_PADRAO,
@@ -6419,7 +6443,7 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
       reconciliar();
       return id;
     });
-  }, [api, etapaDeEntrada, inserirTarefa, pessoas, reconciliar, toast, usuario]);
+  }, [api, etapaDeEntrada, inserirTarefa, pessoas, reconciliar, toast, travaDaEtapa, usuario]);
 
   const abrirTarefa = useCallback((t: Tarefa) => setRascunhoTarefa({
     id: t.id, projeto_id: t.projeto_id,
@@ -6566,6 +6590,8 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
    *  quadro grande, e um card em "Concluída" que não contasse como concluída
    *  faria a entrega mentir sobre o próprio progresso. */
   const moverTarefaDeEtapa = useCallback((t: Tarefa, status: string) => {
+    const trava = travaDaEtapa(t.projeto_id, status);
+    if (trava) { setBarrado({ travas: [trava] }); return; }
     const mudancas: Record<string, unknown> = { status };
     if (etapaDeConclusao && status === etapaDeConclusao && !t.concluida_em) {
       mudancas.concluida_em = new Date().toISOString();
@@ -6574,7 +6600,7 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
       mudancas.concluida_em = null;
     }
     void salvarTarefa(t, mudancas);
-  }, [etapaDeConclusao, salvarTarefa]);
+  }, [etapaDeConclusao, salvarTarefa, travaDaEtapa]);
 
   /** O mesmo campo em várias tarefas, a partir da barra de seleção de um
    *  quadro. Cada uma passa pela gravação de uma tarefa sozinha - pinta antes e
@@ -6584,8 +6610,16 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     ts: Tarefa[], campos: Record<string, unknown>, feito: (n: number) => string,
   ) => {
     const chaves = Object.keys(campos);
-    const alvo = ts.filter(t => chaves.some(k =>
+    const pedidas = ts.filter(t => chaves.some(k =>
       JSON.stringify((t as unknown as Record<string, unknown>)[k] ?? null) !== JSON.stringify(campos[k] ?? null)));
+    // As que o papel da pessoa não deixa ir ficam onde estão, com um aviso só.
+    const travaDe = (t: Tarefa) =>
+      (typeof campos.status === 'string' ? travaDaEtapa(t.projeto_id, campos.status) : null);
+    const travas = pedidas.flatMap(t => travaDe(t) ?? []);
+    const alvo = pedidas.filter(t => !travaDe(t));
+    if (travas.length) {
+      setBarrado({ travas, titulo: alvo.length ? `${travas.length} de ${pedidas.length} não mudaram` : undefined });
+    }
     if (alvo.length === 0) return;
     const certas = await Promise.all(alvo.map(t => {
       const mudancas: Record<string, unknown> = { ...campos };
@@ -6599,7 +6633,7 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     }));
     const n = certas.filter(Boolean).length;
     if (n > 0) toast('success', feito(n));
-  }, [etapaDeConclusao, salvarTarefa, toast]);
+  }, [etapaDeConclusao, salvarTarefa, toast, travaDaEtapa]);
 
   /** O mesmo gesto em várias tarefas, com o valor de cada uma calculado a
    *  partir dela. A que não muda não vai ao servidor. */
@@ -6650,12 +6684,13 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
   const acoesEmMassa = useMemo<AcoesEmMassa>(() => ({
     podeEditar: pode('tarefas:editar'),
     podeExcluir: pode('tarefas:excluir'),
-    ocupado: !!rascunhoTarefa || !!excluindoTarefa || !!excluindoVarias,
+    ocupado: !!rascunhoTarefa || !!excluindoTarefa || !!excluindoVarias || !!barrado,
     alterar: (ts, campos, feito) => void alterarTarefas(ts, campos, feito),
     alterarCada: (ts, calcular, feito) => void alterarCadaTarefa(ts, calcular, feito),
     excluir: ts => setExcluindoVarias(ts),
     duplicar: t => void duplicarTarefa(t),
-  }), [duplicarTarefa, pode, rascunhoTarefa, excluindoTarefa, excluindoVarias, alterarTarefas, alterarCadaTarefa]);
+    travaDaEtapa,
+  }), [travaDaEtapa, barrado, duplicarTarefa, pode, rascunhoTarefa, excluindoTarefa, excluindoVarias, alterarTarefas, alterarCadaTarefa]);
 
   // A ficha no endereço (`/projetos/<id>`): o link abre pelo mesmo caminho da
   // busca, esperando a lista; o voltar do navegador fecha. Fechar pelo voltar
@@ -7659,6 +7694,7 @@ carregando ? (
             salvando={salvando}
             somenteLeitura={!pode('tarefas:editar')}
             podeComentar={pode('tarefas:comentar')}
+            travaDaEtapa={travaDaEtapa}
             api={api}
             onMudar={setRascunhoTarefa}
             onFechar={() => setRascunhoTarefa(null)}
@@ -7681,6 +7717,8 @@ carregando ? (
             } : undefined}
           />
         )}
+
+        {barrado && <AvisoDaTrava barrado={barrado} onFechar={() => setBarrado(null)} />}
 
         {excluindoTarefa && (
           <ConfirmarExclusao

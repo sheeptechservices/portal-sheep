@@ -21,7 +21,7 @@ import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 
 export function Dialogo({
   titulo, descricao, rotuloOk = 'Confirmar', rotuloCancelar = 'Cancelar',
-  rotuloMeio, onMeio,
+  rotuloMeio, onMeio, soOk,
   perigo = true, corOk, corTextoOk, ocupado, ocupadoRotulo, zIndex = 10001, largura,
   onFechar, onConfirmar, children,
 }: {
@@ -35,6 +35,9 @@ export function Dialogo({
    *  lado de "avisar" e "deixar como está". Só aparece com o `onMeio`. */
   rotuloMeio?: string;
   onMeio?: () => void;
+  /** Um botão só, para a caixa que informa em vez de perguntar: dois botões que
+   *  fazem a mesma coisa obrigam a procurar a diferença. */
+  soOk?: boolean;
   /** Vermelho no botão de confirmar. Verdadeiro por padrão: a caixa nasceu para
    *  perguntas sem volta, e é para elas que ela é usada na maior parte. */
   perigo?: boolean;
@@ -84,9 +87,11 @@ export function Dialogo({
         {descricao && <p className="delete-confirm-desc">{descricao}</p>}
         {children}
         <div className="delete-confirm-actions">
-          <button type="button" className="delete-confirm-cancel delete-confirm-sair" onClick={sair}>
-            {rotuloCancelar}
-          </button>
+          {!soOk && (
+            <button type="button" className="delete-confirm-cancel delete-confirm-sair" onClick={sair}>
+              {rotuloCancelar}
+            </button>
+          )}
           {/* A terceira saída, quando a pergunta tem três respostas de verdade.
               Fica no meio porque é uma ação, como a de confirmar, e não o jeito
               de sair - esse é o primeiro botão, e por isso o único sem moldura:

@@ -40,6 +40,8 @@ import { ReuniaoModal } from '../components/ReuniaoModal';
 import { LinhasDeAcesso, senhaDoAcesso } from './LinhasDeAcesso';
 import { SecaoRelacionadas, useTarefasRelacionadas } from './TarefasRelacionadas';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
+import type { TravaDeEtapa } from '../lib/moverEtapa';
+import { AvisoDaTrava, type Barrado } from './AvisoDaTrava';
 import { linkDe } from '../lib/rotas';
 import { diaCurto as fmtDataCurta } from '../lib/datas';
 // Reexportada: ela morava aqui e as telas a importam deste arquivo. O desenho
@@ -66,6 +68,8 @@ export interface EtapaTarefa {
   /** Papéis da equipe avisados quando uma tarefa chega nesta etapa. Vazio é
    *  "não avisa ninguém". Quem vê a etapa é todo mundo. */
   notificar_papeis?: string[];
+  /** Papéis que podem mover tarefa para esta etapa. Vazio é "todo mundo". */
+  mover_papeis?: string[];
   /** O que a etapa quer dizer, escrito em Configurações. Vira a dica na hora
    *  de escolher. */
   descricao?: string | null;
@@ -905,7 +909,7 @@ export const AVISO_DOS_CHAMADOS = 'Os chamados de cliente que geraram alguma del
 export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etiquetaPorPapel,
   usuarioId, etq, pessoas, salvando, descricaoCarregando, somenteLeitura, podeComentar, api,
   onMudar, onFechar, onSalvar, onExcluir, onDuplicar, onVirarChamado, onEntregaCriada, onConversaMudou,
-  onAbrirTarefa, onRelacionou, embutida, semEntrada,
+  onAbrirTarefa, onRelacionou, embutida, semEntrada, travaDaEtapa,
   externo }: {
   /** A ficha aberta pelo cliente, no quadro do projeto dele: a mesma tarefa,
    *  sem o que é do time - o link, o alfinete e a cópia em markdown, a escolha
@@ -918,6 +922,8 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   /** Painel de detalhe ao lado do quadro, dentro da pagina, em vez da gaveta
    *  por cima dela: e o desenho do mockup na tela de Tarefas em janela larga. */
   embutida?: boolean;
+  /** Para quais etapas esta pessoa não move, pelo papel dela no projeto. */
+  travaDaEtapa?: TravaDeEtapa;
   /** Comentário entrou ou saiu, para o cartão atualizar as contagens dele. */
   onConversaMudou?: () => void;
   /** Abre outra tarefa no lugar desta: o chip de uma relacionada. */
@@ -1171,6 +1177,8 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
    *  Ver a conversa é o que se quer ali - trocar de tela para procurá-la era o
    *  caminho longo para a mesma coisa. */
   const [reuniaoAberta, setReuniaoAberta] = useState<Reuniao | null>(null);
+  /** A etapa que a pessoa tentou e não pode: abre a caixa que diz quem pode. */
+  const [barrado, setBarrado] = useState<Barrado | null>(null);
 
   /** O painel grava sozinho, sem botão.
    *
@@ -1330,14 +1338,19 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
             <div style={{ marginTop: 6 }}>
               {/* Todas as etapas, para todo mundo: o quadro mostra a coluna a
                   quem abre a tarefa de qualquer jeito, e uma lista que escondia
-                  etapas fazia o seletor mentir sobre para onde ela podia ir. O
-                  papel diz quem é avisado, e isso o servidor resolve. */}
+                  etapas fazia o seletor mentir sobre para onde ela podia ir. A
+                  que o papel da pessoa não alcança fica à vista, com cadeado. */}
               <PilulaDeStatus
                 valor={rascunho.status}
                 opcoes={etapas.map(e => ({
                   chave: e.nome, nome: e.nome, cor: e.cor, descricao: e.descricao,
+                  trava: travaDaEtapa?.(rascunho.projeto_id, e.nome)?.texto,
                 }))}
                 desabilitado={somenteLeitura}
+                onTravada={o => {
+                  const trava = travaDaEtapa?.(rascunho.projeto_id, String(o.chave));
+                  if (trava) setBarrado({ travas: [trava] });
+                }}
                 onEscolher={o => set('status', String(o.chave))} />
             </div>
           </div>
@@ -1501,9 +1514,17 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                     (projetos.find(p => p.id === id)?.entregas ?? []).map(e => String(e.id))));
                   const ficam = [rascunho.entrega_id, ...(rascunho.entregas ?? [])]
                     .filter(id => id && permitidas.has(id));
+                  // A etapa de agora pode ser só de alguns papéis do projeto
+                  // novo: aí a tarefa chega nele pela de entrada, que é livre.
+                  const novo = v[0] ?? '';
+                  const trava = novo !== rascunho.projeto_id ? travaDaEtapa?.(novo, rascunho.status) : null;
+                  const entrada = (etapas.find(e => Number(e.is_entrada) === 1) ?? etapas[0])?.nome;
+                  const volta = !!trava && !!entrada && entrada !== rascunho.status;
+                  if (volta) toast('info', `A tarefa foi para "${entrada}"`, trava?.texto);
                   onMudar({
                     ...rascunho,
-                    projeto_id: v[0] ?? '',
+                    ...(volta ? { status: entrada } : {}),
+                    projeto_id: novo,
                     projetos: v.slice(1),
                     entrega_id: ficam[0] ?? '',
                     entregas: ficam.slice(1),
@@ -1797,6 +1818,7 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
     <>
       {/* O link de outra tarefa escrito num campo daqui: relacionar ou não. */}
       {relacionadas.pergunta}
+      {barrado && <AvisoDaTrava barrado={barrado} onFechar={() => setBarrado(null)} />}
       {/* A reunião aberta pelo chip. Fora da gaveta porque é modal central: ela
           cobre a tela, e não o painel. */}
       {reuniaoAberta && api && (
