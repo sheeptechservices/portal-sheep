@@ -33,6 +33,7 @@ import {
 import { obterDdl } from './_schema.js';
 import { lerPontosFocais, limparPontosFocais } from '../src/lib/pontosFocais.js';
 import { estadoDoCadastro } from '../src/lib/cadastroCompleto.js';
+import { telefoneValido } from '../src/lib/mascaras.js';
 import { OUTRO_BANCO } from '../src/lib/bancos.js';
 import { DDL_FILA_DE_EMAILS, enfileirarAvisos, enviarResumosVencidos } from './_resumo-email.js';
 import { DDL_AJUSTES_DO_CHAMADO, lerChamado, registrarChamado } from './_chamados-publico.js';
@@ -4126,7 +4127,9 @@ function conferirCadastro(cru: unknown): { dados: Record<string, string> } | { e
     if (dados[c]) dados[c] = dados[c].toUpperCase();
   }
   for (const campo of ['celular', 'emergencia_telefone']) {
-    if (dados[campo] && dados[campo].length < 10) return { erro: 'O telefone precisa do DDD e do número.' };
+    if (dados[campo] && !telefoneValido(dados[campo])) {
+      return { erro: 'O telefone não confere. Escreva o DDD e o número, sem o 55 do país.' };
+    }
   }
   if (dados.aniversario) {
     const m = /^(\d{2})\/(\d{2})$/.exec(dados.aniversario);
@@ -4148,7 +4151,7 @@ function conferirCadastro(cru: unknown): { dados: Record<string, string> } | { e
   if (dados.pix_chave) {
     const d = dados.pix_chave.replace(/\D/g, '');
     const ok = dados.pix_tipo === 'cnpj' ? d.length === 14
-      : dados.pix_tipo === 'celular' ? d.length >= 10 && d.length <= 13
+      : dados.pix_tipo === 'celular' ? telefoneValido(d.length > 11 && d.startsWith('55') ? d.slice(2) : d)
       : dados.pix_tipo === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(dados.pix_chave)
       : /^[0-9a-f-]{32,36}$/i.test(dados.pix_chave);
     if (!ok) return { erro: 'A chave Pix não confere com o tipo escolhido.' };
@@ -4804,7 +4807,9 @@ async function despacharAdminData(
       const tipos = new Set(arquivos.rows.map(a => String(a.tipo)));
       return {
         status: 200,
-        body: estadoDoCadastro(c => !!String(dados[c] ?? '').trim(), t => tipos.has(t),
+        // O celular gravado antes de a máscara entender o +55 pode ter perdido
+        // o fim: esse conta como faltando, e o checklist pede de novo.
+        body: estadoDoCadastro(c => (c === 'celular' ? telefoneValido(String(dados[c] ?? '')) : !!String(dados[c] ?? '').trim()), t => tipos.has(t),
           { residencialDiferente: dados.residencial_diferente === 'sim', outroBanco: dados.banco === OUTRO_BANCO }),
       };
     }

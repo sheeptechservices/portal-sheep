@@ -60,10 +60,33 @@ export function mascaraRg(v: string): string {
   return partes.join('.');
 }
 
+/**
+ * Os dígitos do telefone, sem o código do país e sem o zero da operadora.
+ *
+ * O preenchimento automático do navegador e o copiar do WhatsApp trazem o +55.
+ * Cortado nos 11 primeiros, o número virava "(55) 31999-9000": parecia certo e
+ * tinha perdido os dois últimos dígitos. O 55 também é o DDD de Santa Maria, e
+ * por isso só sai quando sobra número: com o + na frente, com os 13 dígitos, ou
+ * quando o que vem depois dele não é o 9 de um celular.
+ */
+function telefoneSemPais(v: string): string {
+  const d = digitos(v);
+  if (d.length <= 11) return d;
+  if (d.startsWith('0')) return d.slice(1, 12);
+  const temPais = d.startsWith('55') && (/^\s*\+/.test(v) || d.length >= 13 || d[2] !== '9');
+  return (temPais ? d.slice(2) : d).slice(0, 11);
+}
+
+/** Se os dígitos formam um telefone brasileiro: DDD e número, e o celular, que
+ *  tem 11, sempre com o 9. É o que pega o número que perdeu o fim. */
+export function telefoneValido(v: string): boolean {
+  return /^[1-9]{2}(9\d{8}|[2-9]\d{7})$/.test(digitos(v));
+}
+
 /** (31) 98244-0323 no celular, (31) 3333-4444 no fixo: o hífen anda conforme
  *  o número tem 10 ou 11 dígitos. */
 export function mascaraTelefone(v: string): string {
-  const d = digitos(v).slice(0, 11);
+  const d = telefoneSemPais(v);
   if (d.length <= 2) return d.length ? `(${d}` : '';
   if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
   if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;

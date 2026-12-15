@@ -69,7 +69,7 @@ interface Resposta {
   admin_email?: string;
   /** Por onde o aviso de liberação da IA saiu. Ausente quando não havia o que
    *  mandar; `whatsapp` nulo é quem não tem o número no cadastro. */
-  avisado?: { email: boolean; whatsapp: boolean | null };
+  avisado?: { email: boolean; whatsapp: boolean | null; motivo?: string };
   error?: string;
 }
 
@@ -78,7 +78,7 @@ function avisoDaIa(nome: string, a: Resposta['avisado']): string {
   if (!a) return `${nome} já pode conectar a IA pelo Perfil.`;
   if (a.email && a.whatsapp) return `${nome} recebeu o passo a passo por e-mail e no WhatsApp.`;
   if (a.email) {
-    return `${nome} recebeu o passo a passo por e-mail.${a.whatsapp === false ? ' No WhatsApp não saiu.' : ''}`;
+    return `${nome} recebeu o passo a passo por e-mail.${a.whatsapp === false ? ` No WhatsApp não saiu. ${a.motivo ?? ''}`.trimEnd() : ''}`;
   }
   if (a.whatsapp) return `${nome} recebeu o passo a passo no WhatsApp. O e-mail não saiu.`;
   return `${nome} já pode conectar a IA pelo Perfil, mas o aviso não saiu: fale com a pessoa por outro canal.`;

@@ -8,7 +8,7 @@ import { SelectSistema } from '../components/SelectSistema';
 import { AbasPilula } from '../components/FaixaDaPagina';
 import { ESTADOS_BR, lookupCEP } from '../lib/cepApi';
 import { lookupCNPJ } from '../lib/cnpjApi';
-import { mascaraCep, mascaraCnpj, mascaraCpf, mascaraTelefone } from '../lib/mascaras';
+import { mascaraCep, mascaraCnpj, mascaraCpf, mascaraTelefone, telefoneValido } from '../lib/mascaras';
 import {
   ARQUIVOS_DO_CADASTRO, CAMISETAS, CAMPOS, GOSTOS, LIMITE_DO_ARQUIVO_DO_CADASTRO, PRESENTES, REGIMES_TRIBUTARIOS,
   SO_DIGITOS, TIPOS_CONTA, TIPOS_EMPRESA, TIPOS_PIX, VAZIO, alternarGosto, gostosDe, mascaraPix, paraTela,
@@ -344,7 +344,9 @@ function errosDo(c: Cadastro): Partial<Record<CampoCadastro, string>> {
   }
   for (const k of ['celular', 'emergencia_telefone'] as const) {
     const d = digitos(c[k]);
-    if (d && d.length < 10) e[k] = 'Inclua o DDD e o número.';
+    if (d && !telefoneValido(d)) {
+      e[k] = d.length < 10 ? 'Inclua o DDD e o número.' : 'O número não confere. Escreva o DDD e o número, sem o 55.';
+    }
   }
   if (c.aniversario.trim() && !aniversarioValido(c.aniversario.trim())) e.aniversario = 'Use dia e mês, como 15/03.';
   if ((c.banco || c.agencia.trim() || c.conta.trim()) && c.conta_confirmada !== 'sim') {
@@ -359,7 +361,7 @@ function errosDo(c: Cadastro): Partial<Record<CampoCadastro, string>> {
   if (chave && c.pix_tipo) {
     const d = digitos(chave);
     const ok = c.pix_tipo === 'cnpj' ? d.length === 14
-      : c.pix_tipo === 'celular' ? d.length >= 10
+      : c.pix_tipo === 'celular' ? telefoneValido(d)
       : c.pix_tipo === 'email' ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(chave)
       : /^[0-9a-f-]{32,36}$/i.test(chave);
     if (!ok) e.pix_chave = 'A chave não confere com o tipo escolhido.';
@@ -545,7 +547,10 @@ export default function PerfilPage({ token }: { token: string }) {
       valor: b.codigo, label: `${b.codigo} - ${b.nome}`, descricao: b.nome === b.oficial ? undefined : b.oficial,
     })),
   ], [form.banco]);
-  const erroDe = (k: CampoCadastro) => ((tocados.has(k) || tentouGravar) ? erros[k] : undefined);
+  /** O erro aparece depois que a pessoa passou pelo campo. O que já estava
+   *  gravado errado aparece de saída: ninguém vai voltar a um campo preenchido. */
+  const erroDe = (k: CampoCadastro) =>
+    ((tocados.has(k) || tentouGravar || (!!form[k] && form[k] === salvo[k])) ? erros[k] : undefined);
 
   /** CEP completo e diferente do último: procura o endereço nas três bases, em
    *  cascata. O resultado só entra se o CEP ainda for o mesmo quando ele chegar. */

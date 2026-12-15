@@ -11,6 +11,7 @@ import {
   botaoEmail, enderecoDoPortal, esc, notaEmail, notifyEmail, passosEmail, textoEmail, trechoEmail,
 } from '../_email.js';
 import { comandoDoClaudeCode } from '../../src/lib/conectarIa.js';
+import { telefoneValido } from '../../src/lib/mascaras.js';
 import { configEvolution, enviarTexto, normalizarDestino } from '../_evolution.js';
 import { mensagemDeIaLiberada } from '../_whatsapp-mensagens.js';
 
@@ -52,41 +53,44 @@ export function corpoDoAvisoDeIa(nome: string, quemLiberou: string | null): stri
     + notaEmail('O que a IA fizer sai assinado por você. Confira antes de confirmar uma alteração.');
 }
 
-/** No WhatsApp, pelo número da casa. Nulo quando não havia como mandar: sem
- *  celular no cadastro, ou sem a Evolution conectada. */
+/** O que houve com o aviso no WhatsApp: `null` quando não havia como mandar (sem
+ *  celular no cadastro, ou sem a Evolution), e o motivo quando não saiu. */
+interface AvisoNoWhatsapp { whatsapp: boolean | null; motivo?: string }
+
+/** No WhatsApp, pelo número da casa. */
 async function avisarNoWhatsapp(
   db: Client, pessoa: { id: string; nome: string }, quemLiberou: string | null,
-): Promise<boolean | null> {
+): Promise<AvisoNoWhatsapp> {
   try {
     const r = await db.execute({ sql: 'SELECT dados FROM usuarios_cadastro WHERE usuario_id = ?', args: [pessoa.id] });
     const dados = JSON.parse(String(r.rows[0]?.dados ?? '{}')) as Record<string, unknown>;
-    const destino = normalizarDestino(String(dados.celular ?? ''));
-    // Só pessoa: o id de grupo também passa por destino, e aqui não cabe.
-    if (!destino || destino.includes('@')) return null;
-    const cfg = await configEvolution(db);
-    if (!cfg) return null;
+    const celular = String(dados.celular ?? '').trim();
+    const cfg = celular ? await configEvolution(db) : null;
+    if (!cfg) return { whatsapp: null };
+    const destino = telefoneValido(celular) ? normalizarDestino(celular) : null;
+    if (!destino) return { whatsapp: false, motivo: 'O número do cadastro está errado.' };
     const portal = enderecoDoPortal();
     const endereco = `${portal}/api/mcp`;
     const envio = await enviarTexto(cfg, destino, mensagemDeIaLiberada({
       nome: pessoa.nome, quemLiberou, endereco, comando: comandoDoClaudeCode(endereco), perfil: `${portal}/perfil`,
     }));
     if (!envio.ok) console.error('[whatsapp] aviso da IA recusado:', envio.erro);
-    return envio.ok;
+    return envio.ok ? { whatsapp: true } : { whatsapp: false, motivo: envio.erro };
   } catch (e) {
     console.error('[whatsapp] aviso da IA falhou:', (e as Error).message);
-    return false;
+    return { whatsapp: false };
   }
 }
 
 /** Os dois avisos, juntos: um não espera o outro nem depende dele. */
 export async function avisarIaLiberada(
   db: Client, pessoa: { id: string; nome: string; email: string }, quemLiberou: string | null,
-): Promise<{ email: boolean; whatsapp: boolean | null }> {
-  const [email, whatsapp] = await Promise.all([
+): Promise<{ email: boolean } & AvisoNoWhatsapp> {
+  const [email, zap] = await Promise.all([
     avisarPorEmail(db, pessoa, quemLiberou).then(r => r.ok, () => false),
     avisarNoWhatsapp(db, pessoa, quemLiberou),
   ]);
-  return { email, whatsapp };
+  return { email, ...zap };
 }
 
 function avisarPorEmail(db: Client, pessoa: { nome: string; email: string }, quemLiberou: string | null) {

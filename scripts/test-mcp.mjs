@@ -38,6 +38,7 @@ try {
     `export * as V from ${JSON.stringify(join(raiz, 'api/_visao-executiva.ts'))};`,
     `export * as C from ${JSON.stringify(join(raiz, 'api/_hub-cliente.ts'))};`,
     `export * as K from ${JSON.stringify(join(raiz, 'api/_credentials.ts'))};`,
+    `export * as T from ${JSON.stringify(join(raiz, 'src/lib/mascaras.ts'))};`,
   ].join('\n'));
   await build({
     absWorkingDir: raiz,
@@ -55,7 +56,7 @@ try {
   rmSync(temp, { recursive: true, force: true });
 }
 
-async function rodar({ O, R, F, H, P, V, C, K }) {
+async function rodar({ O, R, F, H, P, V, C, K, T }) {
   const db = createClient({ url: 'file::memory:' });
   await H.ensureAdminSchema(db);
 
@@ -402,11 +403,28 @@ async function rodar({ O, R, F, H, P, V, C, K }) {
     zapResposta = () => new Response(JSON.stringify({ response: { message: [{ exists: false }] } }), { status: 400 });
     const semZap = await alternar('novo', '31999990000');
     eq('número sem WhatsApp não derruba o e-mail nem a liberação', `${semZap.email} ${semZap.whatsapp} ${await O.mcpHabilitado(db, 'novo')}`, 'true false true');
+    eq('e a tela recebe o motivo', semZap.motivo, 'Esse número não tem WhatsApp.');
+    const antes = zaps.length;
+    const cortado = await alternar('novo', '55319999900');
+    eq('número que perdeu o fim nem chega a ser enviado', `${cortado.whatsapp} ${cortado.motivo} ${zaps.length - antes}`, 'false O número do cadastro está errado. 0');
     if (process.env.PREVIA_DO_ZAP) writeFileSync(process.env.PREVIA_DO_ZAP, zap);
     if (process.env.PREVIA_DO_EMAIL) writeFileSync(process.env.PREVIA_DO_EMAIL, html);
   } finally {
     globalThis.fetch = fetchDeVerdade;
   }
+
+  titulo('16. O telefone do cadastro');
+  const telefone = async celular => (await post(ana, { action: 'salvar_perfil_cadastro', dados: { ...EMPRESA, ...PESSOA, ...CONTA, celular, residencial_diferente: 'nao' } })).status;
+  eq('celular e fixo com DDD', `${await telefone('31999990000')} ${await telefone('3133334444')}`, '200 200');
+  eq('número com o 55 e sem o fim é recusado', await telefone('55319999900'), 400);
+  await db.execute({ sql: "UPDATE usuarios_cadastro SET dados = json_set(dados, '$.celular', '55319999900') WHERE usuario_id = ?", args: [ana.id] });
+  eq('e o que já estava gravado assim volta ao checklist', await faltas(ana), '0,0,1,0,0');
+  for (const [nome, entra, sai] of [
+    ['colado com +55', '+55 31 99999-0000', '(31) 99999-0000'], ['com 55 e sem o +', '5531999990000', '(31) 99999-0000'],
+    ['com o zero da operadora', '031999990000', '(31) 99999-0000'], ['DDD 55, do Rio Grande do Sul', '55999990000', '(55) 99999-0000'],
+    ['DDD 55 com o país', '+55 55 99999-0000', '(55) 99999-0000'], ['DDD 91 com o país', '+55 91 98888-7777', '(91) 98888-7777'],
+  ]) eq(nome, T.mascaraTelefone(entra), sai);
+  eq('digitado tecla a tecla com o 55', [...'+5531999990000'].reduce((c, x) => T.mascaraTelefone(c + x), ''), '(31) 99999-0000');
 
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);

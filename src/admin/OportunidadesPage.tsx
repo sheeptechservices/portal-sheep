@@ -1,3 +1,4 @@
+import { mascaraTelefone } from '../lib/mascaras';
 import { SESSAO } from '../lib/sessao';
 import { useState, useEffect, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -713,15 +714,6 @@ export function corpoDaOportunidade(r: RascunhoOportunidade) {
     proxima_acao_em: r.proxima_acao_em || null,
     observacoes: r.observacoes.trim() || null,
   };
-}
-
-/** Telefone brasileiro enquanto se digita: (31) 99999-0000. */
-function mascaraTelefone(v: string): string {
-  const d = v.replace(/\D/g, '').slice(0, 11);
-  if (d.length <= 2) return d;
-  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
-  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
-  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
 }
 
 /** CNPJ enquanto se digita. */
