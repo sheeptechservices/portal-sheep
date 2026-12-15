@@ -10935,12 +10935,13 @@ function faltaEmProjeto(p: any): string | null {
       if (res.rowsAffected === 0) return { status: 200, body: corpo };
       const email = String(alvo.email);
       await registrarAuditoria(db, usuario, ia ? 'ligar_ia_usuario' : 'desligar_ia_usuario', email);
-      // O passo a passo vai por e-mail para quem ganhou o acesso. Quem ligou em
-      // si mesmo já está na tela, e quem está sem acesso ao portal não tem onde
-      // entrar. O e-mail que falha não desfaz a liberação: a tela avisa.
+      // O passo a passo vai por e-mail para quem ganhou o acesso, e também no
+      // WhatsApp de quem tem o número no cadastro. Quem ligou em si mesmo já
+      // está na tela, e quem está sem acesso ao portal não tem onde entrar. O
+      // aviso que falha não desfaz a liberação: a tela conta o que saiu.
       if (!ia || alvoId === usuario?.id || Number(alvo.ativo) !== 1) return { status: 200, body: corpo };
-      const envio = await avisarIaLiberada(db, { nome: String(alvo.nome ?? ''), email }, usuario?.nome ?? null);
-      return { status: 200, body: { ...corpo, avisado: envio.ok } };
+      const avisado = await avisarIaLiberada(db, { id: alvoId, nome: String(alvo.nome ?? ''), email }, usuario?.nome ?? null);
+      return { status: 200, body: { ...corpo, avisado } };
     }
 
     // Token fixo para automação (o bot do WhatsApp): só quem tem o MCP gera, e

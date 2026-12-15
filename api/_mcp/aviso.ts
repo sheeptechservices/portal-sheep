@@ -1,7 +1,8 @@
 // ─────────────────────────────────────────────────────────────────────────────
-//  O e-mail de quem acabou de ganhar o acesso à IA, com o passo a passo.
+//  O aviso de quem acabou de ganhar o acesso à IA, com o passo a passo: por
+//  e-mail, sempre, e no WhatsApp de quem tem o número no cadastro.
 //
-//  Vai completo, e não só com um link para o Perfil: a configuração acontece em
+//  O e-mail vai completo, e não só com um link para o Perfil: a configuração acontece em
 //  outro aplicativo, com o e-mail aberto do lado. Os nomes dos menus são os da
 //  documentação de cada aplicativo, conferidos em 12/2026.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -10,6 +11,8 @@ import {
   botaoEmail, enderecoDoPortal, esc, notaEmail, notifyEmail, passosEmail, textoEmail, trechoEmail,
 } from '../_email.js';
 import { comandoDoClaudeCode } from '../../src/lib/conectarIa.js';
+import { configEvolution, enviarTexto, normalizarDestino } from '../_evolution.js';
+import { mensagemDeIaLiberada } from '../_whatsapp-mensagens.js';
 
 const b = (t: string) => `<strong style="color:#121316">${esc(t)}</strong>`;
 
@@ -49,9 +52,44 @@ export function corpoDoAvisoDeIa(nome: string, quemLiberou: string | null): stri
     + notaEmail('O que a IA fizer sai assinado por você. Confira antes de confirmar uma alteração.');
 }
 
-export function avisarIaLiberada(
-  db: Client, pessoa: { nome: string; email: string }, quemLiberou: string | null,
-): Promise<{ ok: boolean; erro?: string }> {
+/** No WhatsApp, pelo número da casa. Nulo quando não havia como mandar: sem
+ *  celular no cadastro, ou sem a Evolution conectada. */
+async function avisarNoWhatsapp(
+  db: Client, pessoa: { id: string; nome: string }, quemLiberou: string | null,
+): Promise<boolean | null> {
+  try {
+    const r = await db.execute({ sql: 'SELECT dados FROM usuarios_cadastro WHERE usuario_id = ?', args: [pessoa.id] });
+    const dados = JSON.parse(String(r.rows[0]?.dados ?? '{}')) as Record<string, unknown>;
+    const destino = normalizarDestino(String(dados.celular ?? ''));
+    // Só pessoa: o id de grupo também passa por destino, e aqui não cabe.
+    if (!destino || destino.includes('@')) return null;
+    const cfg = await configEvolution(db);
+    if (!cfg) return null;
+    const portal = enderecoDoPortal();
+    const endereco = `${portal}/api/mcp`;
+    const envio = await enviarTexto(cfg, destino, mensagemDeIaLiberada({
+      nome: pessoa.nome, quemLiberou, endereco, comando: comandoDoClaudeCode(endereco), perfil: `${portal}/perfil`,
+    }));
+    if (!envio.ok) console.error('[whatsapp] aviso da IA recusado:', envio.erro);
+    return envio.ok;
+  } catch (e) {
+    console.error('[whatsapp] aviso da IA falhou:', (e as Error).message);
+    return false;
+  }
+}
+
+/** Os dois avisos, juntos: um não espera o outro nem depende dele. */
+export async function avisarIaLiberada(
+  db: Client, pessoa: { id: string; nome: string; email: string }, quemLiberou: string | null,
+): Promise<{ email: boolean; whatsapp: boolean | null }> {
+  const [email, whatsapp] = await Promise.all([
+    avisarPorEmail(db, pessoa, quemLiberou).then(r => r.ok, () => false),
+    avisarNoWhatsapp(db, pessoa, quemLiberou),
+  ]);
+  return { email, whatsapp };
+}
+
+function avisarPorEmail(db: Client, pessoa: { nome: string; email: string }, quemLiberou: string | null) {
   return notifyEmail(db, pessoa.email, 'Sua IA já pode acessar o Portal Sheep',
     corpoDoAvisoDeIa(pessoa.nome, quemLiberou), 'ia_liberada', {
       previa: 'Veja como conectar o Claude, o Claude Code ou o Cursor.',

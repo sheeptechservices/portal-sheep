@@ -66,8 +66,13 @@ async function chamar(cfg: ConfigEvolution, caminho: string, init: { method?: st
   }
   const dados = await res.json().catch(() => null);
   if (res.ok) return { ok: true, dados };
+  const lista = Array.isArray(dados?.response?.message) ? dados.response.message : null;
+  // Número que não está no WhatsApp volta como objeto, e não como frase.
+  if (lista?.some((m: any) => m?.exists === false)) {
+    return { ok: false, status: res.status, erro: 'Esse número não tem WhatsApp.' };
+  }
   const daApi = typeof dados?.response?.message === 'string' ? dados.response.message
-    : Array.isArray(dados?.response?.message) ? dados.response.message.join(' ')
+    : lista ? lista.map((m: unknown) => (typeof m === 'string' ? m : JSON.stringify(m))).join(' ')
       : typeof dados?.message === 'string' ? dados.message : null;
   const erro = res.status === 401 || res.status === 403
     ? 'A Evolution recusou a chave da API.'

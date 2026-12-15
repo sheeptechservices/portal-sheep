@@ -25,6 +25,8 @@ const bundle = join(temp, 'mcp.mjs');
 
 // O endereço do portal que o emissor e o metadado usam.
 process.env.PORTAL_URL = 'https://portal.teste';
+// O cofre das integrações só abre com uma chave: aqui, uma descartável.
+process.env.APP_ENCRYPTION_KEY = randomBytes(32).toString('hex');
 
 try {
   writeFileSync(entrada, [
@@ -35,6 +37,7 @@ try {
     `export * as P from ${JSON.stringify(join(raiz, 'api/_permissoes.ts'))};`,
     `export * as V from ${JSON.stringify(join(raiz, 'api/_visao-executiva.ts'))};`,
     `export * as C from ${JSON.stringify(join(raiz, 'api/_hub-cliente.ts'))};`,
+    `export * as K from ${JSON.stringify(join(raiz, 'api/_credentials.ts'))};`,
   ].join('\n'));
   await build({
     absWorkingDir: raiz,
@@ -52,7 +55,7 @@ try {
   rmSync(temp, { recursive: true, force: true });
 }
 
-async function rodar({ O, R, F, H, P, V, C }) {
+async function rodar({ O, R, F, H, P, V, C, K }) {
   const db = createClient({ url: 'file::memory:' });
   await H.ensureAdminSchema(db);
 
@@ -335,13 +338,19 @@ async function rodar({ O, R, F, H, P, V, C }) {
   eq('o de um não mexe no do outro', await faltas(bia), '10,1,4,5,1');
 
   titulo('15. O e-mail de quem ganha o acesso à IA');
-  // O Resend é interceptado: nenhum e-mail sai deste teste.
+  // O Resend e a Evolution são interceptados: nada sai deste teste.
   const fetchDeVerdade = globalThis.fetch;
   const saiu = [];
   let resendNoAr = true;
   process.env.RESEND_API_KEY = 'chave-de-teste';
   process.env.RESEND_FROM_EMAIL = 'Portal <portal@x.com>';
+  const zaps = [];
+  let zapResposta = () => new Response('{}', { status: 201 });
   globalThis.fetch = async (url, opcoes) => {
+    if (String(url).startsWith('https://evolution.teste/')) {
+      zaps.push({ url: String(url), ...JSON.parse(opcoes.body) });
+      return zapResposta();
+    }
     if (!String(url).startsWith('https://api.resend.com/')) throw new Error(`rede inesperada: ${url}`);
     if (!resendNoAr) return new Response(JSON.stringify({ message: 'fora do ar' }), { status: 500 });
     saiu.push(JSON.parse(opcoes.body));
@@ -351,7 +360,7 @@ async function rodar({ O, R, F, H, P, V, C }) {
     await pessoa('novo', 'novo@x.com', 'Nina <b>Souza</b>', 'membro', false);
     const chave = (id, ia, quem = admin) => post(quem, { action: 'set_usuario_ia', usuario_id: id, ia });
     const ligou = await chave('novo', true);
-    eq('ligar manda um e-mail para a pessoa', `${ligou.body.avisado} ${saiu.length} ${saiu[0]?.to}`, 'true 1 novo@x.com');
+    eq('ligar manda um e-mail para a pessoa', `${ligou.body.avisado?.email} ${saiu.length} ${saiu[0]?.to}`, 'true 1 novo@x.com');
     const html = saiu[0]?.html ?? '';
     eq('com o endereço do MCP', html.includes('https://portal.teste/api/mcp'), true);
     eq('o comando do Claude Code e o arquivo do Cursor', html.includes('--scope user portal-sheep https://portal.teste/api/mcp') && html.includes('mcpServers'), true);
@@ -364,7 +373,7 @@ async function rodar({ O, R, F, H, P, V, C }) {
     eq('desligar não manda nada', `${saiu.length} ${'avisado' in desligou.body} ${desligou.body.ia}`, '1 false false');
     resendNoAr = false;
     const semEmail = await chave('novo', true);
-    eq('e-mail que falha não desfaz a liberação', `${semEmail.status} ${semEmail.body.avisado} ${await O.mcpHabilitado(db, 'novo')}`, '200 false true');
+    eq('e-mail que falha não desfaz a liberação', `${semEmail.status} ${semEmail.body.avisado?.email} ${await O.mcpHabilitado(db, 'novo')}`, '200 false true');
     resendNoAr = true;
     await db.execute({ sql: 'UPDATE usuarios SET mcp_habilitado = 0 WHERE id = ?', args: [admin.id] });
     await chave(admin.id, true);
@@ -374,6 +383,26 @@ async function rodar({ O, R, F, H, P, V, C }) {
     eq('quem está sem acesso ao portal não recebe', saiu.length, 1);
     eq('quem não é admin não liga', (await chave('novo', false, bia)).status, 403);
     eq('pessoa que não existe', (await chave('ninguem', true)).status, 404);
+
+    const alternar = async (id, celular) => {
+      await db.execute({ sql: 'UPDATE usuarios SET ativo = 1, mcp_habilitado = 0 WHERE id = ?', args: [id] });
+      await db.execute({ sql: 'INSERT INTO usuarios_cadastro (usuario_id, dados, atualizado_em) VALUES (?,?,?) ON CONFLICT(usuario_id) DO UPDATE SET dados = excluded.dados', args: [id, JSON.stringify({ celular }), agora] });
+      return (await chave(id, true)).body.avisado;
+    };
+    const diz = a => `${a?.email} ${a?.whatsapp} ${zaps.length}`;
+    eq('sem a Evolution conectada, só o e-mail', diz(await alternar('novo', '31999990000')), 'true null 0');
+    await K.saveIntegrationCredential(db, 'evolution', 'chave-de-teste', { url: 'https://evolution.teste', instancia: 'casa' });
+    eq('sem celular no cadastro, só o e-mail', diz(await alternar('novo', '')), 'true null 0');
+    eq('com celular, sai nos dois', diz(await alternar('novo', '31999990000')), 'true true 1');
+    eq('pelo número da casa, com o 55', `${zaps[0].url} ${zaps[0].number}`, 'https://evolution.teste/message/sendText/casa 5531999990000');
+    const zap = zaps[0].text;
+    eq('com o endereço e o comando', zap.includes('```https://portal.teste/api/mcp```') && zap.includes('--scope user portal-sheep https://portal.teste/api/mcp'), true);
+    eq('e com quem tirar dúvida', zap.includes('Dúvidas? Fale com Gui.'), true);
+    eq('nada de travessão na mensagem', /[\u2013\u2014]/.test(zap), false);
+    zapResposta = () => new Response(JSON.stringify({ response: { message: [{ exists: false }] } }), { status: 400 });
+    const semZap = await alternar('novo', '31999990000');
+    eq('número sem WhatsApp não derruba o e-mail nem a liberação', `${semZap.email} ${semZap.whatsapp} ${await O.mcpHabilitado(db, 'novo')}`, 'true false true');
+    if (process.env.PREVIA_DO_ZAP) writeFileSync(process.env.PREVIA_DO_ZAP, zap);
     if (process.env.PREVIA_DO_EMAIL) writeFileSync(process.env.PREVIA_DO_EMAIL, html);
   } finally {
     globalThis.fetch = fetchDeVerdade;

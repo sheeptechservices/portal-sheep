@@ -67,9 +67,21 @@ interface Resposta {
   usuarios?: UsuarioLinha[];
   usuario?: UsuarioLinha;
   admin_email?: string;
-  /** Se o e-mail de liberação da IA saiu. Ausente quando não havia o que mandar. */
-  avisado?: boolean;
+  /** Por onde o aviso de liberação da IA saiu. Ausente quando não havia o que
+   *  mandar; `whatsapp` nulo é quem não tem o número no cadastro. */
+  avisado?: { email: boolean; whatsapp: boolean | null };
   error?: string;
+}
+
+/** O que dizer a quem ligou a IA de alguém: por onde a pessoa foi avisada. */
+function avisoDaIa(nome: string, a: Resposta['avisado']): string {
+  if (!a) return `${nome} já pode conectar a IA pelo Perfil.`;
+  if (a.email && a.whatsapp) return `${nome} recebeu o passo a passo por e-mail e no WhatsApp.`;
+  if (a.email) {
+    return `${nome} recebeu o passo a passo por e-mail.${a.whatsapp === false ? ' No WhatsApp não saiu.' : ''}`;
+  }
+  if (a.whatsapp) return `${nome} recebeu o passo a passo no WhatsApp. O e-mail não saiu.`;
+  return `${nome} já pode conectar a IA pelo Perfil, mas o aviso não saiu: fale com a pessoa por outro canal.`;
 }
 
 function Avatar({ nome, foto }: { nome: string; foto: string | null }) {
@@ -470,11 +482,7 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
     toast('success', ia ? 'IA ligada' : 'IA desligada', ia
       ? (souEu
         ? 'Recarregue a página para ver o Conectar IA no seu Perfil.'
-        : ok.avisado === true
-          ? `${u.nome} recebeu um e-mail com o passo a passo para conectar.`
-          : ok.avisado === false
-            ? `${u.nome} já pode conectar a IA pelo Perfil, mas o e-mail não saiu: avise por outro canal.`
-            : `${u.nome} já pode conectar a IA pelo Perfil.`)
+        : avisoDaIa(u.nome, ok.avisado))
       : `As conexões de IA de ${souEu ? 'você' : u.nome} param de funcionar agora.`);
   }
 
@@ -687,7 +695,7 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
                       {podeMexer ? (
                         <Chave ligada={u.ia} onChange={v => void trocarIa(u, v)}
                           nome={`Acesso à IA de ${u.nome}`}
-                          dica={u.ia ? 'IA ligada: conecta pelo Perfil > Conectar IA' : 'Ligar o acesso à IA (MCP do portal). A pessoa recebe o passo a passo por e-mail'} />
+                          dica={u.ia ? 'IA ligada: conecta pelo Perfil > Conectar IA' : 'Ligar o acesso à IA (MCP do portal). A pessoa recebe o passo a passo por e-mail e no WhatsApp do cadastro'} />
                       ) : (
                         <span className="usuarios-papel-fixo">{u.ia ? 'Ligada' : 'Desligada'}</span>
                       )}
