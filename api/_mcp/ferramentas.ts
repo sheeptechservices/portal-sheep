@@ -42,7 +42,16 @@ const MARCA = /@\[([^\]]+)\]\(([^)]+)\)/g;
 
 // ── Acesso ao portal ────────────────────────────────────────────────────────
 
+/**
+ * O que a IA não faz, nem com a permissão da pessoa. Excluir uma tarefa leva a
+ * conversa, os anexos e o histórico, e não tem volta: um pedido mal entendido
+ * custaria caro demais. Quem quer excluir, exclui na tela. Vale para todo
+ * papel, e mora aqui porque toda ferramenta passa por esta porta.
+ */
+const FORA_DA_IA = new Set(['excluir_tarefa']);
+
 async function chamar(ctx: Ctx, metodo: 'GET' | 'POST', acao: string, dados: Record<string, unknown> = {}) {
+  if (FORA_DA_IA.has(acao)) throw new ErroFerramenta('Esta ação não está disponível pela IA. Ela é feita na tela do portal.');
   let query = new URLSearchParams();
   let body: Record<string, unknown> = {};
   if (metodo === 'GET') {
@@ -723,19 +732,6 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     async executar(a, ctx) {
       await chamar(ctx, 'POST', 'apagar_resposta_chamado_cliente', { id: Number(a.id) });
       return { apagada: Number(a.id) };
-    },
-  },
-  {
-    name: 'excluir_tarefa',
-    title: 'Excluir tarefa',
-    description: 'Apaga a tarefa de vez, com subtarefas, conversa, anexos e histórico. Não há como desfazer.',
-    inputSchema: { type: 'object', properties: { id: idNumero('Número da tarefa.') }, required: ['id'] },
-    annotations: APAGA,
-    acoes: ['excluir_tarefa'],
-    async executar(a, ctx) {
-      const t = await tarefaOuErro(ctx, a.id);
-      await chamar(ctx, 'POST', 'excluir_tarefa', { id: Number(t.id) });
-      return { ok: true, id: Number(t.id), titulo: t.titulo };
     },
   },
   {
@@ -1745,7 +1741,9 @@ const INSTRUCOES = [
   'Entregas: criar_entrega, editar_entrega e excluir_entrega mexem nos marcos do projeto; '
     + 'anexar_na_entrega põe arquivo ou evidência nelas. Os ids das entregas vêm de ver_projeto '
     + '(secao entregas). Marcar como Entregue ou Validada pede antes a evidência daquela etapa.',
-  'Excluir tarefa ou entrega não tem volta: confirme com a pessoa antes.',
+  'Tarefa não se exclui por aqui, só na tela do portal. Se pedirem para excluir uma, diga isso e passe o '
+    + 'link dela; não a renomeie nem a mude de etapa no lugar, a não ser que a pessoa peça. Excluir entrega '
+    + 'não tem volta: confirme com a pessoa antes.',
   'Proposta comercial: montar_apresentacao escreve a proposta de uma oportunidade do funil no padrão das '
     + 'apresentações narradas da casa e a deixa no gerador do portal como rascunho. Depois, narrar_apresentacao '
     + 'gera a voz (chame de novo enquanto faltar trecho) e compartilhar_apresentacao dá o link do cliente e, '

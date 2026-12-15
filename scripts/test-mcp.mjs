@@ -174,14 +174,17 @@ async function rodar({ O, R, F, H, P, V, C }) {
   titulo('9. A vitrine de ferramentas segue a permissão');
   const ctx = async u => ({ db, usuario: u, permissoes: await P.permissoesDoUsuario(db, u), cache: new Map() });
   const nomes = c => F.SERVIDOR.visiveis(c).map(f => f.name);
-  eq('papel não configurado vê excluir_tarefa', nomes(await ctx(ana)).includes('excluir_tarefa'), true);
+  eq('papel não configurado vê criar_entrega', nomes(await ctx(ana)).includes('criar_entrega'), true);
+  eq('excluir tarefa não existe na IA, nem para o dono', nomes(await ctx(admin)).includes('excluir_tarefa'), false);
   await P.salvarMatrizPapel(db, 'membro', ['tarefas:ver', 'tarefas:editar', 'tarefas:comentar'], admin);
   P.invalidarCachePermissoes();
   const ctxAna = await ctx(ana);
-  eq('sem tarefas:excluir some excluir_tarefa', nomes(ctxAna).includes('excluir_tarefa'), false);
+  eq('sem projetos:editar some criar_entrega', nomes(ctxAna).includes('criar_entrega'), false);
   eq('comentar continua', nomes(ctxAna).includes('comentar'), true);
-  const escondida = await R.atender({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'excluir_tarefa', arguments: { id: 1 } } }, F.SERVIDOR, ctxAna);
+  const escondida = await R.atender({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'criar_entrega', arguments: { projeto: 'p1', titulo: 'x' } } }, F.SERVIDOR, ctxAna);
   eq('chamar a escondida é "desconhecida"', escondida.error?.code, R.ERRO_PARAMS);
+  const exclusao = await R.atender({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'excluir_tarefa', arguments: { id: 1 } } }, F.SERVIDOR, await ctx(admin));
+  eq('o dono chamando excluir_tarefa também recebe "desconhecida"', exclusao.error?.code, R.ERRO_PARAMS);
 
   titulo('10. Passeio pelas ferramentas');
   await db.execute({ sql: `INSERT INTO projetos (id, nome, criado_em) VALUES ('p1', 'Projeto Um', ?)`, args: [agora] });
