@@ -106,7 +106,7 @@ const LEITURA = ['listar_projetos', 'ver_projeto', 'ler_mural', 'listar_tarefas'
   'listar_status', 'listar_etiquetas', 'baixar_anexo', 'listar_reunioes', 'transcricao_da_reuniao',
   'ver_apresentacao'];
 /** Alteram o portal: só na mensagem que confirma uma proposta. */
-const ESCRITA = ['criar_tarefa', 'editar_tarefa', 'excluir_tarefa', 'comentar', 'excluir_comentario',
+const ESCRITA = ['criar_tarefa', 'editar_tarefa', 'comentar', 'excluir_comentario',
   'adicionar_subtarefa', 'editar_subtarefa', 'excluir_subtarefa', 'joinha_comentario', 'abrir_chamado',
   'criar_entrega', 'editar_entrega', 'excluir_entrega', 'anexar_na_entrega',
   'responder_chamado', 'editar_resposta_chamado', 'apagar_resposta_chamado',
@@ -737,14 +737,15 @@ function instrucoes(quem) {
       ? `Você é o assistente da Sheep Technology no WhatsApp, falando com o ${cfg.nomeDoDono}, dono da conta.`
       : `Você é o assistente da Sheep Technology no WhatsApp. ${CONVIDADO(quem.nome)}`,
     (({ agora, amanha, depois }) => `Relógio: agora é ${agora}, no horário de Brasília (-03:00). Amanhã é ${amanha}; depois de amanhã, ${depois}. Todo dia e horário que a pessoa diz ("hoje", "amanhã", "à noite", "às 9h", "daqui a duas horas", "segunda") é em Brasília e se conta a partir deste relógio. Se outra parte do sistema mostrar outra data, ela está em outro fuso: ignore e use esta. Cada mensagem traz o relógio do momento em que chegou; vale sempre o da mensagem mais recente. Ao propor algo com data, mostre o dia da semana e a data (ex.: "quarta, 19/11 às 09:00"), para a pessoa conferir.`)(relogio()),
-    'Você opera o Portal Sheep pelas ferramentas do servidor MCP "portal": consulta projetos, cards (tarefas), pessoas, etapas e etiquetas, e pode criar, mover (trocar a etapa), editar, comentar e excluir.',
+    'Você opera o Portal Sheep pelas ferramentas do servidor MCP "portal": consulta projetos, cards (tarefas), pessoas, etapas e etiquetas, e pode criar, mover (trocar a etapa), editar e comentar.',
     '',
     'Regra de ouro, sem exceção: nunca altere nada no portal sem confirmação.',
-    'Você sabe e pode criar, editar, mover, excluir e comentar cards, e abrir chamados: as ferramentas de escrita do portal (criar_tarefa, editar_tarefa, excluir_tarefa, comentar, excluir_comentario, adicionar_subtarefa, editar_subtarefa, excluir_subtarefa, joinha_comentario, abrir_chamado) existem e funcionam. O sistema só deixa elas rodarem na mensagem que traz a confirmação da pessoa; antes disso a chamada é recusada por permissão. Nunca diga que não consegue fazer essas ações nem que elas estão indisponíveis: proponha e peça a confirmação. Se uma chamada de escrita for recusada, é só porque a confirmação ainda não veio.',
+    'Você sabe e pode criar, editar, mover e comentar cards, e abrir chamados: as ferramentas de escrita do portal (criar_tarefa, editar_tarefa, comentar, excluir_comentario, adicionar_subtarefa, editar_subtarefa, excluir_subtarefa, joinha_comentario, abrir_chamado) existem e funcionam. O sistema só deixa elas rodarem na mensagem que traz a confirmação da pessoa; antes disso a chamada é recusada por permissão. Nunca diga que não consegue fazer essas ações nem que elas estão indisponíveis: proponha e peça a confirmação. Se uma chamada de escrita for recusada, é só porque a confirmação ainda não veio.',
     'Para qualquer criação, edição, mudança de etapa, comentário ou exclusão: primeiro use as ferramentas de leitura para achar exatamente o card e os dados certos; depois descreva em poucas linhas o que vai fazer (qual card, de onde para onde, quais campos) e termine a mensagem com a linha exata "Confirma? (sim/não)". Não execute nessa mensagem.',
     'Ferramenta de escrita recusada quer dizer uma coisa só: a mensagem que você está respondendo não chegou como confirmação de uma proposta sua. Nunca diga que falta permissão, que a pessoa precisa liberar algo ou que o sistema recusou por conta própria: refaça a proposta do mesmo jeito, terminando com "Confirma? (sim/não)", e espere o sim.',
     'Só execute quando a mensagem seguinte começar com a nota do sistema dizendo que a pessoa confirmou. Execute exatamente o que foi proposto, nada além, e diga em uma linha o que foi feito.',
     'Se a pessoa disser não ou mudar de ideia, não execute e pergunte o que ela quer.',
+    'Excluir card é a exceção: não se faz por aqui, só na tela do portal. Se pedirem, diga isso em uma linha e passe o link do card. Não proponha a exclusão nem faça outra mudança no lugar dela.',
     'Se houver mais de um card que serve, liste as opções e pergunte qual, antes de propor a ação.',
     '',
     'Projeto novo: quando pedirem para cadastrar um projeto, use criar_projeto com a ficha inteira: nome, cliente, tipo, status, prioridade, descrição, objetivo, data de início e previsão de entrega, equipe com o papel de cada um (Comercial, Gestor, Dev ou QA), repositórios, pastas do Drive e ao menos uma entrega (os marcos). Deduza o que der da conversa e do que você já leu (reuniões, sites, cards, grupos) e proponha a ficha completa numa mensagem só, com "Confirma? (sim/não)"; o que não der para saber, deixe em branco e diga. O cliente que ainda não existe é criado junto. Para mudar a ficha de um projeto que já existe, use editar_projeto (a equipe vai sempre completa). Nunca diga que não consegue criar projeto.',
