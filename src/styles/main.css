@@ -20117,6 +20117,14 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 :is(.casca-janela, .quadro-externo, .admin-modal) .kanban-card-acoes:focus-within { opacity: 1; }
 :is(.casca-janela, .quadro-externo, .admin-modal) .kanban-board.selecionando .kanban-card-acoes,
 :is(.casca-janela, .quadro-externo, .admin-modal) .kanban-card.selecionado .kanban-card-acoes { opacity: 1; }
+/* A caixa e sempre a ultima da faixa, colada no canto: com a selecao ligada os
+   outros botoes saem, e ela continua no mesmo lugar, debaixo do ponteiro que
+   acabou de marcar. */
+.kanban-card-acoes > .tarefa-marcar { order: 1; }
+/* Com a selecao ligada so a caixa fica: os botoes de uma tarefa so dao a vez a
+   barra de baixo. Invisiveis, eles ainda ocupavam a faixa, e sobrava um bloco
+   vazio ao lado da caixa em todos os cards. */
+.selecionando .kanban-card-acoes > :not(.tarefa-marcar) { display: none; }
 
 /* Em repouso a linha da coluna e o nome e a contagem; com o ponteiro na
    coluna, a contagem da a vez aos botoes (marcar, recolher, criar), no mesmo
@@ -20329,6 +20337,13 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .tarefa-cartao.selecionado .tarefa-cartao-rodape,
 .tarefa-cartao.selecionado .tarefa-cartao-rodape * { color: var(--on-yellow); }
 :is(.casca-janela, .quadro-externo, .admin-modal) .tarefa-cartao .kanban-card-acoes { top: 7px; right: 7px; }
+/* A linha de cima guarda o lugar da caixa, e ela dispensa a chapa de fundo: nao
+   ha texto passando por tras. */
+.selecionando .tarefa-cartao .tarefa-cartao-topo { padding-right: 24px; }
+:is(.casca-janela, .quadro-externo, .admin-modal) .selecionando .tarefa-cartao .kanban-card-acoes { background: none; }
+/* No card aceso em limao a caixa marcada sumiria, limao sobre limao: o contorno
+   passa para a cor do texto de cima. */
+.tarefa-cartao:is(.selecionado, .aberta) .kanban-card-acoes input.form-checkbox { border-color: var(--on-yellow) !important; }
 
 /* ── A lista: o backlog do mockup ──────────────────── */
 .backlog {
