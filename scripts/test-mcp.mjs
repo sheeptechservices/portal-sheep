@@ -426,6 +426,26 @@ async function rodar({ O, R, F, H, P, V, C, K, T }) {
   ]) eq(nome, T.mascaraTelefone(entra), sai);
   eq('digitado tecla a tecla com o 55', [...'+5531999990000'].reduce((c, x) => T.mascaraTelefone(c + x), ''), '(31) 99999-0000');
 
+  titulo('17. Os acessos do projeto na carga da tela de Tarefas');
+  for (const [projeto, senha] of [['p1', 'senha-de-teste-1'], ['p2', 'senha-de-teste-2']]) {
+    await post(admin, { action: 'salvar_projeto_acesso', projeto_id: projeto, rotulo: `Portal ${projeto}`, usuario: 'equipe@teste', senha });
+  }
+  const quadro = async quem => (await H.handleAdminData('GET', new URLSearchParams({ action: 'projetos', quadro: '1' }), {}, db, quem)).body;
+  const abrirSenha = async (quem, id) => (await H.handleAdminData('GET', new URLSearchParams({ action: 'projeto_acesso_senha', id: String(id) }), {}, db, quem)).body.senha;
+  const permitir = async chaves => { await P.salvarMatrizPapel(db, 'membro', chaves, admin); P.invalidarCachePermissoes(); };
+  const tudoNoQuadro = await quadro(admin);
+  const doProjeto = (corpo, id) => corpo.projetos.find(x => x.id === id)?.acessos ?? [];
+  eq('o admin recebe os dois', `${doProjeto(tudoNoQuadro, 'p1').length} ${doProjeto(tudoNoQuadro, 'p2').length}`, '1 1');
+  eq('a carga não leva senha nem segredo', /senha-de-teste|segredo/.test(JSON.stringify(tudoNoQuadro)), false);
+  await permitir(['tarefas:ver', 'projetos:ver']);
+  const daAna = await quadro(ana);
+  eq('o membro recebe só o do projeto dele', daAna.projetos.flatMap(x => x.acessos.map(a => a.rotulo)).join(), 'Portal p1');
+  eq('e abre a senha dele', await abrirSenha(ana, doProjeto(daAna, 'p1')[0].id), 'senha-de-teste-1');
+  eq('a do projeto de fora é recusada', await abrirSenha(ana, doProjeto(tudoNoQuadro, 'p2')[0].id), undefined);
+  await permitir(['tarefas:ver']);
+  const soTarefas = await quadro(ana);
+  eq('quem vê tarefas e não vê projetos continua com o quadro, sem acessos', `${soTarefas.projetos.some(x => x.id === 'p1')} ${soTarefas.projetos.flatMap(x => x.acessos).length}`, 'true 0');
+
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);
 }

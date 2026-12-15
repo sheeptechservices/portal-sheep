@@ -37,6 +37,7 @@ import { EditorRico } from '../components/EditorRico';
 import { Chip, ChipReuniao } from '../components/VinculoReuniao';
 import { Chave } from '../components/Chave';
 import { ReuniaoModal } from '../components/ReuniaoModal';
+import { LinhasDeAcesso, senhaDoAcesso } from './LinhasDeAcesso';
 import { SecaoRelacionadas, useTarefasRelacionadas } from './TarefasRelacionadas';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { linkDe } from '../lib/rotas';
@@ -1093,6 +1094,13 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
       }).map(d => ({ ...d, projeto: escolhidos.length > 1 ? dele?.nome ?? null : null }));
     });
   })();
+  /** Os acessos dos projetos da tarefa: quem executa e quem testa precisam do
+   *  login, e ir buscá-lo na ficha do projeto é o mesmo desvio das pastas. */
+  const acessosDoProjeto = escolhidos
+    .filter((id, i) => escolhidos.indexOf(id) === i)
+    .flatMap(id => projetos.find(p => p.id === id)?.acessos ?? []);
+  const projetoDoAcesso = (a: { id: number }) => (escolhidos.length > 1
+    ? projetos.find(p => p.acessos?.some(x => x.id === a.id))?.nome ?? null : null);
   const { toast } = useToast();
   const nomeDoProjeto = (id: string) => projetos.find(p => p.id === id)?.nome ?? null;
   const relacionadas = useTarefasRelacionadas({
@@ -1693,6 +1701,21 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                   />
                 ))}
               </div>
+            </section>
+          )}
+
+          {/* Os acessos também vêm do projeto: aqui se consultam, e guardar,
+              mexer e remover é na ficha dele. Nunca no quadro do cliente. */}
+          {acessosDoProjeto.length > 0 && api && !externo && (
+            <section className="bloco-acessos">
+              <div className="admin-section-head">
+                <p className="admin-section-title">
+                  Acessos
+                  <span style={{ marginLeft: 6, fontWeight: 600 }}>({acessosDoProjeto.length})</span>
+                </p>
+              </div>
+              <LinhasDeAcesso acessos={acessosDoProjeto} notaDe={projetoDoAcesso}
+                pedirSenha={a => senhaDoAcesso(api, toast, a)} />
             </section>
           )}
 

@@ -5468,7 +5468,7 @@ async function despacharAdminData(
       // A carga da tela de Tarefas (`quadro=1`): só o que o quadro e a ficha da
       // tarefa leem. Ficam de fora a descrição de cada tarefa (desce quando a
       // ficha abre), as tarefas do arquivo (descem aos poucos, por
-      // `tarefas_sob_demanda`), os arquivos, as evidências e os acessos, e as
+      // `tarefas_sob_demanda`), os arquivos e as evidências, e as
       // reuniões que não estão presas a uma entrega. As contas da entrega
       // continuam vendo todas as tarefas: o que sai é só o que viaja.
       const doQuadro = query.get('quadro') === '1';
@@ -5560,8 +5560,10 @@ async function despacharAdminData(
           GROUP BY c.tarefa_id
         `),
         // A senha fica de fora, sempre: a ficha mostra o rotulo e o usuario, e
-        // o resto desce por acao propria quando alguem pede para ver.
-        doQuadro ? semLinhas : db.execute(`
+        // o resto desce por acao propria quando alguem pede para ver. Vem tambem
+        // na carga do quadro, porque a ficha da tarefa os mostra; quem so ve
+        // tarefas, sem ver projetos, fica sem - a senha ja lhe seria recusada.
+        !pode(permissoes, 'projetos:ver') ? semLinhas : db.execute(`
           SELECT id, projeto_id, rotulo, usuario, url, ordem,
                  segredo IS NOT NULL AND segredo <> '' AS tem_senha,
                  criado_em, criado_por_nome, atualizado_em, atualizado_por_nome

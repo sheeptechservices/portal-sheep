@@ -85,6 +85,7 @@ import {
   tarefaGravada, TITULO_PADRAO, veioDeChamado,
   type EtapaTarefa, type Etiquetario, type EtiquetaTarefa, type Rascunho as RascunhoTarefa,
 } from './FormularioTarefa';
+import { LinhasDeAcesso, senhaDoAcesso } from './LinhasDeAcesso';
 import { PreviaArquivo } from '../components/PreviaArquivo';
 import { SelectSistema } from '../components/SelectSistema';
 import { CorpoRecolhivel, TituloRecolhivel, useSecaoRecolhivel } from '../components/SecaoRecolhivel';
@@ -4209,30 +4210,16 @@ function SecaoAcessos({ acessos, somenteLeitura, acoes }: {
   somenteLeitura: boolean;
   acoes: AcessosDoProjeto;
 }) {
-  const { toast } = useToast();
   /** Qual linha está sendo escrita: o id de uma existente, a nova, ou nada. */
   const [editando, setEditando] = useState<number | 'nova' | null>(null);
   const [campos, setCampos] = useState(ACESSO_EM_BRANCO);
   const [gravando, setGravando] = useState(false);
-  /** As senhas que alguém pediu para ver, por id. Somem com a gaveta. */
-  const [abertas, setAbertas] = useState<Record<number, string>>({});
-  /** Qual linha espera o servidor devolver a senha. */
-  const [pedindo, setPedindo] = useState<number | null>(null);
   const editor = useRevelar(editando !== null);
   /** O foco vai para o primeiro campo quando o bloco abre, e não na montagem:
    *  `autoFocus` dispara um quadro antes de o `.revelar` abrir, e a página
    *  saltava até um campo de altura zero. */
   const primeiro = useRef<HTMLInputElement | null>(null);
   useEffect(() => { if (editor.aberto) primeiro.current?.focus(); }, [editor.aberto]);
-
-  /** A senha aberta se fecha sozinha. Meio minuto é o tempo de ler e digitar em
-   *  outro lugar; deixá-la até a gaveta fechar seria deixá-la à vista por cima
-   *  do ombro de quem passa. */
-  useEffect(() => {
-    if (Object.keys(abertas).length === 0) return;
-    const t = window.setTimeout(() => setAbertas({}), 30_000);
-    return () => window.clearTimeout(t);
-  }, [abertas]);
 
   function abrirEdicao(a: AcessoDoProjeto) {
     setEditando(a.id);
@@ -4259,33 +4246,6 @@ function SecaoAcessos({ acessos, somenteLeitura, acoes }: {
     setCampos(ACESSO_EM_BRANCO);
   }
 
-  /** Mostra ou esconde. Esconder é local; mostrar custa uma ida ao servidor,
-   *  que é o que mantém a senha fora da listagem. */
-  async function ver(a: AcessoDoProjeto) {
-    if (abertas[a.id] !== undefined) {
-      setAbertas(x => { const y = { ...x }; delete y[a.id]; return y; });
-      return;
-    }
-    setPedindo(a.id);
-    const senha = await acoes.senha(a);
-    setPedindo(null);
-    if (senha === null) return;
-    setAbertas(x => ({ ...x, [a.id]: senha }));
-  }
-
-  /** Copia sem mostrar: a senha vai para a área de transferência e não passa
-   *  pela tela. */
-  async function copiar(a: AcessoDoProjeto, valor: string | null, oQue: string) {
-    const conteudo = valor ?? await acoes.senha(a);
-    if (conteudo === null) return;
-    try {
-      await navigator.clipboard.writeText(conteudo);
-      toast('success', `${oQue} copiado`, a.rotulo);
-    } catch {
-      toast('error', 'O navegador não deixou copiar', 'Mostre o campo e copie à mão.');
-    }
-  }
-
   return (
     <section>
       <p className="admin-section-title">Acessos</p>
@@ -4298,70 +4258,9 @@ function SecaoAcessos({ acessos, somenteLeitura, acoes }: {
         <p className="nt-vazio">Nenhum acesso guardado.</p>
       )}
 
-      <div className="acessos-lista">
-        {acessos.map(a => (
-          <div key={a.id} className="acesso-linha">
-            <span className="acesso-nome">
-              {a.url
-                ? <a href={a.url} target="_blank" rel="noopener noreferrer" title={a.url}>{a.rotulo}</a>
-                : a.rotulo}
-            </span>
-            <span className="acesso-campo" title={a.usuario ?? undefined}>
-              <span className="acesso-valor">
-                {a.usuario || <span className="acesso-sem">sem usuário</span>}
-              </span>
-              {!!a.usuario && (
-                <button type="button" className="acesso-botao" title="Copiar o usuário"
-                  aria-label={`Copiar o usuário de ${a.rotulo}`}
-                  onClick={() => void copiar(a, a.usuario, 'Usuário')}>
-                  <IconClipboard size={12} />
-                </button>
-              )}
-            </span>
-            <span className="acesso-campo">
-              {!a.tem_senha ? (
-                <span className="acesso-valor"><span className="acesso-sem">sem senha</span></span>
-              ) : (
-                <>
-                  {/* A senha revelada troca de lugar com os pontinhos, e não
-                      nasce embaixo deles: é a mesma informação, no mesmo lugar,
-                      mudando de cara. */}
-                  <span className="acesso-valor troca"
-                    key={abertas[a.id] === undefined ? 'oculta' : 'aberta'}>
-                    {abertas[a.id] === undefined ? '••••••••' : (abertas[a.id] || 'em branco')}
-                  </span>
-                  <button type="button" className="acesso-botao"
-                    title={abertas[a.id] === undefined ? 'Mostrar a senha' : 'Esconder a senha'}
-                    aria-label={`Mostrar a senha de ${a.rotulo}`}
-                    disabled={pedindo === a.id}
-                    onClick={() => void ver(a)}>
-                    {pedindo === a.id
-                      ? <IconSpinner size={12} />
-                      : abertas[a.id] === undefined ? <IconEye size={12} /> : <IconEyeOff size={12} />}
-                  </button>
-                  <button type="button" className="acesso-botao" title="Copiar a senha"
-                    aria-label={`Copiar a senha de ${a.rotulo}`}
-                    onClick={() => void copiar(a, abertas[a.id] ?? null, 'Senha')}>
-                    <IconClipboard size={12} />
-                  </button>
-                </>
-              )}
-            </span>
-            {!somenteLeitura && (
-              <span className="acesso-acoes">
-                <button type="button" className="acesso-botao" title="Editar este acesso"
-                  aria-label={`Editar ${a.rotulo}`} onClick={() => abrirEdicao(a)}>
-                  <IconEdit size={12} />
-                </button>
-                <button type="button" className="acesso-botao" title="Remover este acesso"
-                  aria-label={`Remover ${a.rotulo}`} onClick={() => acoes.excluir(a, acessos)}>
-                  <IconTrash size={12} />
-                </button>
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
+      <LinhasDeAcesso acessos={acessos} pedirSenha={acoes.senha}
+        onEditar={somenteLeitura ? undefined : abrirEdicao}
+        onExcluir={somenteLeitura ? undefined : a => acoes.excluir(a, acessos)} />
 
       {!somenteLeitura && (
         <>
@@ -7144,14 +7043,7 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
           toast('error', 'Não foi possível remover', `"${acesso.rotulo}" continua guardado.`);
         });
     },
-    senha: async (acesso) => {
-      const r = await api(`?action=projeto_acesso_senha&id=${acesso.id}`);
-      if (typeof r?.senha !== 'string') {
-        toast('error', 'Não foi possível abrir a senha', r?.error ?? 'Tente de novo.');
-        return null;
-      }
-      return r.senha as string;
-    },
+    senha: acesso => senhaDoAcesso(api, toast, acesso),
   }), [api, toast]);
 
   async function baixarEvidencia(ev: Evidencia) {
