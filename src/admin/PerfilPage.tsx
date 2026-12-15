@@ -15,6 +15,7 @@ import {
   type ArquivoDoCadastro, type Cadastro, type CampoCadastro, type TipoDeArquivo,
 } from '../lib/cadastro';
 import { BANCOS, OUTRO_BANCO, bancoDoCodigo } from '../lib/bancos';
+import { comandoDoClaudeCode } from '../lib/conectarIa';
 import { CAMPOS_DA_FINALIDADE, type Finalidade } from '../lib/privacidade';
 import { BlocoDeTermos, type EstadoDePrivacidade } from './Privacidade';
 import { SegSwitch } from '../components/SegSwitch';
@@ -205,7 +206,7 @@ function ConectarIa({ token }: { token: string }) {
     }
   }
 
-  const comando = dados ? `claude mcp add --transport http portal-sheep ${dados.endereco}` : '';
+  const comando = dados ? comandoDoClaudeCode(dados.endereco) : '';
 
   return (
     <div>

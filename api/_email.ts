@@ -126,6 +126,31 @@ export function textoEmail(texto: string): string {
   return `<p style="margin:0 0 14px;font-size:14px;line-height:1.6;color:#3C3C39">${esc(texto)}</p>`;
 }
 
+/** Um trecho para copiar: endereço, comando, arquivo de configuração. Quebra em
+ *  qualquer ponto, porque um endereço longo alargaria o e-mail no celular. */
+export function trechoEmail(texto: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;table-layout:fixed">
+    <tr>
+      <td style="padding:12px 14px;background:#F7F6F3;border-radius:10px;
+                 font-family:'SFMono-Regular',Consolas,Menlo,monospace;font-size:12.5px;line-height:1.55;
+                 color:#121316;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere">${esc(texto)}</td>
+    </tr>
+  </table>`;
+}
+
+/** Um passo a passo numerado, com título. Os passos e a nota já vêm em HTML, para
+ *  o nome do botão poder sair em negrito: quem os monta escapa o que for de fora. */
+export function passosEmail(titulo: string, passos: string[], nota?: string): string {
+  const linhas = passos.map((p, i) => `
+      <tr>
+        <td width="24" valign="top" style="padding:0 0 7px;font-size:13.5px;line-height:1.55;font-weight:800;color:#121316">${i + 1}.</td>
+        <td valign="top" style="padding:0 0 7px;font-size:13.5px;line-height:1.55;color:#3C3C39">${p}</td>
+      </tr>`).join('');
+  return `<h2 style="margin:22px 0 10px;font-size:15px;line-height:1.4;font-weight:800;color:#121316">${esc(titulo)}</h2>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 7px">${linhas}</table>`
+    + (nota ? `<p style="margin:0 0 14px;font-size:12.5px;line-height:1.55;color:#6E6B64">${nota}</p>` : '');
+}
+
 /** Letra miúda: prazo do link, de onde veio o pedido, o que fazer se algo não
  *  abrir. Vem depois do que importa, e não antes. */
 export function notaEmail(texto: string): string {

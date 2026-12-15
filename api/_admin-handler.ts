@@ -62,6 +62,7 @@ import {
   ensureMcpSchema, conferirPedido, emitirCodigo, mcpHabilitado, conexoesDoUsuario, desconectar,
   emitirTokenFixo, ErroOAuth,
 } from './_mcp/oauth.js';
+import { avisarIaLiberada } from './_mcp/aviso.js';
 
 // Migração de schema: guardada pela promessa, não por um booleano.
 //
@@ -10920,13 +10921,26 @@ function faltaEmProjeto(p: any): string | null {
       const alvoId = String(body?.usuario_id ?? '');
       if (!alvoId) return { status: 400, body: { error: 'usuario_id ausente.' } };
       const ia = body?.ia === true || body?.ia === 1 ? 1 : 0;
+      const alvo = (await db.execute({
+        sql: 'SELECT nome, email, ativo FROM usuarios WHERE id = ?', args: [alvoId],
+      })).rows[0];
+      if (!alvo) return { status: 404, body: { error: 'Usuário não encontrado.' } };
+      // Só conta como mudança o que mudou de fato: é o que impede um clique
+      // repetido de mandar o e-mail duas vezes.
       const res = await db.execute({
-        sql: 'UPDATE usuarios SET mcp_habilitado = ? WHERE id = ? RETURNING email', args: [ia, alvoId],
+        sql: 'UPDATE usuarios SET mcp_habilitado = ? WHERE id = ? AND COALESCE(mcp_habilitado, 0) <> ?',
+        args: [ia, alvoId, ia],
       });
-      const email = res.rows[0]?.email;
-      if (email == null) return { status: 404, body: { error: 'Usuário não encontrado.' } };
-      await registrarAuditoria(db, usuario, ia ? 'ligar_ia_usuario' : 'desligar_ia_usuario', String(email));
-      return { status: 200, body: { ok: true, usuario_id: alvoId, ia: ia === 1 } };
+      const corpo = { ok: true, usuario_id: alvoId, ia: ia === 1 };
+      if (res.rowsAffected === 0) return { status: 200, body: corpo };
+      const email = String(alvo.email);
+      await registrarAuditoria(db, usuario, ia ? 'ligar_ia_usuario' : 'desligar_ia_usuario', email);
+      // O passo a passo vai por e-mail para quem ganhou o acesso. Quem ligou em
+      // si mesmo já está na tela, e quem está sem acesso ao portal não tem onde
+      // entrar. O e-mail que falha não desfaz a liberação: a tela avisa.
+      if (!ia || alvoId === usuario?.id || Number(alvo.ativo) !== 1) return { status: 200, body: corpo };
+      const envio = await avisarIaLiberada(db, { nome: String(alvo.nome ?? ''), email }, usuario?.nome ?? null);
+      return { status: 200, body: { ...corpo, avisado: envio.ok } };
     }
 
     // Token fixo para automação (o bot do WhatsApp): só quem tem o MCP gera, e

@@ -334,6 +334,51 @@ async function rodar({ O, R, F, H, P, V, C }) {
   eq('a resposta não leva dado nenhum do cadastro', JSON.stringify(fim).includes('11222333000181') || JSON.stringify(fim).includes('Ana'), false);
   eq('o de um não mexe no do outro', await faltas(bia), '10,1,4,5,1');
 
+  titulo('15. O e-mail de quem ganha o acesso à IA');
+  // O Resend é interceptado: nenhum e-mail sai deste teste.
+  const fetchDeVerdade = globalThis.fetch;
+  const saiu = [];
+  let resendNoAr = true;
+  process.env.RESEND_API_KEY = 'chave-de-teste';
+  process.env.RESEND_FROM_EMAIL = 'Portal <portal@x.com>';
+  globalThis.fetch = async (url, opcoes) => {
+    if (!String(url).startsWith('https://api.resend.com/')) throw new Error(`rede inesperada: ${url}`);
+    if (!resendNoAr) return new Response(JSON.stringify({ message: 'fora do ar' }), { status: 500 });
+    saiu.push(JSON.parse(opcoes.body));
+    return new Response(JSON.stringify({ id: 'e1' }), { status: 200 });
+  };
+  try {
+    await pessoa('novo', 'novo@x.com', 'Nina <b>Souza</b>', 'membro', false);
+    const chave = (id, ia, quem = admin) => post(quem, { action: 'set_usuario_ia', usuario_id: id, ia });
+    const ligou = await chave('novo', true);
+    eq('ligar manda um e-mail para a pessoa', `${ligou.body.avisado} ${saiu.length} ${saiu[0]?.to}`, 'true 1 novo@x.com');
+    const html = saiu[0]?.html ?? '';
+    eq('com o endereço do MCP', html.includes('https://portal.teste/api/mcp'), true);
+    eq('o comando do Claude Code e o arquivo do Cursor', html.includes('--scope user portal-sheep https://portal.teste/api/mcp') && html.includes('mcpServers'), true);
+    eq('e o link do Perfil', html.includes('href="https://portal.teste/perfil"'), true);
+    eq('o nome da pessoa não vira HTML', html.includes('<b>Souza'), false);
+    eq('nada de travessão no texto', /[\u2013\u2014]/.test(html), false);
+    await chave('novo', true);
+    eq('ligar de novo não repete o e-mail', saiu.length, 1);
+    const desligou = await chave('novo', false);
+    eq('desligar não manda nada', `${saiu.length} ${'avisado' in desligou.body} ${desligou.body.ia}`, '1 false false');
+    resendNoAr = false;
+    const semEmail = await chave('novo', true);
+    eq('e-mail que falha não desfaz a liberação', `${semEmail.status} ${semEmail.body.avisado} ${await O.mcpHabilitado(db, 'novo')}`, '200 false true');
+    resendNoAr = true;
+    await db.execute({ sql: 'UPDATE usuarios SET mcp_habilitado = 0 WHERE id = ?', args: [admin.id] });
+    await chave(admin.id, true);
+    eq('ligar em si mesmo não manda e-mail', saiu.length, 1);
+    await db.execute("UPDATE usuarios SET ativo = 0, mcp_habilitado = 0 WHERE id = 'novo'");
+    await chave('novo', true);
+    eq('quem está sem acesso ao portal não recebe', saiu.length, 1);
+    eq('quem não é admin não liga', (await chave('novo', false, bia)).status, 403);
+    eq('pessoa que não existe', (await chave('ninguem', true)).status, 404);
+    if (process.env.PREVIA_DO_EMAIL) writeFileSync(process.env.PREVIA_DO_EMAIL, html);
+  } finally {
+    globalThis.fetch = fetchDeVerdade;
+  }
+
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);
 }

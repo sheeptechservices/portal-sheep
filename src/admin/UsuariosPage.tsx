@@ -67,6 +67,8 @@ interface Resposta {
   usuarios?: UsuarioLinha[];
   usuario?: UsuarioLinha;
   admin_email?: string;
+  /** Se o e-mail de liberação da IA saiu. Ausente quando não havia o que mandar. */
+  avisado?: boolean;
   error?: string;
 }
 
@@ -468,7 +470,11 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
     toast('success', ia ? 'IA ligada' : 'IA desligada', ia
       ? (souEu
         ? 'Recarregue a página para ver o Conectar IA no seu Perfil.'
-        : `${u.nome} já pode conectar a IA pelo Perfil.`)
+        : ok.avisado === true
+          ? `${u.nome} recebeu um e-mail com o passo a passo para conectar.`
+          : ok.avisado === false
+            ? `${u.nome} já pode conectar a IA pelo Perfil, mas o e-mail não saiu: avise por outro canal.`
+            : `${u.nome} já pode conectar a IA pelo Perfil.`)
       : `As conexões de IA de ${souEu ? 'você' : u.nome} param de funcionar agora.`);
   }
 
@@ -681,7 +687,7 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
                       {podeMexer ? (
                         <Chave ligada={u.ia} onChange={v => void trocarIa(u, v)}
                           nome={`Acesso à IA de ${u.nome}`}
-                          dica={u.ia ? 'IA ligada: conecta pelo Perfil > Conectar IA' : 'Ligar o acesso à IA (MCP do portal)'} />
+                          dica={u.ia ? 'IA ligada: conecta pelo Perfil > Conectar IA' : 'Ligar o acesso à IA (MCP do portal). A pessoa recebe o passo a passo por e-mail'} />
                       ) : (
                         <span className="usuarios-papel-fixo">{u.ia ? 'Ligada' : 'Desligada'}</span>
                       )}
