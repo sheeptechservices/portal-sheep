@@ -13,6 +13,10 @@
 //  Mora no canto da tela, ao lado do diário e do Reportar, e abre do mesmo
 //  jeito: um botão de vidro que se desdobra num cartão. A peça é a mesma do
 //  diário (`.diario-fab`, `.diario-cartao`), com o que o mural tem de próprio.
+//
+//  Um recado pode ficar preso na tela, numa janelinha que acompanha qualquer
+//  página (`RecadoFixado`): ela lê desta mesma lista, então marcar uma caixa
+//  num lugar marca no outro.
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AdminApp';
@@ -22,8 +26,9 @@ import { Avatar, type Pessoa } from './FormularioTarefa';
 import { instante, tempoRelativo } from '../lib/datas';
 import { alternarTarefa, textoEmWhatsapp } from '../lib/marcacao';
 import { DicaTopo, useDicaRica } from '../components/DicaRica';
+import { RecadoFixado, useRecadoFixado } from './RecadoFixado';
 import {
-  IconCheck, IconCheckCircle, IconChevronRight, IconClipboard, IconEdit, IconEstrela, IconEye, IconHelp, IconJoinha,
+  IconAlfinete, IconCheck, IconCheckCircle, IconChevronRight, IconClipboard, IconEdit, IconEstrela, IconEye, IconHelp, IconJoinha,
   IconMural, IconPlus, IconTrash, IconX,
 } from '../components/icons';
 
@@ -113,6 +118,10 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
   const relogioDoCopiado = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(relogioDoCopiado.current), []);
   const [destaque, setDestaque] = useState<number | null>(null);
+  /** O recado preso na tela. `soltando` é o intervalo da animação de saída,
+   *  quando quem solta é o alfinete do mural, e não a própria janelinha. */
+  const { fixado, fixar, guardar } = useRecadoFixado(eu);
+  const [soltando, setSoltando] = useState(false);
   const botao = useRef<HTMLButtonElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
   const caixaNova = useRef<HTMLDivElement>(null);
@@ -141,6 +150,18 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
     document.addEventListener('visibilitychange', aoVoltar);
     return () => document.removeEventListener('visibilitychange', aoVoltar);
   }, [carregar]);
+  // Com um recado preso na tela, a lista se relê de tempos em tempos: quem o
+  // consulta o dia inteiro não sai da aba, e leria a versão da manhã. Nunca no
+  // meio de uma gravação ou de uma edição, que a leitura desfaria.
+  const gravando = useRef(0);
+  const idFixado = fixado?.id ?? null;
+  useEffect(() => {
+    if (idFixado == null) return;
+    const t = window.setInterval(() => {
+      if (!document.hidden && !gravando.current && !editando) void carregar();
+    }, 3 * 60_000);
+    return () => window.clearInterval(t);
+  }, [idFixado, carregar, editando]);
   useEffect(() => {
     if (!aberto) return;
     void carregar();
@@ -213,11 +234,12 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
   }, [aberto, destaque, notas]);
 
   // Fecha com Esc e com clique fora, como o diário. A lista de marcação mora
-  // num portal no `body`, fora do cartão: escolher alguém nela não é fora.
+  // num portal no `body`, fora do cartão: escolher alguém nela não é fora, e
+  // arrastar o recado fixado também não.
   useEffect(() => {
     if (!aberto) return;
     const dentro = (n: Node | null) => !!n && (cartao.current?.contains(n) || botao.current?.contains(n)
-      || (n instanceof Element && !!n.closest('.ativ-mencoes')));
+      || (n instanceof Element && !!n.closest('.ativ-mencoes, .recado-fixado')));
     const aoClicar = (e: MouseEvent) => { if (!dentro(e.target as Node)) setAberto(false); };
     const aoTeclar = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -274,8 +296,9 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
   }
 
   /** Corrigir: o texto novo aparece na hora; recusado, volta o anterior e a
-   *  caixa reabre com o que se escreveu. */
-  async function salvarEdicao(alvo: Nota, texto: string): Promise<string | null> {
+   *  caixa reabre com o que se escreveu. Da janelinha fixada, onde não há caixa
+   *  para reabrir, a recusa vai no aviso. */
+  async function salvarEdicao(alvo: Nota, texto: string, daJanelinha = false): Promise<string | null> {
     const antes = notas;
     const agora = new Date().toISOString();
     setNotas(l => (l ?? []).map(n => (n.id === alvo.id ? {
@@ -283,11 +306,17 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
       editado_em: agora, editado_por_nome: usuario?.nome ?? null,
     } : n)));
     setEditando(null);
+    gravando.current += 1;
     void api('', { action: 'salvar_mural_nota', id: alvo.id, texto, mencoes: idsMarcados(texto) })
       .catch(() => null)
       .then(r => {
+        gravando.current -= 1;
         if (!r || r.error) {
           setNotas(antes);
+          if (daJanelinha) {
+            toast('error', 'O recado não foi gravado', r?.error ?? 'O servidor não respondeu. Tente de novo.');
+            return;
+          }
           setEditando({ id: alvo.id, texto, erro: r?.error ?? 'O servidor não respondeu. Tente de novo.' });
           return;
         }
@@ -352,6 +381,17 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
   });
 
   const lista = notas ?? [];
+  /** O recado da janelinha. Sumiu da lista - excluído, ou deixou de marcar
+   *  quem está olhando -, ela some junto. */
+  const notaFixada = fixado ? lista.find(n => n.id === fixado.id) : undefined;
+  const estaFixado = (id: number) => fixado?.id === id && !soltando;
+  /** Prender fecha o mural: o recado sai dele e vai para a tela. */
+  function alternarFixado(id: number) {
+    if (estaFixado(id)) { setSoltando(true); return; }
+    setSoltando(false);
+    fixar(id);
+    setAberto(false);
+  }
   // A assinatura do que está na lista: recado que entra ou sai remonta e
   // toca a entrada; editar um não mexe nos outros. Com uma caixa aberta, a
   // chave fica parada - remontar apagaria o que se está escrevendo.
@@ -429,7 +469,7 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
                 const autor = nomeDe(n.autor_id);
                 return (
                   <li key={n.id} data-nota={n.id}
-                    className={`mural-nota${minha ? ' minha' : ''}${destaque === n.id ? ' destaque' : ''}${n.id < 0 ? ' gravando' : ''}`}>
+                    className={`mural-nota${minha ? ' minha' : ''}${estaFixado(n.id) ? ' fixada' : ''}${destaque === n.id ? ' destaque' : ''}${n.id < 0 ? ' gravando' : ''}`}>
                     <div className="mural-nota-topo">
                       <Avatar nome={n.autor_nome || 'Alguém'} foto={autor?.foto_url} size={22} />
                       <span className="mural-nota-quem">
@@ -453,6 +493,13 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
                             <span className="mural-nota-acao-ico troca" key={copiado === n.id ? 'feito' : 'copiar'}>
                               {copiado === n.id ? <IconCheck size={13} /> : <IconClipboard size={13} />}
                             </span>
+                          </button>
+                          <button type="button" className={`mural-nota-acao${estaFixado(n.id) ? ' ligada' : ''}`}
+                            aria-pressed={estaFixado(n.id)}
+                            title={estaFixado(n.id) ? 'Desafixar da tela' : 'Fixar na tela, para consultar o tempo todo'}
+                            aria-label={estaFixado(n.id) ? 'Desafixar o recado da tela' : 'Fixar o recado na tela'}
+                            tabIndex={aberto ? 0 : -1} onClick={() => alternarFixado(n.id)}>
+                            <IconAlfinete size={13} />
                           </button>
                           {/* Editar e excluir, só no que é seu: o recado de
                               outra pessoa se lê, mas não se mexe. */}
@@ -518,6 +565,17 @@ export function MuralDaEquipe({ token, abrir, onAbriu }: {
           )}
         </div>
       </div>
+
+      {fixado && notaFixada && (
+        <RecadoFixado key={fixado.id} fixado={fixado} eu={eu}
+          texto={notaFixada.texto} autor={notaFixada.autor_nome || 'Alguém'} quando={ultimaMao(notaFixada)}
+          novo={naoVisto(notaFixada)} soltando={soltando}
+          onMudar={guardar}
+          onMarcar={notaFixada.autor_id === eu
+            ? linha => void salvarEdicao(notaFixada, alternarTarefa(notaFixada.texto, linha), true) : undefined}
+          onAbrirNoMural={() => { setAberto(true); setDestaque(notaFixada.id); }}
+          onSoltar={() => { setSoltando(false); guardar(null); }} />
+      )}
     </>
   );
 }

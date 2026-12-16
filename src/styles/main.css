@@ -23017,6 +23017,13 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
 .mural-nota-acao:focus-visible { outline: none; background: var(--gray4); color: var(--black); }
 .mural-nota-acao.perigo:hover,
 .mural-nota-acao.perigo:focus-visible { color: var(--red); }
+/* O alfinete do recado preso na tela: aceso, e a vista sem o ponteiro, para
+   achar de onde a janelinha saiu. */
+.mural-nota-acao.ligada,
+.mural-nota-acao.ligada:hover,
+.mural-nota-acao.ligada:focus-visible { background: var(--yellow); color: var(--on-yellow); }
+.mural-nota-acao.ligada:hover { box-shadow: var(--shadow-yellow); }
+.mural-nota.fixada .mural-nota-acoes { opacity: 1; }
 /* O ícone de copiar troca pelo de feito no mesmo lugar (.troca). */
 .mural-nota-acao-ico { display: inline-flex; }
 
@@ -23153,6 +23160,103 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .mural-nota.destaque { animation: none; }
   .mural-nova, .mural-nova svg, .mural-nota, .mural-nota-acoes, .mural-confirma-sim { transition: none; }
+}
+
+/* ── O recado preso na tela ──
+   Uma janelinha de vidro que acompanha qualquer pagina. Fica logo abaixo dos
+   botoes do canto e dos cartoes deles (450); com uma ficha ou um dialogo
+   aberto, passa para a frente (10010), ainda abaixo das listas em portal
+   (10050): consultar o recado preenchendo a ficha e a razao de ele estar ali. */
+.recado-fixado {
+  position: fixed;
+  z-index: 440;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--janela-borda);
+  background: var(--menu-flutuante);
+  -webkit-backdrop-filter: var(--vidro-flutuante-filtro, blur(30px) saturate(160%));
+  backdrop-filter: var(--vidro-flutuante-filtro, blur(30px) saturate(160%));
+  box-shadow: var(--shadow-card-hover);
+  color: var(--black);
+  overflow: hidden;
+  animation: recado-fixado-chega .28s var(--curva-anti) backwards;
+}
+body:has(.admin-modal-overlay) .recado-fixado { z-index: 10010; }
+.recado-fixado.saindo { animation: encolhe .18s var(--curva-anti) both; }
+@keyframes recado-fixado-chega {
+  from { opacity: 0; transform: translateY(10px) scale(.97); }
+  to   { opacity: 1; transform: none; }
+}
+.recado-fixado-topo {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 46px;
+  padding: 8px 10px 8px 14px;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: background var(--transition);
+}
+.recado-fixado-topo:hover,
+.recado-fixado-topo:focus-visible { outline: none; background: color-mix(in srgb, var(--gray4) 60%, transparent); }
+.recado-fixado.movendo .recado-fixado-topo { cursor: grabbing; }
+.recado-fixado-ico { flex-shrink: 0; display: inline-flex; margin-right: 4px; color: var(--gray2); }
+.recado-fixado-quem {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--gray2);
+}
+.recado-fixado-quem strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--texto-forte, var(--black));
+}
+.recado-fixado-corpo { box-sizing: border-box; padding: 4px 16px 18px; overflow-y: auto; overscroll-behavior: contain; }
+.recado-fixado-corpo .ativ-texto { font-size: 13px; line-height: 1.55; }
+/* O canto de dimensionar: duas linhas curtas na diagonal, na cor do texto. */
+.recado-fixado-canto {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--gray2);
+  cursor: nwse-resize;
+  touch-action: none;
+  transition: color var(--transition);
+}
+.recado-fixado-canto::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 7px;
+  height: 7px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  border-bottom-right-radius: 3px;
+}
+.recado-fixado-canto:hover,
+.recado-fixado-canto:focus-visible { outline: none; color: var(--black); }
+@media (prefers-reduced-motion: reduce) {
+  .recado-fixado, .recado-fixado.saindo { animation: none; }
+  .recado-fixado-topo, .recado-fixado-canto { transition: none; }
 }
 
 /* A ficha da tarefa ao lado do quadro desce ate o canto da tela, onde mora o
