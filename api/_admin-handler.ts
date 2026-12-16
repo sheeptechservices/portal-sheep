@@ -4213,6 +4213,10 @@ async function arquivosDoCadastro(db: Client, usuarioId: string) {
 }
 
 function alvoDaAcao(body: any, resposta: any): string | null {
+  // De quem eram os dados que saíram: o registro serve para responder isso.
+  if (body?.action === 'exportar_cadastros') {
+    return (resposta?.pessoas ?? []).map((p: any) => String(p.email)).join(', ');
+  }
   const alvo = body?.id ?? body?.oportunidade_id ?? body?.analise_id ??
                body?.status_id ?? body?.chave ??
                body?.usuario_id ?? body?.papel ??
@@ -5035,7 +5039,8 @@ async function despacharAdminData(
         // Aqui fica só o critério de desempate, que o banco resolve de graça.
         db.execute(`
           SELECT id, email, nome, foto_url, papel, ativo, convidado, criado_em, ultimo_acesso,
-                 senha_hash IS NOT NULL AS tem_senha, mcp_habilitado
+                 senha_hash IS NOT NULL AS tem_senha, mcp_habilitado,
+                 (SELECT c.atualizado_em FROM usuarios_cadastro c WHERE c.usuario_id = usuarios.id) AS cadastro_em
           FROM usuarios
           ORDER BY ativo DESC, ultimo_acesso DESC, nome
         `),
@@ -5072,6 +5077,8 @@ async function despacharAdminData(
           tem_senha: Number(r.tem_senha) === 1,
           // Acesso à IA (o MCP do portal): ligado pessoa a pessoa, por um admin.
           ia: Number(r.mcp_habilitado) === 1,
+          // Quando mexeu no próprio cadastro pela última vez; nulo é "nunca".
+          cadastro_em: r.cadastro_em != null ? String(r.cadastro_em) : null,
           criado_em: String(r.criado_em ?? ''),
           ultimo_acesso: r.ultimo_acesso != null ? String(r.ultimo_acesso) : null,
           sessoes_abertas: abertas.get(String(r.id)) ?? 0,
@@ -11029,6 +11036,37 @@ function faltaEmProjeto(p: any): string | null {
         if (err instanceof ErroOAuth) return { status: 400, body: { error: err.message, oauth: true } };
         throw err;
       }
+    }
+
+    // O cadastro de varias pessoas de uma vez, para a planilha. Leitura que vai
+    // por POST de proposito: e ele que deixa registro na auditoria, e aqui
+    // importa saber quem levou os dados de quem. Os campos opcionais so vao com
+    // a autorizacao da pessoa, como na ficha.
+    if (action === 'exportar_cadastros') {
+      if (!podeGerenciarUsuarios(usuario)) return NEGADO_USUARIOS;
+      const ids = [...new Set((Array.isArray(body?.usuario_ids) ? body.usuario_ids : []).map(String))] as string[];
+      if (!ids.length) return { status: 400, body: { error: 'Escolha ao menos uma pessoa.' } };
+      if (ids.length > 500) return { status: 400, body: { error: 'São no máximo 500 pessoas por arquivo.' } };
+      await garantirPrivacidade(db);
+      const r = await db.execute({
+        sql: `SELECT u.id, u.nome, u.email, u.papel, u.ativo, c.dados, c.atualizado_em
+              FROM usuarios u LEFT JOIN usuarios_cadastro c ON c.usuario_id = u.id
+              WHERE u.id IN (${ids.map(() => '?').join(',')})`,
+        args: ids,
+      });
+      const pessoas = await Promise.all(r.rows.map(async l => {
+        let dados: Record<string, string> = {};
+        try { dados = JSON.parse(String(l.dados ?? '{}')); } catch { dados = {}; }
+        return {
+          id: String(l.id), nome: String(l.nome), email: String(l.email),
+          papel: papelEfetivo(String(l.email), l.papel), ativo: Number(l.ativo) === 1,
+          cadastro: semCamposNaoAutorizados(dados, await estadoDaPrivacidade(db, String(l.id))),
+          atualizado_em: l.atualizado_em != null ? String(l.atualizado_em) : null,
+        };
+      }));
+      // Na ordem pedida, que e a da tela.
+      pessoas.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      return { status: 200, body: { pessoas } };
     }
 
     if (action === 'set_papel' || action === 'set_usuario_ativo') {

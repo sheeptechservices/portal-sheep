@@ -234,3 +234,61 @@ dd { margin:.5mm 0 0; font-size:10.5pt; }
     + `<p class="sub">Ficha cadastral · ${escHtml(p.email)} · ${escHtml(p.papel)} · ${escHtml(quando)}</p>`
     + blocos);
 }
+
+// ── O cadastro de várias pessoas, numa planilha ─────────────────────────────
+
+export type FormatoDosCadastros = 'xlsx' | 'csv';
+export interface PessoaExportada {
+  nome: string;
+  email: string;
+  papel: string;
+  ativo: boolean;
+  cadastro: Record<string, string>;
+  atualizado_em: string | null;
+}
+
+/** As colunas, uma por campo. Na ficha o bloco diz de que "Logradouro" se fala;
+ *  deitado numa linha só, o rótulo que se repete leva o complemento. */
+const COLUNAS_DO_CADASTRO: [CampoCadastro, string][] = (() => {
+  const todas = SECOES.flatMap(s => s.campos.map(([campo, rotulo]) => ({ campo, rotulo, finalidade: s.finalidade })));
+  return todas.map(({ campo, rotulo, finalidade }) => {
+    if (finalidade === 'emergencia') return [campo, `${rotulo} (emergência)`];
+    if (todas.filter(x => x.rotulo === rotulo).length < 2) return [campo, rotulo];
+    return [campo, `${rotulo} (${campo.startsWith('res_') ? 'residencial' : campo.startsWith('brinde_') ? 'brindes' : 'fiscal'})`];
+  });
+})();
+
+/** Cabeçalho e uma linha por pessoa. */
+export function tabelaDeCadastros(pessoas: PessoaExportada[], nomeDoPapel: (papel: string) => string): string[][] {
+  return [
+    ['Nome no portal', 'E-mail da conta', 'Papel', 'Acesso', 'Cadastro atualizado em', ...COLUNAS_DO_CADASTRO.map(c => c[1])],
+    ...pessoas.map(p => {
+      const c = paraTela(p.cadastro);
+      return [
+        p.nome, p.email, nomeDoPapel(p.papel), p.ativo ? 'Ativo' : 'Sem acesso',
+        p.atualizado_em ? new Date(p.atualizado_em).toLocaleString('pt-BR') : 'Não preencheu',
+        ...COLUNAS_DO_CADASTRO.map(([campo]) => valorLegivel(c, campo)),
+      ];
+    }),
+  ];
+}
+
+export function exportarCadastros(
+  formato: FormatoDosCadastros, pessoas: PessoaExportada[], nomeDoPapel: (papel: string) => string,
+) {
+  const tabela = tabelaDeCadastros(pessoas, nomeDoPapel);
+  const hoje = new Date();
+  const dia = [hoje.getFullYear(), hoje.getMonth() + 1, hoje.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+  const nome = `cadastros-${dia}.${formato}`;
+  if (formato === 'csv') {
+    // Texto que começa com sinal de fórmula o Excel executa ao abrir o CSV, e
+    // aqui quem escreveu o texto foi outra pessoa: o apóstrofo o segura como
+    // texto. Na planilha não precisa, porque lá a célula já sai como texto.
+    const segura = (v: string) => (/^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+    baixar('\uFEFF' + tabela.map(l => l.map(v => celulaCsv(segura(v))).join(';')).join('\r\n'), nome, 'text/csv;charset=utf-8');
+    return;
+  }
+  // A largura de cada coluna pelo que ela leva, entre um piso e um teto.
+  const larguras = tabela[0].map((_, i) => Math.min(44, Math.max(12, ...tabela.map(l => (l[i] ?? '').length + 2))));
+  baixarXlsx(tabela, larguras, 'Cadastros', nome);
+}

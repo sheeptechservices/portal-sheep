@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { iniciais, useAuth, useToast } from './AdminApp';
-import { IconAlert, IconCheck, IconChevronDown, IconSpinner } from '../components/icons';
+import { IconAlert, IconCheck, IconChevronDown, IconDownload, IconSpinner } from '../components/icons';
 import { CampoSenha } from '../components/CampoSenha';
 import { Dialogo } from '../components/Dialogo';
 import { instante, tempoRelativo } from '../lib/datas';
@@ -19,6 +19,8 @@ import {
 import MatrizPermissoes from './MatrizPermissoes';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { FichaCadastral } from './FichaCadastral';
+import { ExportarCadastros } from './ExportarCadastros';
+import { exportarCadastros, type FormatoDosCadastros, type PessoaExportada } from '../lib/cadastro';
 import { useFichaNaRota } from '../lib/rotas';
 import { Chave } from '../components/Chave';
 
@@ -55,6 +57,8 @@ interface UsuarioLinha {
   tem_senha: boolean;
   /** Acesso à IA (o MCP do portal) ligado para esta pessoa. */
   ia: boolean;
+  /** Quando mexeu no próprio cadastro pela última vez. Nulo é "nunca". */
+  cadastro_em: string | null;
   criado_em: string;
   ultimo_acesso: string | null;
   sessoes_abertas: number;
@@ -67,6 +71,8 @@ interface Resposta {
   usuarios?: UsuarioLinha[];
   usuario?: UsuarioLinha;
   admin_email?: string;
+  /** Os cadastros pedidos na exportação. */
+  pessoas?: PessoaExportada[];
   /** Por onde o aviso de liberação da IA saiu. Ausente quando não havia o que
    *  mandar; `whatsapp` nulo é quem não tem o número no cadastro. */
   avisado?: { email: boolean; whatsapp: boolean | null; motivo?: string };
@@ -470,6 +476,20 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
     toast('success', 'Papel atualizado', `${u.nome} agora é ${PAPEL_LABEL[papel]}.`);
   }
 
+  const [exportando, setExportando] = useState(false);
+  /** Baixando a planilha: o botão gira até ela sair. */
+  const [baixando, setBaixando] = useState(false);
+  async function exportar(ids: string[], formato: FormatoDosCadastros) {
+    setExportando(false);
+    setBaixando(true);
+    const r = await chamar({ action: 'exportar_cadastros', usuario_ids: ids })
+      .catch(() => { toast('error', 'A planilha não saiu', 'O servidor não respondeu. Tente de novo.'); return null; });
+    setBaixando(false);
+    if (!r?.pessoas) return;
+    exportarCadastros(formato, r.pessoas, rotuloPapel);
+    toast('success', r.pessoas.length === 1 ? '1 cadastro baixado' : `${r.pessoas.length} cadastros baixados`);
+  }
+
   /** Liga ou desliga a IA da pessoa. Pinta na hora e volta atrás se o servidor
    *  recusar: a chave não fica esperando a ida e a volta. */
   async function trocarIa(u: UsuarioLinha, ia: boolean) {
@@ -576,11 +596,18 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
         {/* O botão fica: ele é o gatilho, e sumir no clique seria mais uma
             troca de estalo na mesma tela. */}
         {podeMexer && (
-          <button type="button" className="btn btn-primary btn-sm"
-            aria-expanded={convitePronto}
-            onClick={() => setConvitePronto(v => !v)}>
-            + Convidar alguém de fora
-          </button>
+          <div className="admin-page-acoes">
+            <button type="button" className="btn btn-secondary btn-sm" disabled={baixando}
+              onClick={() => setExportando(true)}>
+              {baixando ? <IconSpinner size={13} /> : <IconDownload size={13} />}
+              Exportar cadastros
+            </button>
+            <button type="button" className="btn btn-primary btn-sm"
+              aria-expanded={convitePronto}
+              onClick={() => setConvitePronto(v => !v)}>
+              + Convidar alguém de fora
+            </button>
+          </div>
         )}
       </div>
 
@@ -782,6 +809,11 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
           <FichaCadastral key={pessoa.id} token={token} pessoa={pessoa} onFechar={() => setFichaDe(null)} />
         );
       })()}
+
+      {exportando && (
+        <ExportarCadastros pessoas={lista} onFechar={() => setExportando(false)}
+          onExportar={(ids, formato) => void exportar(ids, formato)} />
+      )}
 
       {aDesativar && (
         <ConfirmarDesativar

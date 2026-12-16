@@ -39,6 +39,7 @@ try {
     `export * as C from ${JSON.stringify(join(raiz, 'api/_hub-cliente.ts'))};`,
     `export * as K from ${JSON.stringify(join(raiz, 'api/_credentials.ts'))};`,
     `export * as T from ${JSON.stringify(join(raiz, 'src/lib/mascaras.ts'))};`,
+    `export * as D from ${JSON.stringify(join(raiz, 'src/lib/cadastro.ts'))};`,
   ].join('\n'));
   await build({
     absWorkingDir: raiz,
@@ -56,7 +57,7 @@ try {
   rmSync(temp, { recursive: true, force: true });
 }
 
-async function rodar({ O, R, F, H, P, V, C, K, T }) {
+async function rodar({ O, R, F, H, P, V, C, K, T, D }) {
   const db = createClient({ url: 'file::memory:' });
   await H.ensureAdminSchema(db);
 
@@ -495,6 +496,26 @@ async function rodar({ O, R, F, H, P, V, C, K, T }) {
   eq('a regra de uma etiqueta move por ela', `${comEtiqueta.status} ${await statusDe(alvo)}`, `200 ${entradaDe}`);
   const pelaIa = await chamarF(await ctx(ana), 'listar_status', {});
   eq('a IA lê quem move cada etapa', JSON.stringify(pelaIa).includes('quem_move'), true);
+
+  titulo('19. Exportar o cadastro de várias pessoas');
+  const exportar = (quem, ids) => post(quem, { action: 'exportar_cadastros', usuario_ids: ids });
+  eq('o membro não exporta', (await exportar(bia, [ana.id])).status, 403);
+  eq('nem o master, que lê a ficha', (await exportar(caio, [ana.id])).status, 403);
+  eq('sem ninguém escolhido não sai arquivo', (await exportar(admin, [])).status, 400);
+  await db.execute({ sql: `INSERT INTO usuarios_cadastro (usuario_id, dados, atualizado_em) VALUES (?, ?, ?)
+    ON CONFLICT (usuario_id) DO UPDATE SET dados = excluded.dados`,
+    args: [ana.id, JSON.stringify({ cnpj: '11222333000181', logradouro: 'Rua A', res_logradouro: 'Rua B', agencia: '0001', emergencia_nome: 'Não autorizado' }), agora] });
+  const saida = await exportar(admin, [bia.id, ana.id, 'nao-existe']);
+  eq('saem só as escolhidas, na ordem pedida', saida.body.pessoas.map(p => p.nome).join(), 'Bia Lima,Ana Souza');
+  eq('com os dados preenchidos', saida.body.pessoas[1].cadastro.cnpj, '11222333000181');
+  eq('sem o opcional que a pessoa não autorizou', 'emergencia_nome' in saida.body.pessoas[1].cadastro, false);
+  const registro = (await db.execute("SELECT usuario_id, alvo FROM auditoria WHERE acao = 'exportar_cadastros' ORDER BY id DESC LIMIT 1")).rows[0];
+  eq('fica registrado quem baixou e de quem', `${registro.usuario_id} ${registro.alvo}`, `${admin.id} bia@wearedux.com, ana@wearedux.com`);
+  const tabela = D.tabelaDeCadastros(saida.body.pessoas, p => p);
+  const celula = nome => tabela[2][tabela[0].indexOf(nome)];
+  eq('nenhuma coluna repete o nome', new Set(tabela[0]).size, tabela[0].length);
+  eq('cada endereço na sua coluna', `${celula('Logradouro (fiscal)')} | ${celula('Logradouro (residencial)')}`, 'Rua A | Rua B');
+  eq('CNPJ com a máscara e agência com os zeros', `${celula('CNPJ')} ${celula('Agência')}`, '11.222.333/0001-81 0001');
 
   console.log(falhas === 0 ? '\nOK - todos os casos passaram.' : `\n${falhas} FALHA(S).`);
   if (falhas) process.exit(1);

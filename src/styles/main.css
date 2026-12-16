@@ -20356,6 +20356,28 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .status-select-option.travada { color: var(--gray2); }
 .status-select-option.travada .status-select-dot { opacity: .45; }
 .status-select-cadeado { margin-left: auto; display: inline-flex; color: var(--gray2); }
+/* Exportar cadastros: a escolha de quem entra na planilha. */
+.exportar-cadastros { margin-bottom: 18px; }
+.exportar-cabeca { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.exportar-todos { display: inline-flex; align-items: center; gap: 10px; padding-left: 8px; font-size: 13px; font-weight: 700; color: var(--black); cursor: pointer; }
+.exportar-conta { font-size: 12px; font-weight: 500; color: var(--gray2); font-variant-numeric: tabular-nums; }
+.exportar-lista { list-style: none; margin: 0; padding: 6px 0 0; max-height: 44vh; overflow-y: auto; border-top: 1px solid var(--sup-painel-borda); }
+.exportar-linha {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background var(--transition);
+}
+.exportar-linha:hover { background: var(--gray4); }
+.exportar-pessoa { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.exportar-nome, .exportar-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exportar-nome { font-size: 13px; font-weight: 600; color: var(--black); }
+.exportar-email { font-size: 11.5px; color: var(--gray2); }
+.exportar-situacao { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; font-size: 11.5px; color: var(--gray); }
+@media (prefers-reduced-motion: reduce) { .exportar-linha { transition: none; } }
 /* Quem pode mover, na caixa que explica o bloqueio. */
 .trava-projetos { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; max-height: 46vh; overflow-y: auto; }
 .trava-rotulo {

@@ -435,6 +435,9 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   usuarios: SO_ADMIN_LEITURA,
   // A ficha cadastral de uma pessoa, na mesma tela e com a mesma trava.
   usuario_cadastro: SO_ADMIN_LEITURA,
+  // O cadastro de várias pessoas num arquivo só. O master lê uma ficha de cada
+  // vez; levar todas embora é só do dono do painel.
+  exportar_cadastros: SO_ADMIN,
   // A alocação (bloco 4 do cadastro) só a Sheep preenche.
   salvar_alocacao: SO_ADMIN_LEITURA,
   convidar_usuario: SO_ADMIN,
