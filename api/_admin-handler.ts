@@ -3029,6 +3029,8 @@ export interface UsuarioAdmin {
 export interface SessaoAdmin {
   token: string;
   usuario: UsuarioAdmin;
+  /** O último acesso gravado até aqui, para saber se já é hora de regravar. */
+  ultimoAcesso?: string | null;
 }
 
 /** Autoria das mudanças que vêm do portal público de aceite, onde quem age é o
@@ -3475,6 +3477,24 @@ const RENOVAR_APOS_MS = 60 * 60 * 1000;
  */
 const SESSAO_ATIVA_MS = 2 * 60 * 60 * 1000;
 
+/** Passo do "último acesso": a tela de Usuários mostra minutos, e uma escrita a
+ *  cada requisição não diria nada a mais. */
+const MARCAR_ACESSO_APOS_MS = 5 * 60 * 1000;
+
+/**
+ * Marca que a pessoa está usando o portal. Antes só o login gravava esta data,
+ * e como a sessão dura dias, quem usava todo dia aparecia com o acesso velho.
+ * Silenciosa, como a renovação: um UPDATE que falha não derruba quem trabalha.
+ */
+export async function marcarAcesso(db: Client, sessao: SessaoAdmin): Promise<void> {
+  const antes = Date.parse(String(sessao.ultimoAcesso ?? ''));
+  if (Number.isFinite(antes) && Date.now() - antes < MARCAR_ACESSO_APOS_MS) return;
+  await db.execute({
+    sql: 'UPDATE usuarios SET ultimo_acesso = ? WHERE id = ?',
+    args: [new Date().toISOString(), sessao.usuario.id],
+  }).catch(() => { /* fica a data anterior */ });
+}
+
 /** O banco guarda só o resumo do token: quem lê a tabela não ganha sessão
  *  nenhuma. O prefixo separa a sessão de agora da antiga, gravada em claro. */
 const PREFIXO_DO_RESUMO = 'h:';
@@ -3560,7 +3580,7 @@ export async function getAdminSession(db: Client, token: string): Promise<Sessao
   if (!ehTokenNovo(token) && (token.startsWith(PREFIXO_DO_RESUMO) || now > SESSOES_ANTIGAS_ATE)) return null;
   const res = await db.execute({
     sql: `SELECT s.token, s.usuario_id, s.created_at, s.visto_em,
-                 u.id, u.email, u.nome, u.foto_url, u.papel, u.ativo
+                 u.id, u.email, u.nome, u.foto_url, u.papel, u.ativo, u.ultimo_acesso
           FROM admin_sessions s
           LEFT JOIN usuarios u ON u.id = s.usuario_id
           WHERE s.token = ? AND s.expires_at > ?`,
@@ -3577,7 +3597,10 @@ export async function getAdminSession(db: Client, token: string): Promise<Sessao
   if (row.id == null || !Number(row.ativo)) return null;
   // Sessão boa e em uso: a validade anda para frente.
   await renovarSessao(db, token, row);
-  return { token, usuario: rowToUsuario(row) };
+  return {
+    token, usuario: rowToUsuario(row),
+    ultimoAcesso: row.ultimo_acesso != null ? String(row.ultimo_acesso) : null,
+  };
 }
 
 /**
@@ -5038,7 +5061,12 @@ async function despacharAdminData(
         // A ordem final é dada em JS, pelo papel *efetivo* - ver o sort abaixo.
         // Aqui fica só o critério de desempate, que o banco resolve de graça.
         db.execute(`
-          SELECT id, email, nome, foto_url, papel, ativo, convidado, criado_em, ultimo_acesso,
+          SELECT id, email, nome, foto_url, papel, ativo, convidado, criado_em,
+                 -- O uso da sessao entra na conta: por muito tempo so o login
+                 -- gravava o ultimo acesso, e a data de quem ainda nao voltou
+                 -- desde entao esta atrasada.
+                 NULLIF(MAX(COALESCE(ultimo_acesso, ''), COALESCE((SELECT MAX(s.visto_em)
+                   FROM admin_sessions s WHERE s.usuario_id = usuarios.id), '')), '') AS ultimo_acesso,
                  senha_hash IS NOT NULL AS tem_senha, mcp_habilitado,
                  (SELECT c.atualizado_em FROM usuarios_cadastro c WHERE c.usuario_id = usuarios.id) AS cadastro_em
           FROM usuarios

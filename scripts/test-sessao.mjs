@@ -95,6 +95,29 @@ async function rodar({ S, H }) {
   await db.execute({ sql: 'UPDATE admin_sessions SET expires_at = ? WHERE token = ?', args: [em(-1000), `h:${createHash('sha256').update(ana.token).digest('hex')}`] });
   eq('vencida não entra', await quem(pedido({ cookie: ana.cookie })), null);
 
+  titulo('3b. O último acesso acompanha o uso');
+  const acesso = async id => (await um('SELECT ultimo_acesso FROM usuarios WHERE id = ?', [id])).ultimo_acesso;
+  const porAcesso = (id, ms) => db.execute({ sql: 'UPDATE usuarios SET ultimo_acesso = ? WHERE id = ?', args: [em(ms), id] });
+  await db.execute("INSERT INTO usuarios (id, email, nome, papel, ativo, criado_em) VALUES ('u3', 'u3@x.com', 'Caio', 'membro', 1, '2026-12-01T00:00:00.000Z')");
+  const caio = await entrarComo('u3');
+  await porAcesso('u3', -13 * DIA);
+  await quem(pedido({ cookie: caio.cookie, 'sec-fetch-site': undefined, 'user-agent': 'python-requests/2.32' }));
+  eq('um programa com a sessão não conta como a pessoa no portal', dias(await acesso('u3')), -13);
+  await quem(pedido({ cookie: caio.cookie }));
+  eq('usar o portal atualiza, sem novo login', Date.now() - Date.parse(await acesso('u3')) < 5000, true);
+  await porAcesso('u3', -2 * 60_000);
+  const recente = await acesso('u3');
+  await quem(pedido({ cookie: caio.cookie }));
+  eq('mas não grava a cada pedido', await acesso('u3'), recente);
+  // Quem não voltou desde que só o login gravava a data: a lista usa a sessão.
+  await porAcesso('u3', -13 * DIA);
+  await db.execute({ sql: "UPDATE admin_sessions SET visto_em = ? WHERE usuario_id = 'u3'", args: [em(-DIA)] });
+  const master = { id: 'm', email: 'm@x.com', nome: 'M', foto_url: null, papel: 'master' };
+  const lista = async () => (await H.handleAdminData('GET', new URLSearchParams({ action: 'usuarios' }), {}, db, master)).body.usuarios;
+  eq('a lista mostra o uso da sessão, e não o login velho', dias((await lista()).find(u => u.id === 'u3').ultimo_acesso), -1);
+  await db.execute("INSERT INTO usuarios (id, email, nome, papel, ativo, criado_em) VALUES ('u9', 'u9@x.com', 'Nunca', 'membro', 1, '2026-12-01T00:00:00.000Z')");
+  eq('quem nunca entrou continua sem data', (await lista()).find(u => u.id === 'u9').ultimo_acesso, null);
+
   titulo('4. A sessão de antes do cookie');
   const antiga = async (token, criada = -DIA) => {
     await db.execute({ sql: 'INSERT INTO admin_sessions (token, created_at, expires_at, usuario_id, visto_em) VALUES (?,?,?,?,?)', args: [token, em(criada), em(29 * DIA), 'u1', em(criada)] });

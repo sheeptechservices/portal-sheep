@@ -18,7 +18,7 @@
 import type { Client } from '@libsql/client';
 import {
   SESSAO_MAXIMA_MS, abrirSessao, auditarForaDaTela, deleteAdminSession, getAdminSession, renovarPeloCookie,
-  type SessaoAdmin, type UsuarioAdmin,
+  type SessaoAdmin, type UsuarioAdmin, marcarAcesso,
 } from './_admin-handler.js';
 
 /** O mínimo de um pedido, para servir à Vercel e ao servidor local. */
@@ -92,7 +92,10 @@ export async function sessaoDoPedido(db: Client, req: Pedido): Promise<SessaoAdm
   const sessao = await getAdminSession(db, t.token);
   if (!sessao) return null;
   const usuario: UsuarioAdmin = { ...sessao.usuario, origem: origemDoPedido(req) };
+  // Programa usando a sessão não é a pessoa no portal: vira anotação, e não
+  // último acesso.
   if (usuario.origem === 'fora') await auditarForaDaTela(db, usuario, cabecalho(req, 'user-agent'));
+  else await marcarAcesso(db, sessao);
   return { ...sessao, usuario };
 }
 
