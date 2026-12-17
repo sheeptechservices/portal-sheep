@@ -1441,8 +1441,10 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
 
   /** A fila de relatos, e o print de um deles. Duas idas separadas de propósito:
    *  o print é o que pesa, e ele não viaja junto da lista. */
-  const lerAdmin = useCallback(async (busca: string) => {
-    const r = await fetch(`/api/admin-data?${busca}`, { headers: { 'x-admin-session': token } });
+  const lerAdmin = useCallback(async (busca: string, segundoPlano = false) => {
+    const r = await fetch(`/api/admin-data?${busca}`, {
+      headers: { 'x-admin-session': token, ...(segundoPlano ? { 'x-segundo-plano': '1' } : {}) },
+    });
     return await r.json().catch(() => null);
   }, [token]);
   /**
@@ -1470,7 +1472,10 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
 
   const listarInbox = useCallback(async (leve?: boolean) => {
     try {
-      return await lerAdmin(`action=inbox${leve ? '&leve=1' : ''}`) ?? { error: 'Não foi possível carregar os avisos.' };
+      // Com a aba escondida, quem pergunta é a página sozinha: o servidor não
+      // conta isso como a pessoa no portal.
+      const escondida = document.visibilityState === 'hidden';
+      return await lerAdmin(`action=inbox${leve ? '&leve=1' : ''}`, escondida) ?? { error: 'Não foi possível carregar os avisos.' };
     } catch {
       return { error: 'Erro de conexão. Tente de novo.' };
     }

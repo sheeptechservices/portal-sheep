@@ -3572,8 +3572,10 @@ async function renovarSessao(db: Client, token: string, row: Record<string, any>
 /**
  * Sessão viva com o dono, ou null. Usuário desativado depois de entrar perde o
  * acesso na requisição seguinte - a sessão deixa de valer, não vira anônima.
+ *
+ * `emUso` falso é a página perguntando sozinha: confere, e não renova.
  */
-export async function getAdminSession(db: Client, token: string): Promise<SessaoAdmin | null> {
+export async function getAdminSession(db: Client, token: string, emUso = true): Promise<SessaoAdmin | null> {
   await ensureAdminSchema(db);
   const now = new Date().toISOString();
   // Nem o resumo guardado no banco serve de token, nem a antiga passa do prazo.
@@ -3596,7 +3598,7 @@ export async function getAdminSession(db: Client, token: string): Promise<Sessao
   if (row.usuario_id == null) return null;
   if (row.id == null || !Number(row.ativo)) return null;
   // Sessão boa e em uso: a validade anda para frente.
-  await renovarSessao(db, token, row);
+  if (emUso) await renovarSessao(db, token, row);
   return {
     token, usuario: rowToUsuario(row),
     ultimoAcesso: row.ultimo_acesso != null ? String(row.ultimo_acesso) : null,

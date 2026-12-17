@@ -89,13 +89,17 @@ export function origemDoPedido(req: Pedido): 'tela' | 'fora' {
 export async function sessaoDoPedido(db: Client, req: Pedido): Promise<SessaoAdmin | null> {
   const t = tokenDoPedido(req);
   if (!t) return null;
-  const sessao = await getAdminSession(db, t.token);
+  // A aba escondida pergunta sozinha pelos avisos novos. Isso não é uso: não
+  // marca o último acesso nem estica a sessão, que senão nunca venceria numa
+  // aba esquecida aberta.
+  const sozinha = cabecalho(req, 'x-segundo-plano') === '1';
+  const sessao = await getAdminSession(db, t.token, !sozinha);
   if (!sessao) return null;
   const usuario: UsuarioAdmin = { ...sessao.usuario, origem: origemDoPedido(req) };
   // Programa usando a sessão não é a pessoa no portal: vira anotação, e não
   // último acesso.
   if (usuario.origem === 'fora') await auditarForaDaTela(db, usuario, cabecalho(req, 'user-agent'));
-  else await marcarAcesso(db, sessao);
+  else if (!sozinha) await marcarAcesso(db, sessao);
   return { ...sessao, usuario };
 }
 

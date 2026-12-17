@@ -27,6 +27,7 @@ import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { ancorarAoLado, ancorarCaixa } from '../lib/ancorar';
 import { instante, tempoRelativo } from '../lib/datas';
 import { useToast } from '../lib/toast';
+import { useAvisoNaAba } from '../lib/avisoNaAba';
 
 /** Um aviso, no formato que o servidor manda para todas as fontes. */
 export interface ItemDoInbox {
@@ -87,6 +88,9 @@ const FONTES = {
  *  menção é aviso para agora: sem essa volta, o balão só acenderia na próxima
  *  vez que a página fosse recarregada. */
 const RELEITURA_MS = 60_000;
+/** Com a aba escondida, a volta é mais espaçada: o número na aba avisa quem está
+ *  em outra, e para isso dois minutos bastam. */
+const RELEITURA_ESCONDIDA_MS = 120_000;
 
 export function Inbox({ listar, marcarLido, limpar, vincularReuniao, onIr, noMenu }: {
   /** Mora no menu lateral: o gatilho e um item do menu, e a gaveta abre ao lado. */
@@ -182,16 +186,25 @@ export function Inbox({ listar, marcarLido, limpar, vincularReuniao, onIr, noMen
   // acende o balão, e um balão que só aparece depois do clique não avisa nada.
   useEffect(() => { void buscar(); }, [buscar]);
 
-  // Depois, a cada minuto com a aba à vista, e logo que a aba volta a ficar à
-  // vista: aba escondida não precisa de balão, e quem volta a ela quer o
-  // balão certo na hora.
+  // Depois, de tempos em tempos, e logo que a aba volta a ficar à vista: quem
+  // volta a ela quer o balão certo na hora. Escondida ela continua perguntando,
+  // porque é aí que o número na aba serve.
   useEffect(() => {
-    const talvez = () => { if (document.visibilityState === 'visible') void buscar(true); };
-    const intervalo = window.setInterval(talvez, RELEITURA_MS);
-    document.addEventListener('visibilitychange', talvez);
+    let volta = 0;
+    const agendar = () => {
+      window.clearTimeout(volta);
+      volta = window.setTimeout(() => { void buscar(true); agendar(); },
+        document.visibilityState === 'visible' ? RELEITURA_MS : RELEITURA_ESCONDIDA_MS);
+    };
+    const trocou = () => {
+      if (document.visibilityState === 'visible') void buscar(true);
+      agendar();
+    };
+    agendar();
+    document.addEventListener('visibilitychange', trocou);
     return () => {
-      window.clearInterval(intervalo);
-      document.removeEventListener('visibilitychange', talvez);
+      window.clearTimeout(volta);
+      document.removeEventListener('visibilitychange', trocou);
     };
   }, [buscar]);
 
@@ -221,6 +234,7 @@ export function Inbox({ listar, marcarLido, limpar, vincularReuniao, onIr, noMen
   }, [aberto, noMenu]);
 
   const naoLidos = (itens ?? []).filter(i => !i.lido).length;
+  useAvisoNaAba(naoLidos);
 
   /** Pinta na hora e manda depois: marcar como lido é gesto de leitura, e
    *  esperar a volta do servidor para apagar um negrito não se justifica.

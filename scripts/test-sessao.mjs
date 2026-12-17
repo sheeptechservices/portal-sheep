@@ -109,6 +109,13 @@ async function rodar({ S, H }) {
   const recente = await acesso('u3');
   await quem(pedido({ cookie: caio.cookie }));
   eq('mas não grava a cada pedido', await acesso('u3'), recente);
+  // A aba escondida perguntando pelos avisos não é a pessoa no portal.
+  await porAcesso('u3', -13 * DIA);
+  await envelhecer(caio.token, -10 * DIA, -2 * DIA);
+  const sozinha = pedido({ cookie: caio.cookie, 'x-segundo-plano': '1' });
+  eq('a aba escondida continua lendo', await quem(sozinha), 'u3');
+  eq('sem contar como acesso', dias(await acesso('u3')), -13);
+  eq('nem esticar a sessão', dias((await prazo(caio.token)).expires_at), 1);
   // Quem não voltou desde que só o login gravava a data: a lista usa a sessão.
   await porAcesso('u3', -13 * DIA);
   await db.execute({ sql: "UPDATE admin_sessions SET visto_em = ? WHERE usuario_id = 'u3'", args: [em(-DIA)] });
