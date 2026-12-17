@@ -22163,7 +22163,9 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .nav-sub-seta:focus-visible { outline: none; background: var(--gray4); color: var(--black); }
 /* Sobre o item aceso (limao), a seta segue a tinta dele. */
 .nav-com-sub:has(> .nav-leaf.ativo) > .nav-sub-seta { color: var(--on-yellow); }
-.nav-com-sub:has(> .nav-leaf.ativo) > .nav-sub-seta:hover {
+/* O foco entra junto do hover: sem isto ele trazia o fundo escuro do item
+   comum, e a seta escura sumia dentro dele. */
+.nav-com-sub:has(> .nav-leaf.ativo) > .nav-sub-seta:is(:hover, :focus-visible) {
   background: color-mix(in srgb, var(--on-yellow) 12%, transparent);
 }
 
