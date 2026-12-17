@@ -20,7 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { iniciais, useAuth, useToast } from './AdminApp';
 import {
-  AcaoDuplicar, CartaoDaTarefa, Complexidade, Prazo, Prioridade, RegraDoRetornoNoQuadro, SeloDeChamado, SeloDeRetorno,
+  AcaoCopiarLink, AcaoDuplicar, CartaoDaTarefa, Complexidade, Prazo, Prioridade, RegraDoRetornoNoQuadro, SeloDeChamado, SeloDeRetorno,
   etiquetasSemChamado,
 } from './CartaoDaTarefa';
 import { regraDoRetorno } from '../lib/retornos';
@@ -2338,6 +2338,8 @@ function Coluna({ grupo, pessoas, et, etq, podeEditar, arrastando, loteArrastado
             }}
             acoes={<>
               {selecao && <CaixaDaTarefa t={t} sel={selecao} />}
+              {/* O link é leitura: quem só vê o quadro também copia. */}
+              <AcaoCopiarLink t={t} />
               {onDuplicar && <AcaoDuplicar t={t} onDuplicar={() => onDuplicar(t)} />}
               {onVirarChamado && t.projeto_id && !veioDeChamado(t) && (
                 <button
