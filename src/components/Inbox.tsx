@@ -88,7 +88,7 @@ const FONTES = {
  *  menção é aviso para agora: sem essa volta, o balão só acenderia na próxima
  *  vez que a página fosse recarregada. */
 const RELEITURA_MS = 60_000;
-/** Com a aba escondida, a volta é mais espaçada: o número na aba avisa quem está
+/** Com a aba escondida, a volta é mais espaçada: a bolinha na aba avisa quem está
  *  em outra, e para isso dois minutos bastam. */
 const RELEITURA_ESCONDIDA_MS = 120_000;
 
@@ -188,7 +188,7 @@ export function Inbox({ listar, marcarLido, limpar, vincularReuniao, onIr, noMen
 
   // Depois, de tempos em tempos, e logo que a aba volta a ficar à vista: quem
   // volta a ela quer o balão certo na hora. Escondida ela continua perguntando,
-  // porque é aí que o número na aba serve.
+  // porque é aí que a bolinha na aba serve.
   useEffect(() => {
     let volta = 0;
     const agendar = () => {
@@ -234,7 +234,7 @@ export function Inbox({ listar, marcarLido, limpar, vincularReuniao, onIr, noMen
   }, [aberto, noMenu]);
 
   const naoLidos = (itens ?? []).filter(i => !i.lido).length;
-  useAvisoNaAba(naoLidos);
+  useAvisoNaAba(naoLidos > 0);
 
   /** Pinta na hora e manda depois: marcar como lido é gesto de leitura, e
    *  esperar a volta do servidor para apagar um negrito não se justifica.
