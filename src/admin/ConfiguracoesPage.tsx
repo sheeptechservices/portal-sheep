@@ -8,7 +8,7 @@ import { useToast, useAuth } from './AdminApp';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { ancorarCaixa } from '../lib/ancorar';
 import {
-  IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo, IconFunil,
+  IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo,
   IconCadeado, IconClipboard, IconEntrada, IconEnvelope, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
   IconLink, IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
@@ -2060,6 +2060,13 @@ function EvolutionLogo({ size = 18 }: { size?: number }) {
     style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />;
 }
 
+const LINKEDIN_COR = '#0A66C2';
+/** O ícone oficial, do arquivo que o próprio LinkedIn usa no site dele. */
+function LinkedinLogo({ size = 18 }: { size?: number }) {
+  return <img src="/marcas/linkedin.svg" alt="" width={size} height={size}
+    style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />;
+}
+
 /** O que a leitura da Evolution devolve: a tabela guarda, o cartão usa. */
 interface DadosEvolution {
   has_key: boolean;
@@ -2416,7 +2423,8 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
       } }));
     }).catch(() => {});
     api('?action=linkedin_config').then(d => {
-      if (!vivo || !d || d.error) return;
+      // Sem a lista não é a leitura: sessão vencida responde vazio.
+      if (!vivo || !Array.isArray(d?.contas)) return;
       setLinkedin(d);
       setEstados(m => ({ ...m, linkedin: estadoDoLinkedin(d) }));
     }).catch(() => {});
@@ -2560,12 +2568,16 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
             nome="LinkedIn"
             categoria="Funil"
             descricao="Quem responde a um formulário do LinkedIn vira oportunidade no funil."
-            logo={<span className="integracao-logo" style={{ background: 'var(--gray4)', border: '1px solid var(--gray3)', color: 'var(--black)' }}><IconFunil size={17} /></span>}
+            logo={<span className="integracao-logo" style={{ background: `${LINKEDIN_COR}14`, border: `1px solid ${LINKEDIN_COR}30` }}><LinkedinLogo size={18} /></span>}
             estado={estadoDe('linkedin')}
             aberta={aberta === 'linkedin'}
             onAlternar={() => alternar('linkedin')}>
             <LinkedinIntegrationCard api={api} dados={linkedin}
-              onDados={d => { setLinkedin(d); anotar('linkedin', estadoDoLinkedin(d)); }} />
+              onDados={d => {
+                if (!Array.isArray(d.contas)) return;
+                setLinkedin(d);
+                anotar('linkedin', estadoDoLinkedin(d));
+              }} />
           </LinhaIntegracao>
 
           <LinhaIntegracao
