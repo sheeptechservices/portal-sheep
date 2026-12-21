@@ -292,6 +292,15 @@ export function LinkedinIntegrationCard({ api, dados, onDados }: {
               {conectando ? <IconSpinner size={13} /> : <IconLink size={13} />}
               {conectado ? 'Conectar de novo' : 'Conectar ao LinkedIn'}
             </button>
+            {/* O LinkedIn não pergunta a conta: usa a que está aberta no navegador,
+                e a que já autorizou passa direto. A troca é feita lá. */}
+            {conectado && !esperando && (
+              <p className="integration-hint li-troca surge">
+                Para trocar de conta, saia do LinkedIn neste navegador, entre
+                em <a href="https://www.linkedin.com" target="_blank" rel="noopener noreferrer">linkedin.com</a> com
+                a conta certa e só então conecte de novo. Ele sempre usa a conta que está aberta.
+              </p>
+            )}
           </div>
         )}
 
@@ -301,7 +310,7 @@ export function LinkedinIntegrationCard({ api, dados, onDados }: {
             {!lista && !erroContas && <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>}
             {lista && lista.length === 0 && (
               <p className="integration-hint">
-                Esta conta não administra nenhuma página nem conta de anúncios. Conecte com a de quem administra.
+                Esta conta não administra nenhuma página nem conta de anúncios. Troque para a de quem administra, como explicado acima.
               </p>
             )}
             {lista && lista.length > 0 && (

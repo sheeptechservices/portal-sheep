@@ -12176,6 +12176,8 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 /* ── Evolution API ─────────────────────────────────── */
 /* As contas do LinkedIn de onde os leads vêm: a linha inteira marca. */
 .li-retorno { margin-top: 0; }
+.li-troca a { color: var(--gray); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; transition: color var(--transition); }
+.li-troca a:hover, .li-troca a:focus-visible { color: var(--black); outline: none; }
 .li-contas { display: flex; flex-direction: column; border: 1px solid var(--gray3); border-radius: var(--radius-sm); overflow: hidden; }
 .li-conta {
   display: flex; align-items: center; gap: 10px; padding: 9px 12px;
