@@ -295,6 +295,8 @@ function NovaNotificacaoSection({ token }: { token: string }) {
     setNotifs(prev => prev.filter(n => n.id !== id));
   }
 
+  const semCelular = notifs.filter(n => !n.tem_celular).map(n => n.usuario_nome);
+
   return (
     <div className="nova-notif-section">
       <div className="nova-notif-header">
@@ -305,8 +307,8 @@ function NovaNotificacaoSection({ token }: { token: string }) {
           </svg>
         </div>
         <div>
-          <p className="nova-notif-title">Nova oportunidade recebido</p>
-          <p className="nova-notif-desc">Enviar e-mail quando uma oportunidade entrar no funil</p>
+          <p className="nova-notif-title">Nova oportunidade</p>
+          <p className="nova-notif-desc">Avisar por e-mail e WhatsApp quando uma oportunidade entrar no funil</p>
         </div>
       </div>
       {loading ? (
@@ -329,6 +331,11 @@ function NovaNotificacaoSection({ token }: { token: string }) {
             onSelect={addNotif}
             exclude={notifs.map(n => n.usuario_id)}
           />
+          {semCelular.length > 0 && (
+            <p className="nova-notif-desc surge" style={{ marginTop: 10 }}>
+              Só por e-mail, por falta de um celular válido no cadastro: {semCelular.join(', ')}.
+            </p>
+          )}
         </div>
       )}
     </div>

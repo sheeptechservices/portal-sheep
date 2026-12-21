@@ -66,6 +66,7 @@ import {
   emitirTokenFixo, ErroOAuth,
 } from './_mcp/oauth.js';
 import { avisarIaLiberada } from './_mcp/aviso.js';
+import { avisarOportunidadeNova, destinoDoCadastro } from './_aviso-oportunidade.js';
 
 // Migração de schema: guardada pela promessa, não por um booleano.
 //
@@ -3795,11 +3796,6 @@ async function inscritoCriado(db: Client, id: number, usuarioId: string) {
   };
 }
 
-export async function getNovaSubmissaoRecipients(db: Client): Promise<string[]> {
-  await ensureAdminSchema(db);
-  return (await emailsDosInscritos(db, 'nova_oportunidade_notificacoes')).map(u => u.email);
-}
-
 
 async function notifyMentions(texto: string, oportunidadeId: string, db: Client, ids: string[] = []) {
   // O ponto faz parte do apelido ("guilherme.zaidan"), então [\w.]+ e não \w+.
@@ -3978,7 +3974,7 @@ async function avisarMencionados(
  * limpar inscrição nenhuma.
  */
 async function emailsDosInscritos(
-  db: Client, tabela: 'status_notificacoes' | 'nova_oportunidade_notificacoes' | 'tarefa_status_notificacoes',
+  db: Client, tabela: 'status_notificacoes' | 'tarefa_status_notificacoes',
   filtro?: { coluna: 'status_id'; valor: unknown },
 ): Promise<{ email: string; nome: string }[]> {
   const r = await db.execute({
@@ -7419,10 +7415,15 @@ async function despacharAdminData(
 
     if (action === 'nova_oportunidade_notifs') {
       const notifs = await db.execute(`SELECT n.*, u.nome AS usuario_nome, u.email AS usuario_email,
-                            u.foto_url AS usuario_foto
+                            u.foto_url AS usuario_foto, c.dados AS cadastro
                      FROM nova_oportunidade_notificacoes n JOIN usuarios u ON u.id = n.usuario_id
+                     LEFT JOIN usuarios_cadastro c ON c.usuario_id = u.id
                      ORDER BY u.nome`);
-      return { status: 200, body: { notificacoes: notifs.rows } };
+      // Só se há celular que valha, e nunca o número: a tela diz a quem o WhatsApp chega.
+      return {
+        status: 200,
+        body: { notificacoes: notifs.rows.map(({ cadastro, ...n }) => ({ ...n, tem_celular: !!destinoDoCadastro(cadastro) })) },
+      };
     }
 
     if (action === 'detail') {
@@ -13471,8 +13472,11 @@ function faltaEmProjeto(p: any): string | null {
         sql: 'INSERT OR IGNORE INTO nova_oportunidade_notificacoes (usuario_id) VALUES (?)',
         args: [body.usuario_id],
       });
-      const notif = await inscritoCriado(db, Number(r.lastInsertRowid), body.usuario_id);
-      return { status: 200, body: { notificacao: notif } };
+      const [notif, cadastro] = await Promise.all([
+        inscritoCriado(db, Number(r.lastInsertRowid), body.usuario_id),
+        db.execute({ sql: 'SELECT dados FROM usuarios_cadastro WHERE usuario_id = ?', args: [body.usuario_id] }),
+      ]);
+      return { status: 200, body: { notificacao: { ...notif, tem_celular: !!destinoDoCadastro(cadastro.rows[0]?.dados) } } };
     }
 
     if (action === 'remove_nova_oportunidade_notif') {
@@ -13556,15 +13560,32 @@ function faltaEmProjeto(p: any): string | null {
       });
 
       let currentStatusId: number | null = null;
+      let jaEncerrada = false;
       if (status_id) {
-        const sc = await db.execute({ sql: 'SELECT nome FROM status_configs WHERE id = ?', args: [status_id] });
+        const sc = await db.execute({
+          sql: 'SELECT nome, is_conversion, is_excluded FROM status_configs WHERE id = ?', args: [status_id],
+        });
         const nome = String(sc.rows[0]?.nome ?? '');
+        jaEncerrada = !!Number(sc.rows[0]?.is_conversion) || !!Number(sc.rows[0]?.is_excluded);
         await db.execute({
           sql: `INSERT INTO oportunidade_eventos (oportunidade_id, tipo, status_id, descricao, criado_em, autor_id, autor_nome)
                 VALUES (?, 'status_change', ?, ?, ?, ?, ?)`,
           args: [id, status_id, `Movido para ${nome}`, now, autorId, autorNome],
         });
         currentStatusId = Number(status_id);
+      }
+
+      // Lançada já vendida ou já perdida, é registro do passado: não há o que
+      // atender. O teto é para o WhatsApp lento não segurar quem cadastrou.
+      if (!jaEncerrada) {
+        let relogio: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          avisarOportunidadeNova(db, [{
+            id, empresa, contato: texto(body?.contato_nome), origem: texto(body?.origem), interesse: texto(body?.interesse),
+          }], { id: autorId, nome: autorNome }),
+          new Promise<void>(r => { relogio = setTimeout(r, 4000); }),
+        ]);
+        clearTimeout(relogio);
       }
 
       // Devolve o card montado: a tela põe a oportunidade no funil sem recarregar a

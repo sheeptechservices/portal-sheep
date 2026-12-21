@@ -25,6 +25,7 @@ try {
   writeFileSync(join(temp, 'entrada.ts'), [
     `export * as L from ${JSON.stringify(join(raiz, 'api/_linkedin.ts'))};`,
     `export * as H from ${JSON.stringify(join(raiz, 'api/_admin-handler.ts'))};`,
+    `export * as C from ${JSON.stringify(join(raiz, 'api/_credentials.ts'))};`,
   ].join('\n'));
   await build({
     absWorkingDir: raiz, entryPoints: [join(temp, 'entrada.ts')], outfile: join(temp, 'linkedin.mjs'),
@@ -35,7 +36,7 @@ try {
   rmSync(temp, { recursive: true, force: true });
 }
 
-async function rodar({ L, H }) {
+async function rodar({ L, H, C }) {
   // Em arquivo, e não em memória: a transação abre outra conexão, e o banco em
   // memória é de uma só.
   const pasta = mkdtempSync(join(tmpdir(), 'teste-linkedin-'));
@@ -79,7 +80,7 @@ async function rodar({ L, H }) {
       texto(11, 'F'), texto(12, 'Varejo'), { questionId: 50, answerDetails: { multipleChoiceAnswer: { options: [0, 1] } } },
     ] }, ...extra,
   });
-  const mundo = { leads: [], chamadas: [], trocas: [], expires: 60 * 86_400, refresh: null, formulario: 200, status: 200 };
+  const mundo = { leads: [], chamadas: [], trocas: [], expires: 60 * 86_400, refresh: null, formulario: 200, status: 200, zaps: [], emails: [], zapCaido: false };
   const json = (corpo, status = 200, cab = {}) => new Response(corpo == null ? null : JSON.stringify(corpo), { status, headers: cab });
   globalThis.fetch = async (url, init = {}) => {
     const u = String(url);
@@ -90,6 +91,12 @@ async function rodar({ L, H }) {
       if (c.get('code') === 'ruim') return json({ error: 'invalid_request' }, 400);
       return json({ access_token: `acesso-${mundo.trocas.length}`, expires_in: mundo.expires, ...(mundo.refresh ? { refresh_token: mundo.refresh } : {}) });
     }
+    if (u.startsWith('https://zap.teste/')) {
+      const { number, text } = JSON.parse(init.body);
+      mundo.zaps.push({ number, text });
+      return mundo.zapCaido ? json({}, 500) : json({ ok: true });
+    }
+    if (u.startsWith('https://api.resend.com/')) { mundo.emails.push(JSON.parse(init.body)); return json({ id: 'e' }); }
     if (!u.startsWith('https://api.linkedin.com/rest/')) throw new Error(`chamada inesperada: ${u}`);
     if (mundo.status !== 200) return json({ message: 'não' }, mundo.status);
     const h = init.headers;
@@ -213,7 +220,46 @@ async function rodar({ L, H }) {
   eq('o antigo, trazido depois, não', avisos.some(i => i.chave === 'lead:mes-1'), false);
   eq('dá para marcar como lido', (await post('marcar_inbox_lido', { chaves: ['lead:aviso-1'] })).body.lidas, 1);
 
-  titulo('8. O acesso no fim');
+  titulo('8. O aviso ao comercial, por e-mail e WhatsApp');
+  await C.saveIntegrationCredential(db, 'evolution', 'chave', { url: 'https://zap.teste', instancia: 'casa' });
+  process.env.RESEND_API_KEY = 'teste'; process.env.RESEND_FROM_EMAIL = 'portal@x.com';
+  const pessoa = async (id, celular, ativo = 1) => {
+    await db.execute({ sql: "INSERT INTO usuarios (id, email, nome, papel, ativo, criado_em) VALUES (?,?,?,'membro',?,'2026-01-01')", args: [id, `${id}@x.com`, id, ativo] });
+    if (celular) await db.execute({ sql: "INSERT INTO usuarios_cadastro (usuario_id, dados, atualizado_em) VALUES (?,?,'2026-01-01')", args: [id, JSON.stringify({ celular })] });
+    return (await post('add_nova_oportunidade_notif', { usuario_id: id })).body.notificacao.tem_celular;
+  };
+  const cria = async (extra = {}) => {
+    mundo.zaps = []; mundo.emails = [];
+    const r = await post('create_submission', { empresa: 'Padaria *Sol*', contato_nome: 'Rita', contato_telefone: '31977776666', origem: 'Indicação', ...extra });
+    return [r.status, mundo.zaps.length, mundo.emails.length];
+  };
+  eq('lista vazia não avisa ninguém', await cria(), [200, 0, 0]);
+  eq('diz quem tem celular', [await pessoa('ana', '(31) 98888-7777'), await pessoa('beto', null), await pessoa('caio', '123'),
+    await pessoa('ana2', '31988887777'), await pessoa('saiu', '31966665555', 0)], [true, false, false, true, true]);
+  eq('o número não vai para a tela', JSON.stringify(await get('nova_oportunidade_notifs')).includes('8888'), false);
+  eq('cadastro à mão: um WhatsApp por número, e-mail a cada ativo', await cria(), [200, 1, 4]);
+  const zap = mundo.zaps[0];
+  eq('com o DDI', zap.number, '5531988887777');
+  eq('diz a empresa, o contato, a origem e quem cadastrou', ['🏢 Padaria Sol', 'Rita', 'Indicação', 'Cadastrada por M', 'https://portal.teste/oportunidades/'].every(t => zap.text.includes(t)), true);
+  eq('sem o telefone do cliente', zap.text.includes('7777-6666') || zap.text.includes('77776666'), false);
+  await post('add_nova_oportunidade_notif', { usuario_id: 'm' });
+  eq('quem cadastrou fica de fora', await cria(), [200, 1, 4]);
+  const etapa = Number((await db.execute("INSERT INTO status_configs (nome, cor, ordem, ativo, is_conversion) VALUES ('Ganha', '#000000', 99, 1, 1)")).lastInsertRowid);
+  eq('lançada já vendida não avisa', await cria({ status_id: etapa }), [200, 0, 0]);
+  mundo.zapCaido = true;
+  eq('WhatsApp fora do ar não impede o cadastro', (await cria())[0], 200);
+  mundo.zapCaido = false; mundo.zaps = []; mundo.emails = [];
+  mundo.leads.push(lead('aviso-2', Date.now()));
+  await avisar('aviso-2');
+  eq('o lead do LinkedIn avisa também', [mundo.zaps.length, mundo.zaps[0].text.startsWith('🎯 *Novo lead do LinkedIn*'), mundo.emails.length], [1, true, 5]);
+  mundo.zaps = [];
+  mundo.leads.push(lead('leva-1', Date.now()), lead('leva-2', Date.now()), lead('velho-1', Date.now() - 20 * DIA));
+  await post('linkedin_sincronizar');
+  eq('a leva vira uma mensagem, sem os antigos', [mundo.zaps.length, mundo.zaps[0].text.split('\n')[0]], [1, '🎯 *2 novos leads do LinkedIn*']);
+  console.log(`\n${zap.text}\n`);
+  delete process.env.RESEND_API_KEY;
+
+  titulo('9. O acesso no fim');
   const vencer = async (ms, acesso) => {
     await db.execute({ sql: "UPDATE integration_credentials SET meta = ? WHERE chave = 'linkedin_token'",
       args: [JSON.stringify({ expira_em: new Date(Date.now() + ms).toISOString(), renova: acesso })] });
@@ -235,7 +281,7 @@ async function rodar({ L, H }) {
   eq('recusa vira recado, e não silêncio', /Lead Sync API/.test((await post('linkedin_sincronizar')).body.erro), true);
   mundo.status = 200;
 
-  titulo('9. Remover');
+  titulo('10. Remover');
   mundo.chamadas = [];
   eq('remove', (await post('remove_linkedin')).status, 200);
   eq('tira os avisos do LinkedIn', mundo.chamadas.some(c => c.startsWith('DELETE') && c.endsWith('/leadNotifications/55')), true);

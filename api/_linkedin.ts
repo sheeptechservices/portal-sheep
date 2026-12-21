@@ -24,7 +24,8 @@ import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import {
   getIntegrationCredential, removeIntegrationCredential, saveIntegrationCredential, updateIntegrationMeta,
 } from './_credentials.js';
-import { botaoEmail, enderecoDoPortal, fichaEmail, notifyEmail, textoEmail } from './_email.js';
+import { avisarOportunidadeNova } from './_aviso-oportunidade.js';
+import { enderecoDoPortal } from './_email.js';
 import { mascaraTelefone, telefoneValido } from '../src/lib/mascaras.js';
 
 /** O aplicativo: o segredo é o valor, e o resto (client id, contas) o `meta`. */
@@ -582,22 +583,10 @@ async function importar(db: Client, token: string, conta: ContaDoLinkedin, lead:
   return { id, empresa: o.empresa, contato: o.contato_nome, enviado };
 }
 
-/** O e-mail de quem assina "nova oportunidade" nas Configurações. Um por leva. */
-async function avisarPorEmail(db: Client, entraram: Entrou[]) {
-  const novos = entraram.filter(e => Date.now() - Date.parse(e.enviado) < LEAD_RECENTE_MS);
-  if (!novos.length) return;
-  const r = await db.execute(`SELECT u.email FROM nova_oportunidade_notificacoes n
-    JOIN usuarios u ON u.id = n.usuario_id WHERE u.ativo = 1`);
-  const um = novos.length === 1;
-  const link = um ? `${enderecoDoPortal()}/oportunidades/${novos[0].id}` : `${enderecoDoPortal()}/oportunidades`;
-  const corpo = textoEmail(um ? 'Um lead do LinkedIn acabou de entrar no funil.'
-    : `${novos.length} leads do LinkedIn entraram no funil.`)
-    + fichaEmail(novos.slice(0, 20).map((n): [string, string] => [n.contato ?? 'Contato', n.empresa]))
-    + botaoEmail(um ? 'Abrir a oportunidade' : 'Abrir o funil', link);
-  await Promise.all(r.rows.map(u => notifyEmail(db, String(u.email),
-    um ? `Novo lead do LinkedIn: ${novos[0].empresa}` : `${novos.length} novos leads do LinkedIn`, corpo, 'lead_linkedin',
-    { rodape: 'Você recebe este aviso porque acompanha as novas oportunidades do funil.' })));
-}
+/** Quem assina "nova oportunidade" nas Configurações fica sabendo. Um por leva, e só
+ *  do que é recente: o histórico importado não é novidade. */
+const avisar = (db: Client, entraram: Entrou[]) => avisarOportunidadeNova(db,
+  entraram.filter(e => Date.now() - Date.parse(e.enviado) < LEAD_RECENTE_MS).map(e => ({ ...e, origem: 'LinkedIn' })));
 
 // ── A varredura ─────────────────────────────────────────────────────────────
 
@@ -666,7 +655,7 @@ export async function varrer(db: Client, { forcar = false } = {}): Promise<{ nov
       args: [iso(Date.now()), erro],
     }).catch(() => { /* a reserva vence sozinha */ });
   }
-  await avisarPorEmail(db, entraram).catch(e => console.error('[linkedin] e-mail:', (e as Error).message));
+  await avisar(db, entraram);
   return { novos: entraram.length, erro };
 }
 
@@ -772,7 +761,7 @@ async function avisoDeLead(db: Client, busca: URLSearchParams, req: VercelReques
       const conta = app.meta.contas.find(c => c.urn === dono);
       if (token && r?.ok && conta && Number(r.corpo.submittedAt) >= Date.parse(conta.desde)) {
         const e = await importar(db, token, conta, r.corpo, new Map());
-        if (e) await avisarPorEmail(db, [e]);
+        if (e) await avisar(db, [e]);
       }
     } catch (e) {
       // A varredura traz o que falhar aqui: pedir ao LinkedIn para repetir não

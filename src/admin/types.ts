@@ -31,7 +31,8 @@ export interface Notificacao extends Inscrito {
   status_id: number;
 }
 
-export type NovaNotificacao = Inscrito;
+/** `tem_celular`: o WhatsApp também chega a esta pessoa. */
+export type NovaNotificacao = Inscrito & { tem_celular?: boolean };
 
 
 

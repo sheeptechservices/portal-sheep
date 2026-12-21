@@ -44,6 +44,53 @@ export function mensagemDeChamadoConcluido(c: {
   ].join('\n');
 }
 
+/** Texto que veio de cadastro ou de formulário: sem as marcas do WhatsApp e numa
+ *  linha só, ele não desarruma a mensagem. */
+const limpo = (t: string) => t.replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
+
+/** O aviso de oportunidade nova, no privado de quem acompanha o funil:
+ *
+ *    🎯 *Novo lead do LinkedIn*
+ *
+ *    🏢 Padaria Exemplo
+ *    👤 Maria Souza
+ *
+ *    🔗 Abrir no portal: https://...
+ *
+ *  O telefone e o e-mail do contato ficam no portal: a conversa do WhatsApp não
+ *  é lugar de guardar dado de cliente. */
+export function mensagemDeOportunidadeNova(o: {
+  novas: { empresa: string; contato: string | null; origem: string | null; interesse?: string | null }[];
+  /** Quem cadastrou à mão. Nulo quando veio do LinkedIn. */
+  autor: string | null;
+  link: string;
+}): string {
+  const [uma] = o.novas;
+  if (o.novas.length > 1) {
+    const vistas = o.novas.slice(0, 10);
+    const resto = o.novas.length - vistas.length;
+    return [
+      `🎯 *${o.novas.length} novos leads do LinkedIn*`,
+      '',
+      ...vistas.map(n => `🏢 ${limpo(n.empresa)}${n.contato ? ` (${limpo(n.contato)})` : ''}`),
+      ...(resto ? [`e mais ${resto}`] : []),
+      '',
+      `🔗 Abrir o funil: ${o.link}`,
+    ].join('\n');
+  }
+  return [
+    o.autor ? '🎯 *Nova oportunidade no funil*' : '🎯 *Novo lead do LinkedIn*',
+    '',
+    `🏢 ${limpo(uma.empresa)}`,
+    ...(uma.contato ? [`👤 ${limpo(uma.contato)}`] : []),
+    ...(uma.interesse ? [`💡 Interesse: ${limpo(uma.interesse)}`] : []),
+    ...(o.autor && uma.origem ? [`📍 Origem: ${limpo(uma.origem)}`] : []),
+    ...(o.autor ? [`✍️ Cadastrada por ${limpo(o.autor)}`] : []),
+    '',
+    `🔗 Abrir no portal: ${o.link}`,
+  ].join('\n');
+}
+
 /** O aviso de acesso à IA liberado, no privado da pessoa, com a configuração.
  *
  *  Mais curto que o e-mail: traz os dois caminhos mais usados e manda ao e-mail
@@ -59,8 +106,6 @@ export function mensagemDeIaLiberada(a: {
   comando: string;
   perfil: string;
 }): string {
-  // O nome vem do cadastro: sem as marcas do WhatsApp, ele não desarruma o texto.
-  const limpo = (t: string) => t.replace(/[*_~`]/g, '').trim();
   const primeiro = limpo(a.nome).split(/\s+/)[0];
   const quem = a.quemLiberou ? limpo(a.quemLiberou) : '';
   return [
