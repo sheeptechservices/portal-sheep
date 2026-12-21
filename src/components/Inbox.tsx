@@ -28,6 +28,7 @@ import { ancorarAoLado, ancorarCaixa } from '../lib/ancorar';
 import { instante, tempoRelativo } from '../lib/datas';
 import { useToast } from '../lib/toast';
 import { useAvisoNaAba } from '../lib/avisoNaAba';
+import { avisarLeads } from '../lib/leadNoFunil';
 
 /** Um aviso, no formato que o servidor manda para todas as fontes. */
 export interface ItemDoInbox {
@@ -156,6 +157,7 @@ export function Inbox({ listar, marcarLido, limpar, vincularReuniao, onIr, noMen
       if (r?.error) { if (!leve) setErro(r.error); return; }
       setErro('');
       const crus = r?.itens ?? [];
+      avisarLeads(crus.flatMap(i => (i.tipo === 'lead' && i.alvo ? [i.alvo] : [])));
       // O que o servidor já confirmou sai das listas locais: elas existem só
       // para cobrir a ida e a volta, e guardá-las para sempre seria esconder
       // um aviso que voltou a valer.

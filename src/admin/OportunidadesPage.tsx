@@ -31,6 +31,7 @@ import { CategoriaTag, ANEXO_CATEGORIAS, normalizaCategoria } from '../component
 import { PreviaArquivo } from '../components/PreviaArquivo';
 import { tipoDePlanilha } from '../lib/planilha';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
+import { aoChegarLead } from '../lib/leadNoFunil';
 import { ESTADOS_BR } from '../lib/cepApi';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { BotaoTelaCheia } from '../components/BotaoTelaCheia';
@@ -3464,6 +3465,33 @@ export default function OportunidadesPage({ token, openCard, onCardOpened }: {
   }
 
   useEffect(() => { loadBoard(); }, []);
+
+  // O lead que entra com o quadro aberto aparece sozinho. Só acrescenta o que
+  // esta tela nunca viu: trocar a lista inteira desfaria um gesto que ainda está
+  // indo para o servidor, e traria de volta o que acabou de ser excluído.
+  const jaVistas = useRef<Set<string>>(new Set());
+  useEffect(() => { for (const s of submissions) jaVistas.current.add(s.id); }, [submissions]);
+  const buscandoLead = useRef(false);
+  const trazerLeads = useRef<(ids: string[]) => Promise<void>>(async () => {});
+  trazerLeads.current = async ids => {
+    // Com um cartão no ar, a coluna não muda embaixo do ponteiro: o próximo
+    // recado, em um minuto, traz o lead.
+    if (loading || draggedId || buscandoLead.current || ids.every(id => jaVistas.current.has(id))) return;
+    buscandoLead.current = true;
+    try {
+      const data = await api('?action=board');
+      if (!Array.isArray(data?.submissions)) return;
+      const novas = (data.submissions as Submission[]).filter(s => !jaVistas.current.has(s.id));
+      // O que não veio já saiu do funil: marcado, ele não é pedido de novo.
+      for (const id of [...ids, ...novas.map(s => s.id)]) jaVistas.current.add(id);
+      if (novas.length) setSubmissions(prev => [...novas, ...prev]);
+    } catch {
+      // Rede fora: o próximo recado tenta de novo.
+    } finally {
+      buscandoLead.current = false;
+    }
+  };
+  useEffect(() => aoChegarLead(ids => void trazerLeads.current(ids)), []);
 
   // Busca rápida pediu um card específico
   useEffect(() => {
