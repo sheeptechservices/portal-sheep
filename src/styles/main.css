@@ -20048,10 +20048,24 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   padding-top: 8px;
   border-top: 1px solid var(--sup-painel-borda);
 }
-.kanban-card-origem {
+.tag-origem {
   min-width: 0;
+  max-width: 100%;
+  height: 20px;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  vertical-align: middle;
+  border-radius: var(--radius-sm);
+  background: var(--sup-etiqueta);
+  color: var(--gray);
   font-size: 11px;
-  color: var(--gray2);
+  font-weight: 600;
+}
+.tag-origem > img { flex-shrink: 0; }
+.tag-origem > span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -507,6 +507,17 @@ export const ORIGENS_OPORTUNIDADE = [
   'Indicação', 'Prospecção ativa', 'Site', 'Evento', 'LinkedIn', 'Outro',
 ] as const;
 
+/** A origem como etiqueta. O LinkedIn leva a logo dele: é dele que o lead entra sozinho,
+ *  e precisa ser reconhecido de relance numa coluna cheia. */
+function TagOrigem({ origem }: { origem: string }) {
+  return (
+    <span className="tag-origem" title={`Origem: ${origem}`}>
+      {origem === 'LinkedIn' && <img src="/marcas/linkedin.svg" alt="" width={12} height={12} />}
+      <span>{origem}</span>
+    </span>
+  );
+}
+
 // Formata uma duração em ms de forma amigável (min / h / dias)
 function fmtDuracao(ms: number): string {
   if (!isFinite(ms) || ms <= 0) return '-';
@@ -1995,7 +2006,7 @@ export function DetailPanel({
                 <div className="oportunidade-ficha-item">
                   <p className="admin-info-label">Origem</p>
                   <p className="oportunidade-ficha-valor">
-                    {s!.origem ?? '-'}
+                    {s!.origem ? <TagOrigem origem={s!.origem} /> : '-'}
                     {/* A marca de parceria anda com a origem: as duas dizem por
                         onde a oportunidade entrou. Só aparece quando é sim - um "não"
                         escrito em toda oportunidade não informa nada. */}
@@ -2933,7 +2944,7 @@ function KanbanCard({
         {sub.responsavel_nome && (
           <Avatar nome={sub.responsavel_nome} foto={sub.responsavel_foto} size={20} />
         )}
-        {sub.origem && <span className="kanban-card-origem">{sub.origem}</span>}
+        {sub.origem && <TagOrigem origem={sub.origem} />}
         <span className="kanban-card-sinais">
           {sub.arquivo_count > 0 && (
             <button
@@ -3973,7 +3984,7 @@ export default function OportunidadesPage({ token, openCard, onCardOpened }: {
                         {[s.contato_cargo, s.contato_telefone].filter(Boolean).join(' · ')}
                       </p>
                     </td>
-                    <td style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>{s.origem ?? '-'}</td>
+                    <td style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>{s.origem ? <TagOrigem origem={s.origem} /> : '-'}</td>
                     <td style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>{s.interesse ?? '-'}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{fmtValor(s.valor_estimado)}</td>
                     <td style={{ whiteSpace: 'nowrap', fontSize: 12.5 }}>{s.responsavel_nome ?? '-'}</td>
