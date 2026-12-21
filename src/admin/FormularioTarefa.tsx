@@ -752,7 +752,7 @@ const alturaDaLista = (n: number) => Math.min(8 + n * 38, 420);
 
 export function ChipEtiqueta({ etiqueta, cor = '#6E6F69' }: { etiqueta: string; cor?: string }) {
   return (
-    <span style={{
+    <span className="chip-etiqueta" style={{
       fontSize: 10, fontWeight: 700, letterSpacing: '.03em',
       color: cor, background: `${cor}1F`, padding: '2px 7px',
       borderRadius: 'var(--radius-pill)', whiteSpace: 'nowrap',

@@ -20342,12 +20342,6 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   background: var(--yellow);
   box-shadow: 0 12px 30px color-mix(in srgb, var(--yellow) 28%, transparent);
 }
-.tarefa-cartao.selecionado,
-.tarefa-cartao.selecionado .tarefa-cartao-topo,
-.tarefa-cartao.selecionado .tarefa-cartao-projeto,
-.tarefa-cartao.selecionado .tarefa-cartao-titulo,
-.tarefa-cartao.selecionado .tarefa-cartao-rodape,
-.tarefa-cartao.selecionado .tarefa-cartao-rodape * { color: var(--on-yellow); }
 :is(.casca-janela, .quadro-externo, .admin-modal) .tarefa-cartao .kanban-card-acoes { top: 7px; right: 7px; }
 /* Enquanto um card está na mão, a coluna para onde o papel da pessoa não deixa
    movê-lo se apaga: diz que não é destino antes de ele ser solto. */
@@ -20415,9 +20409,24 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
    ha texto passando por tras. */
 .selecionando .tarefa-cartao .tarefa-cartao-topo { padding-right: 24px; }
 :is(.casca-janela, .quadro-externo, .admin-modal) .selecionando .tarefa-cartao .kanban-card-acoes { background: none; }
-/* No card aceso em limao a caixa marcada sumiria, limao sobre limao: o contorno
-   passa para a cor do texto de cima. */
-.tarefa-cartao:is(.selecionado, .aberta) .kanban-card-acoes input.form-checkbox { border-color: var(--on-yellow) !important; }
+/* A tarefa acesa em limão, no card e na linha da lista: tudo o que está em cima
+   dela vai na tinta escura, seja o que for. Selo, etiqueta, prioridade e prazo
+   têm cor própria, feita para o fundo do tema, e no limão ela some; várias vêm
+   no `style` do componente, e por isso o `!important`. A faixa de botões fica de
+   fora: ela tem fundo próprio. */
+:is(.tarefa-cartao:is(.selecionado, .aberta), .backlog-linha.selecionado),
+:is(.tarefa-cartao:is(.selecionado, .aberta), .backlog-linha.selecionado) > :not(.kanban-card-acoes),
+:is(.tarefa-cartao:is(.selecionado, .aberta), .backlog-linha.selecionado) > :not(.kanban-card-acoes) :is(span, button) {
+  color: var(--on-yellow) !important;
+}
+/* As pílulas viram um tom mais escuro do próprio limão, e a inicial de quem não
+   tem foto também: o círculo dela é limão. */
+:is(.tarefa-cartao:is(.selecionado, .aberta), .backlog-linha.selecionado) :is(.selo-chamado, .selo-retorno, .chip-etiqueta, .tarefa-donos-mais, .tarefa-donos > span > span) {
+  background: color-mix(in srgb, var(--on-yellow) 13%, transparent) !important;
+}
+:is(.tarefa-cartao:is(.selecionado, .aberta), .backlog-linha.selecionado) .chip-complexidade { border-color: color-mix(in srgb, var(--on-yellow) 45%, transparent); }
+/* A caixa marcada sumiria, limão sobre limão: o contorno passa para a tinta. */
+:is(.tarefa-cartao:is(.selecionado, .aberta) .kanban-card-acoes, .backlog-linha.selecionado) input.form-checkbox { border-color: var(--on-yellow) !important; }
 
 /* ── A lista: o backlog do mockup ──────────────────── */
 .backlog {
@@ -20482,10 +20491,7 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 }
 .backlog-linha:hover { background: var(--gray4); }
 .backlog-linha:focus-visible { outline: none; background: var(--gray4); }
-.backlog-linha.selecionado { background: var(--yellow); color: var(--on-yellow); }
-.backlog-linha.selecionado .backlog-linha-sub,
-.backlog-linha.selecionado .backlog-linha-prio,
-.backlog-linha.selecionado span { color: var(--on-yellow); }
+.backlog-linha.selecionado { background: var(--yellow); }
 .backlog-linha.concluida .backlog-linha-texto { color: var(--gray2); text-decoration: line-through; }
 .backlog-linha-marca {
   position: relative;
@@ -22011,12 +22017,6 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   background: var(--yellow);
   box-shadow: 0 12px 30px color-mix(in srgb, var(--yellow) 28%, transparent);
 }
-.tarefa-cartao.aberta,
-.tarefa-cartao.aberta .tarefa-cartao-topo,
-.tarefa-cartao.aberta .tarefa-cartao-projeto,
-.tarefa-cartao.aberta .tarefa-cartao-titulo,
-.tarefa-cartao.aberta .tarefa-cartao-rodape,
-.tarefa-cartao.aberta .tarefa-cartao-rodape * { color: var(--on-yellow); }
 
 @media (prefers-reduced-motion: reduce) {
   .tarefa-detalhe, .tarefa-detalhe.saindo, .tarefa-detalhe .admin-modal-body > * { animation: none; }
