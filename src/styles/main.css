@@ -5099,7 +5099,7 @@ body.arrastando-painel {
 .kanban-column-header:hover .tarefa-marcar,
 .admin-section-title:hover .tarefa-marcar,
 .linha-grupo:hover .tarefa-marcar,
-.tarefa-marcar:focus-within,
+.tarefa-marcar:has(:focus-visible),
 .selecionando .tarefa-marcar,
 .selecionado .tarefa-marcar { opacity: 1; }
 /* Na tabela as caixas das linhas ficam sempre à vista, e a do grupo, que mora
@@ -20156,8 +20156,12 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   opacity: 0;
   transition: opacity var(--transition);
 }
+/* O foco so segura a faixa quando vem do teclado. O clique tambem deixa o foco
+   no botao, e com :focus-within a faixa ficava acesa, vazia, depois de copiar o
+   link e tirar o ponteiro, ate clicar em outro lugar. */
 :is(.casca-janela, .quadro-externo, .admin-modal) .kanban-card:hover .kanban-card-acoes,
-:is(.casca-janela, .quadro-externo, .admin-modal) .kanban-card-acoes:focus-within { opacity: 1; }
+:is(.casca-janela, .quadro-externo, .admin-modal) .kanban-card-acoes:has(:focus-visible) { opacity: 1; }
+.kanban-card-acoes:has(:focus-visible) > :is(.kanban-card-acao, .tarefa-marcar) { opacity: 1; }
 :is(.casca-janela, .quadro-externo, .admin-modal) .kanban-board.selecionando .kanban-card-acoes,
 :is(.casca-janela, .quadro-externo, .admin-modal) .kanban-card.selecionado .kanban-card-acoes { opacity: 1; }
 /* A caixa e sempre a ultima da faixa, colada no canto: com a selecao ligada os
@@ -23028,7 +23032,7 @@ a.nav-sub-item { text-decoration: none; gap: 6px; }
   transition: opacity var(--transition);
 }
 .mural-nota:hover .mural-nota-acoes,
-.mural-nota:focus-within .mural-nota-acoes { opacity: 1; }
+.mural-nota:has(:focus-visible) .mural-nota-acoes { opacity: 1; }
 @media (hover: none) {
   .mural-nota-acoes { opacity: 1; }
 }
