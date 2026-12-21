@@ -12174,6 +12174,19 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 .aws-erro { color: var(--red); font-weight: 600; }
 
 /* ── Evolution API ─────────────────────────────────── */
+/* As contas do LinkedIn de onde os leads vêm: a linha inteira marca. */
+.li-retorno { margin-top: 0; }
+.li-contas { display: flex; flex-direction: column; border: 1px solid var(--gray3); border-radius: var(--radius-sm); overflow: hidden; }
+.li-conta {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+  font-size: 13px; cursor: pointer; transition: background var(--transition);
+}
+.li-conta + .li-conta { border-top: 1px solid var(--gray3); }
+.li-conta:hover { background: var(--gray4); }
+.li-conta-nome { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--black); }
+.li-conta-tipo { margin-left: auto; flex-shrink: 0; font-size: 12px; color: var(--gray2); }
+.li-desde { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; padding-top: 6px; }
+
 .evo-salvar { display: inline-flex; align-items: center; gap: 6px; transition: opacity var(--transition); }
 .evo-salvar:hover:not(:disabled) { opacity: .86; }
 .evo-situacao {

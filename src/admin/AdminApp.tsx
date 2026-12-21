@@ -1612,6 +1612,18 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
       }
       return;
     }
+    // O lead abre a oportunidade dele. Sem ela, o aviso é do acesso ao LinkedIn,
+    // que se resolve na tela de Integrações.
+    if (item.tipo === 'lead') {
+      if (!item.alvo) {
+        lojaSubpagina.definir('configuracoes', 'integracoes');
+        setPage('configuracoes');
+        return;
+      }
+      setPage('oportunidades');
+      setOpenCard(prev => ({ page: 'oportunidades', id: item.alvo!, nonce: (prev?.nonce ?? 0) + 1 }));
+      return;
+    }
     if (item.alvo) abrirFichaRef.current('tarefa', item.alvo);
     else setPage('tarefas');
   }, []);

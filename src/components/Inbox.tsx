@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  IconBalao, IconCheck, IconComentario, IconEstrela, IconInbox, IconJoinha, IconMegafone, IconMural, IconPlay,
+  IconBalao, IconCheck, IconComentario, IconEstrela, IconFunil, IconInbox, IconJoinha, IconMegafone, IconMural, IconPlay,
   IconReply, IconUndo, IconVisaoQuadro, IconX,
 } from './icons';
 import { Dialogo } from './Dialogo';
@@ -32,7 +32,7 @@ import { useAvisoNaAba } from '../lib/avisoNaAba';
 /** Um aviso, no formato que o servidor manda para todas as fontes. */
 export interface ItemDoInbox {
   chave: string;
-  tipo: 'chamado' | 'pedido' | 'reuniao' | 'mencao' | 'resposta' | 'joinha' | 'etapa' | 'retorno' | 'vitrine' | 'mural';
+  tipo: 'chamado' | 'pedido' | 'reuniao' | 'mencao' | 'resposta' | 'joinha' | 'etapa' | 'retorno' | 'vitrine' | 'mural' | 'lead';
   titulo: string;
   descricao: string;
   etiqueta: string;
@@ -82,6 +82,7 @@ const FONTES = {
   retorno: { icone: IconUndo, nome: 'Tarefa retornou' },
   vitrine: { icone: IconEstrela, nome: 'Interesse na vitrine' },
   mural: { icone: IconMural, nome: 'Marcação no mural' },
+  lead: { icone: IconFunil, nome: 'LinkedIn' },
 } as const;
 
 /** De quanto em quanto tempo a gaveta pergunta de novo, com a aba à vista. Uma

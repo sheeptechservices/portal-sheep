@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useSubpagina } from '../lib/subpagina';
-import { useParametroNaRota } from '../lib/rotas';
+import { lerRota, navegar, useParametroNaRota } from '../lib/rotas';
 import { createPortal } from 'react-dom';
 
 import type { StatusConfig, UsuarioNotificavel, Notificacao, NovaNotificacao } from './types';
@@ -8,12 +8,13 @@ import { useToast, useAuth } from './AdminApp';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { ancorarCaixa } from '../lib/ancorar';
 import {
-  IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo,
+  IconAlert, IconAlertOctagon, IconArrastar, IconBalao, IconCheck, IconChevronDown, IconChevronRight, IconEnviar, IconFluxo, IconFunil,
   IconCadeado, IconClipboard, IconEntrada, IconEnvelope, IconEstrela, IconEye, IconEyeOff, IconNuvem, IconPlus, IconProibido,
   IconLink, IconMicrofone, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { Chave } from '../components/Chave';
 import { Dialogo } from '../components/Dialogo';
+import { LinkedinIntegrationCard, type DadosLinkedin } from './LinkedinIntegrationCard';
 import { mascaraTelefone } from '../lib/mascaras';
 import { AbaPainel } from '../components/Abas';
 import { AbasPilula, FaixaDaPagina } from '../components/FaixaDaPagina';
@@ -2343,11 +2344,36 @@ function EvolutionIntegrationCard({ api, dados, onDados }: {
   );
 }
 
+/** A linha do LinkedIn: ligada só com a conta autorizada e alguma escolhida. */
+function estadoDoLinkedin(d: DadosLinkedin): EstadoIntegracao {
+  return {
+    temChave: d.tem_app,
+    conectada: d.conectado && d.contas.length > 0,
+    detalhe: d.contas.length > 1 ? `${d.contas[0].nome} e mais ${d.contas.length - 1}` : d.contas[0]?.nome ?? null,
+    em: d.updated_at ?? null,
+    carregando: false,
+    aviso: d.vencido ? 'Acesso vencido' : !d.conectado ? 'Falta conectar' : !d.contas.length ? 'Falta escolher a conta' : null,
+  };
+}
+
 function IntegracoesTab({ token: sessionToken }: { token: string }) {
   const api = useApi(sessionToken);
+  const { toast } = useToast();
   /** Uma aberta por vez: são formulários de credencial, e duas abertas ao mesmo
    *  tempo só empurram a de baixo para fora da tela. */
-  const [aberta, setAberta] = useState<string | null>(null);
+  const [aberta, setAberta] = useState<string | null>(() => (lerRota().params.linkedin ? 'linkedin' : null));
+  const [linkedin, setLinkedin] = useState<DadosLinkedin | null>(null);
+  // A volta da autorização: o recado do endereço é dito uma vez e sai dele, para
+  // recarregar a página não o repetir.
+  useEffect(() => {
+    const r = lerRota();
+    const { linkedin: volta, ...params } = r.params;
+    if (!volta) return;
+    if (volta === 'ok') toast('success', 'LinkedIn conectado', 'Agora escolha de quais contas vêm os leads.');
+    else toast('error', 'O LinkedIn não conectou', 'O motivo está na linha dele, em Integrações.');
+    navegar({ ...r, params }, 'replace');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [estados, setEstados] = useState<Record<string, EstadoIntegracao>>({});
   /** A leitura inteira da Evolution: a linha usa o resumo, o cartão o resto. */
   const [evolution, setEvolution] = useState<DadosEvolution | null>(null);
@@ -2388,6 +2414,11 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
         em: d.updated_at ?? null,
         carregando: false,
       } }));
+    }).catch(() => {});
+    api('?action=linkedin_config').then(d => {
+      if (!vivo || !d || d.error) return;
+      setLinkedin(d);
+      setEstados(m => ({ ...m, linkedin: estadoDoLinkedin(d) }));
     }).catch(() => {});
     api('?action=evolution_config').then(d => {
       if (!vivo || !d) return;
@@ -2430,6 +2461,7 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
     setEstados(m => (
       m[chave] && m[chave].temChave === e.temChave && m[chave].conectada === e.conectada
         && m[chave].detalhe === e.detalhe && m[chave].em === e.em && m[chave].carregando === e.carregando
+        && m[chave].aviso === e.aviso
         ? m
         : { ...m, [chave]: e }
     ));
@@ -2522,6 +2554,18 @@ function IntegracoesTab({ token: sessionToken }: { token: string }) {
             onAlternar={() => alternar('evolution')}>
             <EvolutionIntegrationCard api={api} dados={evolution}
               onDados={d => { setEvolution(d); anotar('evolution', estadoDaEvolution(d)); }} />
+          </LinhaIntegracao>
+
+          <LinhaIntegracao
+            nome="LinkedIn"
+            categoria="Funil"
+            descricao="Quem responde a um formulário do LinkedIn vira oportunidade no funil."
+            logo={<span className="integracao-logo" style={{ background: 'var(--gray4)', border: '1px solid var(--gray3)', color: 'var(--black)' }}><IconFunil size={17} /></span>}
+            estado={estadoDe('linkedin')}
+            aberta={aberta === 'linkedin'}
+            onAlternar={() => alternar('linkedin')}>
+            <LinkedinIntegrationCard api={api} dados={linkedin}
+              onDados={d => { setLinkedin(d); anotar('linkedin', estadoDoLinkedin(d)); }} />
           </LinhaIntegracao>
 
           <LinhaIntegracao

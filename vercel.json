@@ -18,6 +18,7 @@
     { "source": "/.well-known/oauth-authorization-server(.*)", "destination": "/api/mcp-oauth?etapa=servidor" },
     { "source": "/.well-known/openid-configuration(.*)", "destination": "/api/mcp-oauth?etapa=servidor" },
     { "source": "/api/mcp-oauth/:etapa", "destination": "/api/mcp-oauth?etapa=:etapa" },
+    { "source": "/api/linkedin/:etapa", "destination": "/api/submissions?linkedin=:etapa" },
     { "source": "/api/(.*)", "destination": "/api/$1" },
     {
       "source": "/proposta/:token",

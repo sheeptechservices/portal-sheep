@@ -2,6 +2,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { createClient } from '@libsql/client';
 import { sessaoDoPedido } from './_sessao.js';
 import { getQuery } from './_query.js';
+import { ensureAdminSchema } from './_admin-handler.js';
+import { portaDoLinkedin } from './_linkedin.js';
 
 function getDb() {
   return createClient({
@@ -11,6 +13,21 @@ function getDb() {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // As portas do LinkedIn moram aqui, por rewrite (`/api/linkedin/:etapa`): é por
+  // elas que oportunidade entra sozinha, e o plano da Vercel tem teto de funções.
+  // Respondem sem sessão de propósito, cada uma com a sua prova: ver `_linkedin.ts`.
+  const linkedin = getQuery(req).get('linkedin');
+  if (linkedin) {
+    try {
+      const db = getDb();
+      await ensureAdminSchema(db);
+      return await portaDoLinkedin(db, linkedin, getQuery(req), req, res);
+    } catch (err) {
+      console.error('[linkedin]', err);
+      return res.status(500).json({ error: 'Internal error' });
+    }
+  }
+
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   const db = getDb();

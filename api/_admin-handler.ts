@@ -25,6 +25,7 @@ import { VOZES } from '../src/lib/proposta/apresentacao/voz.js';
 import { guardarBanner, TETO_DO_BANNER } from './_cartao-da-proposta.js';
 import { GITHUB_HUB_KEY, publicarNoHub, validarTokenDoHub } from './_hub-apresentacoes.js';
 import { validarChaveAws } from './_aws-precos.js';
+import { DDL_LINKEDIN, acaoDoLinkedin, varrerSeVenceu, vencimentoDoAcesso } from './_linkedin.js';
 import { lerCurriculo } from './_leitura-curriculo.js';
 import { lerTituloDoArquivo } from './_proposta-fonte.js';
 import {
@@ -1853,6 +1854,9 @@ async function migrarSchema(db: Client) {
       updated_at TEXT NOT NULL
     )
   `);
+
+  // Os leads do LinkedIn que já viraram oportunidade, e a última varredura.
+  for (const sql of DDL_LINKEDIN) await ddl(sql);
 
   // ── Cofre de senhas da casa ───────────────────────────────────────────────
   //
@@ -4037,7 +4041,7 @@ function chavesDoInbox(body: any): string[] {
   const cruas = Array.isArray(body?.chaves) ? body.chaves : [body?.chave];
   return [...new Set(cruas
     .map((c: unknown) => String(c ?? '').trim())
-    .filter((c: string) => /^(reporte|tarefa|reaberto|reuniao|mencao|resposta|joinha|etapa|retorno|vitrine|mural):.{1,80}$/.test(c)))] as string[];
+    .filter((c: string) => /^(reporte|tarefa|reaberto|reuniao|mencao|resposta|joinha|etapa|retorno|vitrine|mural|lead|linkedin):.{1,100}$/.test(c)))] as string[];
 }
 
 /** Um aviso do inbox. O mesmo formato para as tres fontes: a gaveta desenha
@@ -4045,7 +4049,8 @@ function chavesDoInbox(body: any): string[] {
 interface ItemDoInbox {
   /** `reporte:12` (`reporte:12:<reaberto_em>` depois de reaberto), `tarefa:87`,
    *  `reaberto:<id do evento do chamado de cliente>`, `reuniao:01JABC`, `mencao:340`, `resposta:341`,
-   *  `joinha:340:<usuario>`, `etapa:12`, `retorno:<id do diário>` - tipo e id da coisa. Menção e resposta
+   *  `joinha:340:<usuario>`, `etapa:12`, `retorno:<id do diário>`, `lead:<id da resposta>`,
+   *  `linkedin:<quando o acesso vence>` - tipo e id da coisa. Menção e resposta
    *  levam o id do comentário: duas na mesma tarefa são dois avisos. O joinha
    *  leva também quem deu, porque cada pessoa que concorda é um aviso, e a
    *  etapa leva o id do aviso, que já é por pessoa.
@@ -4054,7 +4059,7 @@ interface ItemDoInbox {
    *  que pode ser marcado e limpo, e uma fonte nova que não entre lá nasce com
    *  o gesto recusado pelo servidor. */
   chave: string;
-  tipo: 'chamado' | 'pedido' | 'reuniao' | 'mencao' | 'resposta' | 'joinha' | 'etapa' | 'retorno' | 'vitrine' | 'mural';
+  tipo: 'chamado' | 'pedido' | 'reuniao' | 'mencao' | 'resposta' | 'joinha' | 'etapa' | 'retorno' | 'vitrine' | 'mural' | 'lead';
   titulo: string;
   descricao: string;
   /** O canto direito da linha: urgencia do chamado, projeto do pedido. */
@@ -4379,6 +4384,10 @@ export async function handleAdminData(
   const carona = ensureAdminSchema(db)
     .then(() => enviarResumosVencidos(db))
     .catch(e => console.error('[resumo-email]', (e as Error).message));
+  // A varredura dos leads do LinkedIn vai na mesma carona, de hora em hora.
+  const leads = ensureAdminSchema(db)
+    .then(() => varrerSeVenceu(db))
+    .catch(e => console.error('[linkedin]', (e as Error).message));
   const resultado = await despacharAdminData(method, query, body, db, usuario);
   // Toda ação que gravou alguma coisa deixa registro de quem fez. Fica fora do
   // despacho de propósito: assim nenhuma ação nova nasce sem auditoria.
@@ -4386,7 +4395,7 @@ export async function handleAdminData(
     const acao = String(body?.action ?? '');
     if (acao) await registrarAuditoria(db, usuario, acao, alvoDaAcao(body, resultado.body));
   }
-  await carona;
+  await Promise.all([carona, leads]);
   return resultado;
 }
 
@@ -6711,6 +6720,9 @@ async function despacharAdminData(
       };
     }
 
+    // ── LinkedIn: os leads dos formulários no funil ─────────────────────────
+    if (action === 'linkedin_config' || action === 'linkedin_contas') return acaoDoLinkedin(db, action, null);
+
     // ── Evolution API: o WhatsApp da casa ────────────────────────────────────
     // A situação ao vivo: se endereço, chave e instância conferem, e se o
     // número está pareado (estado "open"). A chave nunca volta para a tela.
@@ -7606,7 +7618,7 @@ async function despacharAdminData(
       // ela.
       const veVitrine = podeAcao(permissoes, 'vitrines');
 
-      const [chamados, pedidos, reabertos, lidos, mencoes, respostas, joinhas, etapas, interesses, noMural, voltas, etapasDoQuadro] = await Promise.all([
+      const [chamados, pedidos, reabertos, lidos, mencoes, respostas, joinhas, etapas, interesses, noMural, voltas, etapasDoQuadro, leadsNovos, vencimento] = await Promise.all([
         cuidaDaFila
           ? db.execute({
             // Sem filtro de andamento: chamado resolvido continua no inbox, com
@@ -7777,6 +7789,22 @@ async function despacharAdminData(
           args: [desde, usuario?.id ?? '', usuario?.id ?? '', `%"${usuario?.id ?? ''}"%`, ...argsDaEquipe],
         }),
         etapasDeTarefa(db),
+        // Lead que entrou pelo LinkedIn, para quem vê o funil. O histórico que
+        // veio junto na primeira leitura não avisa: só o que chegou perto da
+        // hora em que foi enviado é novidade.
+        podeAcao(permissoes, 'board')
+          ? db.execute({
+            sql: `SELECT l.resposta_id, l.oportunidade_id, l.formulario, l.criado_em, o.empresa, o.contato_nome
+                  FROM linkedin_leads l
+                  JOIN oportunidades o ON o.id = l.oportunidade_id
+                  WHERE l.criado_em >= ? AND o.deleted_at IS NULL
+                    AND julianday(l.criado_em) - julianday(l.enviado_em) < 2
+                  ORDER BY l.criado_em DESC LIMIT 40`,
+            args: [desde],
+          })
+          : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+        // O acesso ao LinkedIn no fim: vencido, os leads param de entrar calados.
+        podeAcao(permissoes, 'linkedin_config') ? vencimentoDoAcesso(db) : Promise.resolve(null),
       ]);
 
       const jaLido = new Set(lidos.rows.map(x => String(x.chave)));
@@ -7931,6 +7959,36 @@ async function despacharAdminData(
           lido: jaLido.has(chave),
           // A vitrine, que e onde os pedidos dela sao lidos.
           alvo: String(i.vitrine_id),
+        });
+      }
+
+      for (const l of leadsNovos.rows) {
+        const chave = `lead:${l.resposta_id}`;
+        if (jaLimpo.has(chave)) continue;
+        itens.push({
+          chave,
+          tipo: 'lead',
+          titulo: `Novo lead: ${l.empresa}`,
+          descricao: [l.contato_nome, l.formulario].filter(Boolean).join(' - ') || 'Pelo formulário do LinkedIn',
+          etiqueta: '',
+          quando: String(l.criado_em),
+          lido: jaLido.has(chave),
+          alvo: String(l.oportunidade_id),
+        });
+      }
+
+      // Sem `alvo`: quem resolve é a tela de Integrações, e não uma oportunidade.
+      if (vencimento && !jaLimpo.has(`linkedin:${vencimento}`)) {
+        const venceu = Date.parse(vencimento) <= Date.now();
+        itens.push({
+          chave: `linkedin:${vencimento}`,
+          tipo: 'lead',
+          titulo: venceu ? 'O acesso ao LinkedIn venceu' : 'O acesso ao LinkedIn está vencendo',
+          descricao: venceu ? 'Os leads pararam de entrar no funil. Conecte a conta de novo em Integrações.'
+            : 'Conecte a conta de novo em Integrações para os leads continuarem entrando.',
+          etiqueta: '',
+          quando: new Date(venceu ? Date.parse(vencimento) : Date.parse(vencimento) - 7 * 86_400_000).toISOString(),
+          lido: jaLido.has(`linkedin:${vencimento}`),
         });
       }
 
@@ -13095,6 +13153,12 @@ function faltaEmProjeto(p: any): string | null {
         validated_at: new Date().toISOString(),
       });
       return { status: 200, body: { ok: true, connected: true, conta: teste.conta ?? null } };
+    }
+
+    // O segredo, a autorização e as contas do LinkedIn. Ver `_linkedin.ts`.
+    if (action === 'save_linkedin_app' || action === 'linkedin_conectar' || action === 'linkedin_escolher'
+      || action === 'linkedin_sincronizar' || action === 'remove_linkedin') {
+      return acaoDoLinkedin(db, action, body);
     }
 
     if (action === 'save_aws_key') {
