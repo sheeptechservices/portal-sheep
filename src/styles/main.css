@@ -5501,6 +5501,8 @@ body.arrastando-painel {
   color: var(--on-yellow);
   vertical-align: 1px;
 }
+/* No escuro o fundo quase some, e o texto preto sumia junto. */
+:root[data-theme="dark"] .oportunidade-tag-parceria { color: var(--yellow-tinta); }
 
 /* A linha que diz o que a opcao quer dizer. Menor e em cinza: ela apoia o nome,
    e no mesmo peso as duas competiriam pela leitura. */
