@@ -345,6 +345,8 @@ async function situacao(db: Client) {
     client_id: app.meta.client_id,
     conectado: !!expira && !vencido,
     vencido,
+    // Autorização aberta e ainda sem volta: a tela espera por ela.
+    pendente: !!app.meta.estado && Date.parse(String(app.meta.estado_ate)) > Date.now(),
     expira_em: expira,
     renova: !!acesso?.meta?.renova,
     contas: app.meta.contas.map(({ urn, nome, tipo }) => ({ urn, nome, tipo })),

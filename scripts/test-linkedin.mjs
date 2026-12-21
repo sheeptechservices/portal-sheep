@@ -147,10 +147,11 @@ async function rodar({ L, H }) {
   await porta('retorno', { error: 'unauthorized_scope_error', state: p.get('state') });
   eq('permissão que falta é explicada', /Lead Sync API/.test((await get('linkedin_config')).erro), true);
   const p2 = await pedir();
+  eq('a tela sabe que a autorização está aberta', (await get('linkedin_config')).pendente, true);
   eq('a volta certa conecta', voltou(await porta('retorno', { code: 'bom', state: p2.get('state') })), 'ok');
   eq('a troca leva o segredo e o mesmo endereço', [mundo.trocas[0].client_secret, mundo.trocas[0].redirect_uri], ['muito-secreto', p.get('redirect_uri')]);
   eq('o mesmo estado não serve de novo', voltou(await porta('retorno', { code: 'bom', state: p2.get('state') })), 'erro');
-  eq('conectado, e sem erro velho', await get('linkedin_config').then(c => [c.conectado, c.erro]), [true, null]);
+  eq('conectado, e sem erro velho', await get('linkedin_config').then(c => [c.conectado, c.erro, c.pendente]), [true, null, false]);
 
   titulo('3. As contas');
   eq('lista sem repetir, com nome', (await get('linkedin_contas')).contas.map(c => `${c.tipo}:${c.nome}`), ['anuncios:Anúncios da casa', 'pagina:Casa']);

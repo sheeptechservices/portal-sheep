@@ -27,6 +27,8 @@ export interface DadosLinkedin {
   tem_app: boolean;
   conectado: boolean;
   vencido?: boolean;
+  /** Há uma autorização aberta no LinkedIn que ainda não voltou. */
+  pendente?: boolean;
   client_id?: string;
   /** O endereço que precisa estar cadastrado no aplicativo do LinkedIn. */
   retorno?: string;
@@ -54,6 +56,8 @@ export function LinkedinIntegrationCard({ api, dados, onDados }: {
   const [verSegredo, setVerSegredo] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const [conectando, setConectando] = useState(false);
+  /** A autorização foi aberta na outra aba e ainda não voltou. */
+  const [esperando, setEsperando] = useState(false);
   const [removendo, setRemovendo] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [contas, setContas] = useState<Conta[] | null>(null);
@@ -104,17 +108,51 @@ export function LinkedinIntegrationCard({ api, dados, onDados }: {
     toast('success', 'Chaves salvas', 'Agora conecte a sua conta do LinkedIn.');
   }
 
-  /** A autorização acontece no site do LinkedIn, que devolve a pessoa para cá. */
+  /** A autorização acontece no site do LinkedIn, em outra aba, que volta para o
+   *  portal quando termina. */
   async function conectar() {
+    // A aba nasce no clique, ainda vazia: aberta só depois da resposta, o
+    // navegador a trataria como janela que ninguém pediu e a bloquearia.
+    const aba = window.open('', '_blank');
+    // O site deles não precisa alcançar esta página.
+    if (aba) aba.opener = null;
     setConectando(true);
     const r = await api('', 'POST', { action: 'linkedin_conectar' }).catch(() => null);
+    setConectando(false);
     if (!r?.url) {
-      setConectando(false);
+      aba?.close();
       toast('error', 'Não foi possível conectar', r?.error ?? 'A conexão caiu. Tente de novo.');
       return;
     }
-    window.location.assign(r.url);
+    setEsperando(true);
+    // Bloqueada mesmo assim, ou fechada antes da hora: vai nesta aba.
+    if (aba && !aba.closed) aba.location.href = r.url;
+    else window.location.assign(r.url);
   }
+
+  // Quem autorizou na outra aba e volta a esta encontra o cartão em dia, sem
+  // recarregar. A leitura só roda enquanto há uma autorização pendente.
+  useEffect(() => {
+    if (!esperando) return;
+    let vivo = true;
+    const conferir = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const d = await api('?action=linkedin_config').catch(() => null);
+      if (!vivo || !Array.isArray(d?.contas)) return;
+      onDados(d);
+      if (d.pendente) return;
+      setEsperando(false);
+      if (d.conectado && !d.erro) toast('success', 'LinkedIn conectado', 'Agora escolha de quais contas vêm os leads.');
+    };
+    document.addEventListener('visibilitychange', conferir);
+    window.addEventListener('focus', conferir);
+    return () => {
+      vivo = false;
+      document.removeEventListener('visibilitychange', conferir);
+      window.removeEventListener('focus', conferir);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [esperando, api]);
 
   async function copiarRetorno() {
     try {
@@ -236,10 +274,15 @@ export function LinkedinIntegrationCard({ api, dados, onDados }: {
             ) : (
               <p className="evo-situacao desligado">
                 {dados?.vencido ? 'O acesso venceu, e os leads pararam de entrar. Conecte de novo.'
-                  : 'Autorize com a conta que administra a página ou os anúncios. O LinkedIn abre nesta aba e devolve você para cá.'}
+                  : 'Autorize com a conta que administra a página ou os anúncios. O LinkedIn abre em outra aba.'}
               </p>
             )}
-            {dados?.erro && (
+            {esperando && (
+              <p className="integration-hint surge">
+                Termine a autorização na aba do LinkedIn. Ao voltar para cá, esta tela se atualiza sozinha.
+              </p>
+            )}
+            {dados?.erro && !esperando && (
               <p className="integration-hint aws-erro surge"><IconAlert size={12} /> {dados.erro}</p>
             )}
             <button type="button" className="btn btn-secondary btn-sm evo-conectar"
