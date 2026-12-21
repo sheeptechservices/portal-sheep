@@ -48,31 +48,57 @@ export function mensagemDeChamadoConcluido(c: {
  *  linha só, ele não desarruma a mensagem. */
 const limpo = (t: string) => t.replace(/[*_~`]/g, '').replace(/\s+/g, ' ').trim();
 
+/** O briefing em linhas de lista: as respostas do formulário do LinkedIn ou o
+ *  que quem cadastrou escreveu. Cada linha limpa das marcas, e com teto, para o
+ *  aviso não virar a ficha inteira: o resto está a um toque, no portal. */
+function linhasDoBriefing(texto: string | null | undefined): string[] {
+  const linhas = String(texto ?? '').split('\n')
+    .map(l => limpo(l.replace(/^\s*-\s*(\[[ xX]\]\s*)?/, '')))
+    .filter(Boolean);
+  const vistas = linhas.slice(0, 12).map(l => `• ${l.length > 220 ? `${l.slice(0, 219)}…` : l}`);
+  return linhas.length > vistas.length ? [...vistas, '• e mais no portal'] : vistas;
+}
+
 /** O aviso de oportunidade nova, no privado de quem acompanha o funil:
  *
  *    🎯 *Novo lead do LinkedIn*
  *
  *    🏢 Padaria Exemplo
- *    👤 Maria Souza
+ *    👤 Maria Souza, Diretora
  *
+ *    📋 *Briefing*
+ *    • Campanha: Portal do cliente
+ *    • Quantas lojas: 12
+ *
+ *    💬 Chamar no WhatsApp: https://wa.me/5531...
+ *    ✉️ maria@padaria.com
  *    🔗 Abrir no portal: https://...
  *
- *  O telefone e o e-mail do contato ficam no portal: a conversa do WhatsApp não
- *  é lugar de guardar dado de cliente. */
+ *  O telefone vai dentro do link de conversa: quem recebe é o comercial, que
+ *  já vê o contato no portal, e o toque leva direto ao lead. */
 export function mensagemDeOportunidadeNova(o: {
-  novas: { empresa: string; contato: string | null; origem: string | null; interesse?: string | null }[];
+  novas: {
+    empresa: string; contato: string | null; origem: string | null; interesse?: string | null;
+    cargo?: string | null; email?: string | null; briefing?: string | null;
+    /** O wa.me do contato, já montado. Nulo sem telefone que o WhatsApp entenda. */
+    conversa?: string | null;
+  }[];
   /** Quem cadastrou à mão. Nulo quando veio do LinkedIn. */
   autor: string | null;
   link: string;
 }): string {
   const [uma] = o.novas;
+  const briefing = linhasDoBriefing(uma.briefing);
   if (o.novas.length > 1) {
     const vistas = o.novas.slice(0, 10);
     const resto = o.novas.length - vistas.length;
     return [
       `🎯 *${o.novas.length} novos leads do LinkedIn*`,
       '',
-      ...vistas.map(n => `🏢 ${limpo(n.empresa)}${n.contato ? ` (${limpo(n.contato)})` : ''}`),
+      ...vistas.flatMap(n => [
+        `🏢 ${limpo(n.empresa)}${n.contato ? ` (${limpo(n.contato)})` : ''}`,
+        ...(n.conversa ? [`💬 ${n.conversa}`] : []),
+      ]),
       ...(resto ? [`e mais ${resto}`] : []),
       '',
       `🔗 Abrir o funil: ${o.link}`,
@@ -82,11 +108,14 @@ export function mensagemDeOportunidadeNova(o: {
     o.autor ? '🎯 *Nova oportunidade no funil*' : '🎯 *Novo lead do LinkedIn*',
     '',
     `🏢 ${limpo(uma.empresa)}`,
-    ...(uma.contato ? [`👤 ${limpo(uma.contato)}`] : []),
+    ...(uma.contato ? [`👤 ${limpo(uma.contato)}${uma.cargo ? `, ${limpo(uma.cargo)}` : ''}`] : []),
     ...(uma.interesse ? [`💡 Interesse: ${limpo(uma.interesse)}`] : []),
     ...(o.autor && uma.origem ? [`📍 Origem: ${limpo(uma.origem)}`] : []),
     ...(o.autor ? [`✍️ Cadastrada por ${limpo(o.autor)}`] : []),
+    ...(briefing.length ? ['', '📋 *Briefing*', ...briefing] : []),
     '',
+    ...(uma.conversa ? [`💬 Chamar no WhatsApp: ${uma.conversa}`] : []),
+    ...(uma.email ? [`✉️ ${limpo(uma.email)}`] : []),
     `🔗 Abrir no portal: ${o.link}`,
   ].join('\n');
 }

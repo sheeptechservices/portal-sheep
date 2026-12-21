@@ -540,7 +540,10 @@ function formularioDo(token: string, lead: any, cache: Formularios): Promise<For
   return f;
 }
 
-interface Entrou { id: string; empresa: string; contato: string | null; enviado: string }
+interface Entrou {
+  id: string; empresa: string; contato: string | null; enviado: string;
+  cargo: string | null; email: string | null; telefone: string | null; briefing: string | null;
+}
 
 /** Grava o lead como oportunidade. Nulo quando ele já tinha entrado. */
 async function importar(db: Client, token: string, conta: ContaDoLinkedin, lead: any, cache: Formularios)
@@ -580,7 +583,10 @@ async function importar(db: Client, token: string, conta: ContaDoLinkedin, lead:
     if (/linkedin_leads\.resposta_id/i.test((e as Error).message)) return null;
     throw e;
   }
-  return { id, empresa: o.empresa, contato: o.contato_nome, enviado };
+  return {
+    id, empresa: o.empresa, contato: o.contato_nome, enviado,
+    cargo: o.contato_cargo, email: o.contato_email, telefone: o.contato_telefone, briefing: o.observacoes,
+  };
 }
 
 /** Quem assina "nova oportunidade" nas Configurações fica sabendo. Um por leva, e só

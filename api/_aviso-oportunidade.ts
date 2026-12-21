@@ -14,6 +14,22 @@ import { mensagemDeOportunidadeNova } from './_whatsapp-mensagens.js';
 
 export interface OportunidadeNova {
   id: string; empresa: string; contato: string | null; origem: string | null; interesse?: string | null;
+  cargo?: string | null; email?: string | null; telefone?: string | null;
+  /** O que se sabe do lead: as respostas do formulário, ou o que quem cadastrou escreveu. */
+  briefing?: string | null;
+}
+
+/** O link que abre a conversa com o contato no WhatsApp. Número daqui ganha o
+ *  DDI; de fora, só vale se veio com ele. Fixo também abre: o toque tenta, e o
+ *  WhatsApp avisa se não houver conta. */
+export function conversaDoContato(telefone: string | null | undefined): string | null {
+  const t = String(telefone ?? '').trim();
+  if (!t) return null;
+  const d = t.replace(/\D/g, '');
+  if (telefoneValido(t)) return `https://wa.me/55${d}`;
+  if (t.startsWith('+') && d.length >= 11 && d.length <= 15) return `https://wa.me/${d}`;
+  if (/^55\d{10,11}$/.test(d) && telefoneValido(d.slice(2))) return `https://wa.me/${d}`;
+  return null;
 }
 
 /** O celular do cadastro, no formato da Evolution. Nulo quando falta ou não vale. */
@@ -58,8 +74,25 @@ async function porEmail(
     : um ? 'Um lead do LinkedIn acabou de entrar no funil.' : `${novas.length} leads do LinkedIn entraram no funil.`;
   const assunto = autor ? `Nova oportunidade: ${uma.empresa}`
     : um ? `Novo lead do LinkedIn: ${uma.empresa}` : `${novas.length} novos leads do LinkedIn`;
+  // Uma só: a ficha do lead e o briefing, como no WhatsApp. Várias: a lista.
+  const ficha: [string, string][] = um
+    ? [
+      ['Empresa', uma.empresa],
+      ['Contato', [uma.contato, uma.cargo].filter(Boolean).join(', ')],
+      ['E-mail', uma.email ?? ''],
+      ['Telefone', uma.telefone ?? ''],
+      ...String(uma.briefing ?? '').split('\n')
+        .map(l => l.replace(/^\s*-\s*(\[[ xX]\]\s*)?/, '').trim()).filter(Boolean).slice(0, 20)
+        .map((l): [string, string] => {
+          const i = l.indexOf(': ');
+          return i > 0 && i < 60 ? [l.slice(0, i), l.slice(i + 2)] : ['Briefing', l];
+        }),
+    ]
+    : novas.slice(0, 20).map((n): [string, string] => [n.contato ?? 'Contato', n.empresa]);
+  const conversa = um ? conversaDoContato(uma.telefone) : null;
   const corpo = textoEmail(abertura)
-    + fichaEmail(novas.slice(0, 20).map((n): [string, string] => [n.contato ?? 'Contato', n.empresa]))
+    + fichaEmail(ficha)
+    + (conversa ? botaoEmail('Chamar no WhatsApp', conversa) : '')
     + botaoEmail(um ? 'Abrir a oportunidade' : 'Abrir o funil', link);
   await Promise.all(emails.map(e => notifyEmail(db, e, assunto, corpo, autor ? 'nova_oportunidade' : 'lead_linkedin',
     { rodape: 'Você recebe este aviso porque acompanha as novas oportunidades do funil.' })
@@ -75,7 +108,10 @@ async function porWhatsapp(
   try {
     const cfg = await configEvolution(db);
     if (!cfg) return;
-    const texto = mensagemDeOportunidadeNova({ novas, autor: autor ? autor.nome ?? 'alguém do time' : null, link });
+    const texto = mensagemDeOportunidadeNova({
+      novas: novas.map(n => ({ ...n, conversa: conversaDoContato(n.telefone) })),
+      autor: autor ? autor.nome ?? 'alguém do time' : null, link,
+    });
     const envios = await Promise.all(destinos.map(d => enviarTexto(cfg, d, texto)));
     for (const e of envios) if (!e.ok) console.error('[whatsapp] aviso de oportunidade recusado:', e.erro);
   } catch (e) {

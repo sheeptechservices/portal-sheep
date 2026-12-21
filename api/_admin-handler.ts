@@ -13582,6 +13582,8 @@ function faltaEmProjeto(p: any): string | null {
         await Promise.race([
           avisarOportunidadeNova(db, [{
             id, empresa, contato: texto(body?.contato_nome), origem: texto(body?.origem), interesse: texto(body?.interesse),
+            cargo: texto(body?.contato_cargo), email: texto(body?.contato_email),
+            telefone: texto(body?.contato_telefone), briefing: texto(body?.briefing) ?? texto(body?.observacoes),
           }], { id: autorId, nome: autorNome }),
           new Promise<void>(r => { relogio = setTimeout(r, 4000); }),
         ]);

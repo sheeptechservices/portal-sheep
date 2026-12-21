@@ -241,7 +241,15 @@ async function rodar({ L, H, C }) {
   const zap = mundo.zaps[0];
   eq('com o DDI', zap.number, '5531988887777');
   eq('diz a empresa, o contato, a origem e quem cadastrou', ['🏢 Padaria Sol', 'Rita', 'Indicação', 'Cadastrada por M', 'https://portal.teste/oportunidades/'].every(t => zap.text.includes(t)), true);
-  eq('sem o telefone do cliente', zap.text.includes('7777-6666') || zap.text.includes('77776666'), false);
+  eq('o link para chamar o contato', zap.text.includes('💬 Chamar no WhatsApp: https://wa.me/5531977776666'), true);
+  mundo.zaps = []; mundo.emails = [];
+  await post('create_submission', { empresa: 'Mercado Lua', contato_nome: 'Lia', contato_cargo: 'Sócia', contato_email: 'lia@lua.com',
+    contato_telefone: '123', briefing: '**Quer** um portal\n- 3 lojas\n- [ ] ver o ERP' });
+  const zap2 = mundo.zaps[0].text;
+  eq('o briefing em lista, sem as marcas', ['👤 Lia, Sócia', '📋 *Briefing*', '• Quer um portal', '• 3 lojas', '• ver o ERP', '✉️ lia@lua.com'].every(t => zap2.includes(t)), true);
+  eq('telefone que não vale não vira link', zap2.includes('wa.me'), false);
+  eq('sem telefone que vale, o e-mail fica sem o botão', mundo.emails.length > 0 && !mundo.emails.some(e => JSON.stringify(e).includes('wa.me')), true);
+  mundo.zaps = []; mundo.emails = [];
   await post('add_nova_oportunidade_notif', { usuario_id: 'm' });
   eq('quem cadastrou fica de fora', await cria(), [200, 1, 4]);
   const etapa = Number((await db.execute("INSERT INTO status_configs (nome, cor, ordem, ativo, is_conversion) VALUES ('Ganha', '#000000', 99, 1, 1)")).lastInsertRowid);
@@ -252,6 +260,8 @@ async function rodar({ L, H, C }) {
   mundo.leads.push(lead('aviso-2', Date.now()));
   await avisar('aviso-2');
   eq('o lead do LinkedIn avisa também', [mundo.zaps.length, mundo.zaps[0].text.startsWith('🎯 *Novo lead do LinkedIn*'), mundo.emails.length], [1, true, 5]);
+  console.log(`\n${mundo.zaps[0].text}\n`);
+  eq('com as respostas do formulário no briefing', mundo.zaps[0].text.includes('📋 *Briefing*'), true);
   mundo.zaps = [];
   mundo.leads.push(lead('leva-1', Date.now()), lead('leva-2', Date.now()), lead('velho-1', Date.now() - 20 * DIA));
   await post('linkedin_sincronizar');
