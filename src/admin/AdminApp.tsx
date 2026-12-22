@@ -7,6 +7,10 @@ import { corDoProjeto } from '../components/DicaDoProjeto';
 import { IconAcessos, IconAlert, IconArrowRight, IconBalao, IconCheck, IconChevronRight, IconX, IconDashboard, IconExternal, IconGoogle, IconLua, IconSair, IconSearch, IconSol, IconSpinner } from '../components/icons';
 import { lojaFixadas, useTarefasFixadas } from '../lib/tarefasFixadas';
 import { lojaTema, comRevelacao } from '../lib/tema';
+import { CORES_DAS_ONDAS } from '../lib/festas';
+import {
+  CeuDaFesta, ComemoracaoDeConclusao, EnfeiteDaLogo, RecadoDaFesta, useFesta, useFestaNoDocumento,
+} from '../components/FestaDoPortal';
 import { lojaSubpagina, useSubpaginaAtual } from '../lib/subpagina';
 import { lerRota, navegar, useRota } from '../lib/rotas';
 import { SESSAO, esquecerSessao, largarSessaoAntiga, temSessao, temSessaoAntiga, trazerSessaoAntiga } from '../lib/sessao';
@@ -46,7 +50,7 @@ import { MuralDaEquipe } from './MuralDaEquipe';
 import { Inbox, type DestinoDaReuniao, type ItemDoInbox } from '../components/Inbox';
 import type { Pessoa } from './FormularioTarefa';
 import type { ReporteNaLista } from '../components/ListaReportes';
-import { iniciarOndas } from '../lib/ondas';
+import { iniciarOndas, type OpcoesOndas } from '../lib/ondas';
 import { ToastContext, useToast, type ToastItem } from '../lib/toast';
 import { BalaoDoCadastro } from './BalaoDoCadastro';
 import { TrilhaContext, type DegrauTrilha } from '../lib/trilha';
@@ -445,6 +449,8 @@ function Sidebar({
   /** Sair mora no cartao de quem esta usando, no pe do menu. */
   onLogout: () => void;
 }) {
+  // A data festiva: o enfeite no carneiro e o recado no pé do menu.
+  const festa = useFesta();
   // Só o que depende de estar preso ou solto, e de estar aberto ou fechado: a
   // aparência - folha, fio da borda e sombra - mora na folha de estilo, com o
   // resto do material da casa.
@@ -636,6 +642,7 @@ function Sidebar({
           onClick={() => { setPage('dashboard'); if (!pinned) onClose(); }}>
           <img src="/logo.png" alt="" aria-hidden="true" className="brand-logo menu-marca-simbolo" />
           <img src="/logo-sheep.png" alt="" aria-hidden="true" className="brand-logo menu-marca-assinatura" />
+          <EnfeiteDaLogo festa={festa} />
         </button>
         {pinned && (
           <button type="button" className="menu-recolher" onClick={onAlternarFixo}
@@ -805,6 +812,7 @@ function Sidebar({
       )}
       </div>
 
+      <RecadoDaFesta festa={festa} />
       <div className="app-menu-rodape">
         <button type="button" className="menu-usuario-perfil" onClick={() => { onAbrirPerfil(); if (!pinned) onClose(); }}
           title="Abrir o seu perfil" aria-label="Abrir o seu perfil">
@@ -1192,10 +1200,13 @@ function BotaoDoTema() {
  *  círculo que revela o tema. */
 function FundoDoTema() {
   const tema = useTema();
-  return <FundoDeOndas key={tema} claro={tema === 'claro'} />;
+  // Na data festiva as ondas trocam o limão pelas cores dela.
+  const festa = useFesta();
+  return <FundoDeOndas key={`${tema}-${festa ?? ''}`} claro={tema === 'claro'}
+    cores={festa ? CORES_DAS_ONDAS[festa] : undefined} />;
 }
 
-function FundoDeOndas({ claro }: { claro: boolean }) {
+function FundoDeOndas({ claro, cores }: { claro: boolean; cores?: OpcoesOndas['cores'] }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [reduzido] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [caiu, setCaiu] = useState(false);
@@ -1216,7 +1227,7 @@ function FundoDeOndas({ claro }: { claro: boolean }) {
         // Meia resolução e 24 quadros: as ondas são faixas suaves de luz e
         // aparecem atrás de vidro; em resolução cheia o custo era de tela
         // inteira de GPU para um desenho que ninguém vê nítido.
-        ondas = iniciarOndas(el, { camadas: 4, fps: 24, dprMax: 0.5, claro });
+        ondas = iniciarOndas(el, { camadas: 4, fps: 24, dprMax: 0.5, claro, cores });
         if (!ondas) { setCaiu(true); return; }
         conferirModal();
         vigia = window.setInterval(() => {
@@ -1243,7 +1254,7 @@ function FundoDeOndas({ claro }: { claro: boolean }) {
       document.removeEventListener('visibilitychange', rever);
       desligar();
     };
-  }, [reduzido, caiu, claro]);
+  }, [reduzido, caiu, claro, cores]);
 
   if (reduzido || caiu) return null;
   return <canvas ref={canvas} className="casca-ondas" aria-hidden="true" />;
@@ -1322,6 +1333,9 @@ function LoginArte() {
 
 // ── Main shell ────────────────────────────────────────────────────────────────
 function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => void; saindo: boolean }) {
+  // A data festiva vale enquanto o portal está aberto: fora dele (a entrada,
+  // as páginas públicas) o atributo sai.
+  const festa = useFestaNoDocumento();
   // A tela abre no que o endereço diz (`/tarefas/996`), e sem nada no Dashboard:
   // a primeira pergunta de quem chega é como está a casa, e não o que fazer
   // agora - para isso existem os quadros, a um clique.
@@ -2005,6 +2019,7 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
           dentro. No celular a janela ocupa a tela toda, sem moldura. */}
       <div className={`admin-casca${saindo ? ' tela-sai' : ''}`}>
       <FundoDoTema />
+      <ComemoracaoDeConclusao />
       <div className={`casca-janela${pinned ? ' menu-preso' : ''}`} style={{
         display: 'grid',
         // Duas colunas no desktop: o menu à esquerda e a página. O menu vai do
@@ -2019,6 +2034,8 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
         overflow: 'clip',
         transition: 'grid-template-columns 0.28s cubic-bezier(0.4,0,0.2,1)',
       }}>
+        {/* O céu da data festiva: dentro da janela, atrás da página. */}
+        <CeuDaFesta festa={festa} />
         {!pinned && <Topbar
           coluna="1 / -1"
           mostrarMarca={!pinned}

@@ -39,6 +39,12 @@ export interface OpcoesOndas {
    * da onda ao mais firme no brilho.
    */
   claro?: boolean;
+  /**
+   * As duas tintas da onda nas datas festivas (ver src/lib/festas.ts), em RGB
+   * de 0 a 1: a primeira acende o brilho, a segunda aquece o meio. Sem elas a
+   * onda é a de sempre, em limão.
+   */
+  cores?: [[number, number, number], [number, number, number]];
 }
 
 export interface Ondas {
@@ -62,6 +68,7 @@ export interface Ondas {
 const fragOndas = (camadas: number) => `
 precision highp float;
 uniform vec2 u_res; uniform float u_time; uniform float u_speed; uniform float u_warm; uniform float u_claro;
+uniform float u_festa; uniform vec3 u_c1; uniform vec3 u_c2;
 void main(){
   vec2 uv = (gl_FragCoord.xy - .5*u_res) / min(u_res.x, u_res.y);
   float t = u_time * u_speed;
@@ -76,6 +83,26 @@ void main(){
   float mid = pow(s, 2.2);
   float gold = pow(0.5 + 0.5*sin(q.x*0.9 - q.y*1.3 + t*0.5), 3.0);
   float vig = smoothstep(1.45, 0.35, length(uv));
+  if (u_festa > 0.5) {
+    // A data festiva: a mesma onda, com as duas tintas da data no lugar do
+    // limão. O brilho é a primeira; o meio mistura as duas.
+    vec3 c3 = mix(u_c1, u_c2, gold);
+    if (u_claro > 0.5) {
+      vec3 col = vec3(0.972, 0.972, 0.962);
+      col = mix(col, mix(vec3(1.0), c3, 0.28), mid * 0.62);
+      col = mix(col, mix(vec3(1.0), u_c1, 0.62), sheen * 0.62);
+      col = mix(col, u_c2, gold * mid * sheen * 0.35 * u_warm);
+      col *= 0.955 + 0.045*vig;
+      gl_FragColor = vec4(col, 1.0);
+      return;
+    }
+    vec3 base = vec3(0.016, 0.018, 0.026);
+    vec3 col = base + c3 * 0.11 * mid + mix(u_c1, c3, 0.35) * sheen * 0.78;
+    col += u_c2 * gold * mid * sheen * 0.4 * u_warm;
+    col *= 0.55 + 0.45*vig;
+    gl_FragColor = vec4(col, 1.0);
+    return;
+  }
   if (u_claro > 0.5) {
     // O claro: o off-white da casa (--bg), tingido pela mesma onda.
     vec3 col = vec3(0.972, 0.972, 0.962);
@@ -120,6 +147,7 @@ export function iniciarOndas(canvas: HTMLCanvasElement, opcoes: OpcoesOndas = {}
   const dprMax = opcoes.dprMax ?? 2;
   const intervalo = opcoes.fps ? 1000 / opcoes.fps : 0;
   const claro = opcoes.claro ? 1 : 0;
+  const cores = opcoes.cores ?? null;
   const periodo = periodoDe(velocidade);
 
   const gl = canvas.getContext('webgl', { antialias: true, powerPreference: 'low-power' });
@@ -151,6 +179,9 @@ export function iniciarOndas(canvas: HTMLCanvasElement, opcoes: OpcoesOndas = {}
   const uSpeed = gl.getUniformLocation(prog, 'u_speed');
   const uWarm = gl.getUniformLocation(prog, 'u_warm');
   const uClaro = gl.getUniformLocation(prog, 'u_claro');
+  const uFesta = gl.getUniformLocation(prog, 'u_festa');
+  const uC1 = gl.getUniformLocation(prog, 'u_c1');
+  const uC2 = gl.getUniformLocation(prog, 'u_c2');
 
   const redimensionar = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, dprMax);
@@ -185,6 +216,8 @@ export function iniciarOndas(canvas: HTMLCanvasElement, opcoes: OpcoesOndas = {}
     gl.uniform1f(uSpeed, velocidade);
     gl.uniform1f(uWarm, brilho);
     gl.uniform1f(uClaro, claro);
+    gl.uniform1f(uFesta, cores ? 1 : 0);
+    if (cores) { gl.uniform3f(uC1, ...cores[0]); gl.uniform3f(uC2, ...cores[1]); }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
   const perdeu = (e: Event) => { e.preventDefault(); cancelAnimationFrame(raf); };

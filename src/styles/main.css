@@ -20790,6 +20790,233 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   .menu-marca-logos img { transition: none; }
 }
 
+/* ── As datas festivas (src/lib/festas.ts) ─────────────────────────────────
+   Com `data-festa` no <html>, a data troca a cor principal da casa (o que é
+   amarelo vira a cor dela, com o texto por cima acertado), os brilhos e as
+   ondas do fundo. Os tokens são os mesmos do resto do sistema: quem já usa
+   `--yellow`, `--yd`, `--yb` e `--yellow-tinta` muda sozinho. */
+:root[data-festa="natal"] {
+  --festa-1: #D62839; --festa-2: #1E8A3E; --festa-3: #E8C77A;
+  --yellow: #D62839; --on-yellow: #FFFFFF; --yellow-tinta: #B01E2D;
+}
+:root[data-festa="anonovo"] {
+  --festa-1: #E8B64C; --festa-2: #C9D3DE; --festa-3: #FFF1C9;
+  --yellow: #E8B64C; --on-yellow: #1A1406; --yellow-tinta: #8A6512;
+}
+:root[data-festa="pascoa"] {
+  --festa-1: #B79CFF; --festa-2: #F2A7BC; --festa-3: #A8E0CB;
+  --yellow: #B79CFF; --on-yellow: #1B1430; --yellow-tinta: #6B4FC8;
+}
+:root[data-festa="junina"] {
+  --festa-1: #F28C28; --festa-2: #C8372D; --festa-3: #2D7DD2;
+  --yellow: #F28C28; --on-yellow: #1E1206; --yellow-tinta: #A9570E;
+}
+:root[data-festa="programador"] {
+  --festa-1: #2BD67B; --festa-2: #0E8F55; --festa-3: #E9FC00;
+  --yellow: #2BD67B; --on-yellow: #04140B; --yellow-tinta: #13804A;
+}
+:root[data-theme="dark"][data-festa="natal"]       { --yellow-tinta: #FF5A66; }
+:root[data-theme="dark"][data-festa="anonovo"]     { --yellow-tinta: #F2C86A; }
+:root[data-theme="dark"][data-festa="pascoa"]      { --yellow-tinta: #C9B4FF; }
+:root[data-theme="dark"][data-festa="junina"]      { --yellow-tinta: #FFA54D; }
+:root[data-theme="dark"][data-festa="programador"] { --yellow-tinta: #4BE896; }
+:root[data-festa] {
+  --yd: color-mix(in srgb, var(--festa-1) 22%, transparent);
+  --yb: color-mix(in srgb, var(--festa-1) 55%, transparent);
+  --shadow-yellow: 0 4px 20px color-mix(in srgb, var(--festa-1) 35%, transparent);
+  --brilho-1: color-mix(in srgb, var(--festa-1) 18%, transparent);
+  --brilho-2: color-mix(in srgb, var(--festa-2) 13%, transparent);
+}
+:root[data-theme="dark"][data-festa] {
+  --yd: color-mix(in srgb, var(--festa-1) 15%, transparent);
+  --yb: color-mix(in srgb, var(--festa-1) 45%, transparent);
+  --spinner: var(--yellow-tinta);
+  --grafico-linha: var(--yellow-tinta);
+  --brilho-1: color-mix(in srgb, var(--festa-1) 30%, transparent);
+  --brilho-2: color-mix(in srgb, var(--festa-2) 22%, transparent);
+}
+
+/* O enfeite do carneiro: um SVG do tamanho exato da imagem, por cima dela, com
+   as mesmas classes (`menu-marca-assinatura` e `menu-marca-simbolo`). Herda o
+   lugar e a troca entre as duas; só a inversão do tema escuro não serve, que
+   ela apagaria a cor da data. */
+.menu-marca-logos .logo-festa {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  overflow: visible;
+  pointer-events: none;
+  color: var(--yellow-tinta);
+  filter: none;
+  transition: opacity var(--transition-spring), transform var(--transition-spring);
+}
+.menu-marca-logos .logo-festa.menu-marca-assinatura { width: 112px; height: 32px; }
+.menu-marca-logos .logo-festa.menu-marca-simbolo { width: 34.5px; height: 26px; }
+.menu-trilho .menu-marca-logos .logo-festa { transition: opacity .3s var(--curva-anti) .1s, transform var(--transition-spring); }
+.logo-festa .claro { color: var(--black); }
+.logo-festa .cai { animation: festa-cai .8s var(--curva-anti) both; }
+.logo-festa .cai:nth-child(2) { animation-delay: .12s; }
+.logo-festa .cai:nth-child(3) { animation-delay: .24s; }
+@keyframes festa-cai { from { opacity: 0; transform: translateY(-14px); } }
+.logo-festa .balanca { transform-box: fill-box; transform-origin: 0% 100%; animation: festa-balanca-logo 3.2s ease-in-out .8s infinite alternate; }
+@keyframes festa-balanca-logo { from { transform: rotate(-4deg); } to { transform: rotate(5deg); } }
+.logo-festa .pisca, .festa-vinheta .pisca { animation: festa-pisca 1.6s ease-in-out infinite alternate; }
+@keyframes festa-pisca { from { opacity: .25; } to { opacity: 1; } }
+/* Tarefa concluída: a logo dá um pulo. Pelas propriedades soltas (`translate`
+   e `rotate`), que somam ao `transform` do lugar em vez de substituí-lo. */
+.menu-marca-logos.reage { animation: festa-pula .55s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes festa-pula { 40% { translate: 0 -3px; rotate: -3deg; } }
+
+/* O céu e a ilustração: dentro da janela, por cima do vidro e por baixo da
+   página. Aparecem nos vãos e nunca pegam clique. */
+.festa-ceu {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.festa-vinheta {
+  position: absolute;
+  right: -24px;
+  bottom: -14px;
+  width: min(420px, 46vw);
+  height: min(420px, 46vw);
+  z-index: -1;
+  pointer-events: none;
+  color: var(--festa-1);
+  opacity: .24;
+  stroke-width: 1.25;
+  animation: festa-vinheta-entra .9s var(--curva-anti) both;
+}
+.festa-vinheta * { vector-effect: non-scaling-stroke; }
+:root[data-theme="light"] .festa-vinheta { color: var(--yellow-tinta); opacity: .2; }
+@keyframes festa-vinheta-entra { from { opacity: 0; } }
+
+/* O recado da data, no pé do menu: o símbolo, o título e uma linha. */
+.festa-recado {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 10px 10px;
+  padding: 10px 30px 10px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--festa-1) 35%, var(--gray3));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--festa-1) 12%, transparent), color-mix(in srgb, var(--festa-2) 8%, transparent));
+}
+.festa-recado-icone {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--yd);
+  color: var(--yellow-tinta);
+}
+.festa-recado-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--gray); }
+.festa-recado-texto b { font-size: 12.5px; font-weight: 700; color: var(--black); }
+.festa-recado-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--black);
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--yb);
+  cursor: pointer;
+  transition: text-decoration-color var(--transition);
+}
+.festa-recado-link:hover { text-decoration-color: var(--yellow-tinta); }
+.festa-recado-fechar {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--gray2);
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.festa-recado-fechar:hover { background: var(--gray4); color: var(--black); }
+.festa-recado-fechar:focus-visible { outline: none; background: var(--gray4); color: var(--black); }
+/* No trilho o recado não cabe: some com os outros textos do menu. */
+.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .festa-recado { opacity: 0; pointer-events: none; }
+.festa-recado { transition: opacity var(--transition-spring); }
+
+/* A comemoração: o estouro numa camada da tela toda, e o visto que se desenha
+   no canto do card concluído. Acima das gavetas, abaixo das listas. */
+.festa-estouro { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 10040; pointer-events: none; }
+.festa-visto {
+  position: fixed;
+  z-index: 10041;
+  width: 22px;
+  height: 22px;
+  color: var(--yellow-tinta);
+  pointer-events: none;
+  animation: festa-visto-sai .4s ease 2.4s forwards;
+}
+.festa-visto svg { width: 100%; height: 100%; display: block; }
+.festa-visto circle { stroke-dasharray: 63; stroke-dashoffset: 63; animation: festa-traca .5s var(--curva-anti) .1s forwards; }
+.festa-visto path { stroke-dasharray: 14; stroke-dashoffset: 14; animation: festa-traca .3s var(--curva-anti) .45s forwards; }
+@keyframes festa-traca { to { stroke-dashoffset: 0; } }
+@keyframes festa-visto-sai { to { opacity: 0; transform: scale(.8); } }
+
+/* A retrospectiva do ano: o diálogo do meio da tela da casa (`.modal-central`),
+   que já entra e sai encolhendo, na largura de leitura dela. */
+.festa-retro {
+  position: relative;
+  width: min(720px, calc(100vw - 32px));
+  overflow: auto;
+  border: 1px solid var(--gray3);
+}
+.festa-retro::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 2px; background: linear-gradient(90deg, var(--festa-1, var(--yellow)), var(--festa-2, var(--yellow))); }
+.festa-retro-topo { padding: 26px 28px 6px; }
+.festa-retro-topo small { font-size: 10.5px; letter-spacing: .1em; font-weight: 700; color: var(--gray2); }
+.festa-retro-topo h2 { margin: 6px 0 4px; font-size: 26px; letter-spacing: -.02em; color: var(--black); }
+.festa-retro-topo p { margin: 0; color: var(--gray); font-size: 13px; }
+.festa-retro-erro { margin: 18px 28px; color: var(--gray); font-size: 13px; }
+.festa-retro-numeros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin-top: 20px; background: var(--gray3); border-block: 1px solid var(--gray3); }
+.festa-retro-numeros div { background: var(--white); padding: 16px 18px; }
+.festa-retro-numeros strong { display: block; font-size: 24px; letter-spacing: -.02em; color: var(--black); }
+.festa-retro-numeros span { font-size: 11.5px; color: var(--gray); }
+.festa-retro-corpo { display: grid; grid-template-columns: 1.4fr 1fr; gap: 24px; padding: 20px 28px 8px; }
+.festa-retro-corpo h4 { margin: 0 0 10px; font-size: 10.5px; letter-spacing: .1em; color: var(--gray2); }
+.festa-retro-barras { display: flex; align-items: flex-end; gap: 5px; height: 96px; }
+.festa-retro-barras i { flex: 1; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--gray2) 35%, transparent); }
+.festa-retro-barras i.pico { background: var(--yellow); }
+.festa-retro-meses { display: flex; gap: 5px; margin-top: 6px; font-size: 9.5px; color: var(--gray2); }
+.festa-retro-meses span { flex: 1; text-align: center; }
+.festa-retro-fatos { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 12.5px; }
+.festa-retro-fatos li { display: flex; justify-content: space-between; gap: 10px; padding-bottom: 9px; border-bottom: 1px solid var(--gray4); }
+.festa-retro-fatos li span { color: var(--gray); }
+.festa-retro-fatos li b { text-align: right; color: var(--black); }
+.festa-retro-pe { display: flex; justify-content: flex-end; padding: 14px 28px 22px; }
+@media (max-width: 640px) {
+  .festa-retro-numeros { grid-template-columns: repeat(2, 1fr); }
+  .festa-retro-corpo { grid-template-columns: 1fr; }
+  .festa-vinheta { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-festa *, .festa-vinheta, .festa-vinheta *, .menu-marca-logos.reage, .festa-recado { animation: none !important; transition: none; }
+  .festa-visto { animation: none; }
+  .festa-visto circle, .festa-visto path { animation: none; stroke-dashoffset: 0; }
+}
+
 /* ── O painel da casa no desenho do mockup ─────────────
    Faixa, quatro numeros, o comercial ao lado da semana e a tabela dos
    projetos. A pagina inteira cabe na janela: so a tabela rola, por dentro. */
