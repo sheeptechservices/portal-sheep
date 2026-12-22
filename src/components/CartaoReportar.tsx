@@ -29,6 +29,8 @@ import { DESCRICAO_DO_TIPO } from '../lib/tiposDoRelato';
 import { SelectSistema } from './SelectSistema';
 import { ICONE_PRIORIDADE, PRIORIDADES } from '../lib/prioridades';
 import { iniciarOndas } from '../lib/ondas';
+import { CORES_DAS_ONDAS } from '../lib/festas';
+import { useFesta } from './FestaDoPortal';
 
 /** O print anexado, já lido e pronto para viajar no corpo do pedido. */
 export interface PrintDoRelato {
@@ -612,6 +614,8 @@ export function CartaoReportar({
 function OndasCartao({ parado }: { parado?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [caiu, setCaiu] = useState(false);
+  // Na data festiva o feixe do cartão acompanha as ondas do portal.
+  const festa = useFesta();
 
   useEffect(() => {
     const el = canvas.current;
@@ -631,7 +635,7 @@ function OndasCartao({ parado }: { parado?: boolean }) {
     const rever = () => {
       const deveRodar = aVista && !document.hidden && !parado;
       if (deveRodar && !ondas) {
-        ondas = iniciarOndas(el, { camadas: 4, fps: 30 });
+        ondas = iniciarOndas(el, { camadas: 4, fps: 30, cores: festa ? CORES_DAS_ONDAS[festa] : undefined });
         if (!ondas) { setCaiu(true); return; }
         // Contexto perdido no meio do caminho deixaria um quadro congelado na
         // tela, que é pior do que o degradê. Aqui não há remontagem em cadeia
@@ -653,8 +657,8 @@ function OndasCartao({ parado }: { parado?: boolean }) {
       document.removeEventListener('visibilitychange', rever);
       desligar();
     };
-  }, [caiu, parado]);
+  }, [caiu, parado, festa]);
 
   if (caiu) return null;
-  return <canvas ref={canvas} className="reportar-ondas" aria-hidden="true" />;
+  return <canvas key={festa ?? ''} ref={canvas} className="reportar-ondas" aria-hidden="true" />;
 }

@@ -20843,6 +20843,10 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   --brilho-1: color-mix(in srgb, var(--festa-1) 18%, transparent);
   --brilho-2: color-mix(in srgb, var(--festa-2) 13%, transparent);
 }
+:root[data-festa] .reportar-cartao {
+  --reportar-brasa:  color-mix(in srgb, var(--festa-1) 34%, transparent);
+  --reportar-brilho: color-mix(in srgb, var(--festa-2) 30%, transparent);
+}
 :root[data-theme="dark"][data-festa] {
   --yd: color-mix(in srgb, var(--festa-1) 15%, transparent);
   --yb: color-mix(in srgb, var(--festa-1) 45%, transparent);

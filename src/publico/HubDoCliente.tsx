@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconAlert, IconChevronRight, IconSpinner } from '../components/icons';
 import { marcaDoCliente } from '../lib/marcas';
 import { useMarcas } from '../lib/useMarcas';
+import { useFestaNoDocumento } from '../components/FestaDoPortal';
 
 // ── A sessão ────────────────────────────────────────────────────────────────
 //  Uma só para todos os projetos do mesmo e-mail, e separada da do portal de
@@ -176,6 +177,8 @@ export function EntradaDoCliente({ projeto, token, onEntrou }: {
 export default function PortalDoCliente() {
   // Pinta de novo quando chega a logo que o cliente ganhou pelo portal.
   useMarcas();
+  // A data festiva, como no portal e no painel de chamados.
+  useFestaNoDocumento();
   const [estado, setEstado] = useState<
     { fase: 'conferindo' } | { fase: 'entrada' } | { fase: 'lista'; email: string; projetos: ProjetoDoHub[] }
   >({ fase: sessaoDoCliente() ? 'conferindo' : 'entrada' });

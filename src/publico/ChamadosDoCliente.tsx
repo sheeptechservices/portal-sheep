@@ -40,6 +40,8 @@ import { contemTermo } from '../lib/texto';
 import { DESCRICAO_DO_TIPO, ROTULO_DO_TIPO, TIPOS_DO_RELATO } from '../lib/tiposDoRelato';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { iniciarOndas } from '../lib/ondas';
+import { CORES_DAS_ONDAS } from '../lib/festas';
+import { useFesta, useFestaNoDocumento } from '../components/FestaDoPortal';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { marcaDoCliente } from '../lib/marcas';
@@ -277,6 +279,9 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   const base = `/api/projeto-publico?modo=chamados&token=${encodeURIComponent(token)}`;
   // Pinta de novo quando chega a logo que o cliente ganhou pelo portal.
   useMarcas();
+  // A data festiva vale aqui como no portal: a mesma cor, as mesmas ondas e o
+  // mesmo ícone de aba. O cliente vê a casa como ela está naquele dia.
+  useFestaNoDocumento();
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -1171,6 +1176,7 @@ function FundoDeOndas() {
   // O tema vem do navegador de quem abre (a mesma escolha do portal), e não
   // muda com a página aberta: lido uma vez basta.
   const [claro] = useState(() => document.documentElement.getAttribute('data-theme') === 'light');
+  const festa = useFesta();
 
   useEffect(() => {
     const el = canvas.current;
@@ -1189,7 +1195,7 @@ function FundoDeOndas() {
     };
     const rever = () => {
       if (!document.hidden && !ondas) {
-        ondas = iniciarOndas(el, { camadas: 4, fps: 24, dprMax: 0.5, claro });
+        ondas = iniciarOndas(el, { camadas: 4, fps: 24, dprMax: 0.5, claro, cores: festa ? CORES_DAS_ONDAS[festa] : undefined });
         if (!ondas) { setCaiu(true); return; }
         conferirModal();
         vigia = window.setInterval(() => {
@@ -1208,10 +1214,10 @@ function FundoDeOndas() {
       document.removeEventListener('visibilitychange', rever);
       desligar();
     };
-  }, [reduzido, caiu, claro]);
+  }, [reduzido, caiu, claro, festa]);
 
   if (reduzido || caiu) return null;
-  return <canvas ref={canvas} className="casca-ondas" aria-hidden="true" />;
+  return <canvas key={festa ?? ''} ref={canvas} className="casca-ondas" aria-hidden="true" />;
 }
 
 /** Um número do alto: rótulo, valor que conta ao aparecer, e a linha de apoio.
