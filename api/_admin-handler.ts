@@ -69,6 +69,7 @@ import {
 } from './_mcp/oauth.js';
 import { avisarIaLiberada } from './_mcp/aviso.js';
 import { avisarOportunidadeNova, destinoDoCadastro } from './_aviso-oportunidade.js';
+import { retrospectiva } from './_retrospectiva.js';
 
 // Migração de schema: guardada pela promessa, não por um booleano.
 //
@@ -5417,6 +5418,12 @@ async function despacharAdminData(
 
     // Etapas do quadro de tarefas. A tela de Tarefas monta as colunas com isto,
     // e Configurações > Etapas edita a mesma lista.
+    // A retrospectiva do ano de quem pergunta, para o tema do Ano Novo.
+    if (action === 'retrospectiva') {
+      if (!usuario.id) return { status: 400, body: { error: 'Sessão sem usuário.' } };
+      return { status: 200, body: await retrospectiva(db, usuario.id) };
+    }
+
     if (action === 'tarefa_status_configs') {
       // Sem a lista de inscritos: quem a etapa avisa e dito por papel, na
       // propria linha dela.
@@ -8894,6 +8901,10 @@ function faltaEmProjeto(p: any): string | null {
       // Só avisa quando a tarefa realmente trocou de coluna - salvar o título de
       // novo não é notícia para ninguém. Tarefa nova sempre é.
       let mudouDeEtapa = true;
+      // Acabou de entrar numa etapa de conclusão, vinda de uma que não era: a
+      // tela comemora com isto, e só com isto - salvar de novo uma tarefa que
+      // já estava concluída não é conclusão nova.
+      let concluiu = false;
       const fecha = etapas.conclusivas.has(statusPedido);
       // A data de conclusão continua sendo carimbada pelo servidor por padrão.
       // O corpo só a substitui quando alguém a corrige de propósito - mover o
@@ -8966,6 +8977,7 @@ function faltaEmProjeto(p: any): string | null {
         });
         gravada = { concluida_em: (carimbo as string | null) ?? null };
         const jaFechada = etapas.conclusivas.has(String(antes.rows[0].status));
+        concluiu = fecha && !jaFechada;
         await registrarEventosDaTarefa(db, t.id, autorId, autorNome,
           fotoDaTarefa(antes.rows[0]), depois,
           { antes: jaFechada, depois: fecha });
@@ -9119,9 +9131,11 @@ function faltaEmProjeto(p: any): string | null {
           // antes: é o servidor que diz em quais projetos a tarefa ficou.
           projetos: JSON.parse(projetos) as string[],
           ...gravada,
+          ...(concluiu ? { concluiu: true } : {}),
         },
       };
     }
+
 
     // ── Chamado aberto por dentro, em nome do cliente ───────────────────────
     // Para o MCP e o bot do WhatsApp. Passa pela mesma rotina do painel do

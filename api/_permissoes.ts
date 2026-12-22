@@ -402,6 +402,8 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   // ── Sempre liberado ────────────────────────────────────────────────────────
   me: LIVRE,
   perfil: LIVRE,
+  // Os números do ano de quem pergunta, e só os dele.
+  retrospectiva: LIVRE,
   // O proprio cadastro: a acao so grava o de quem esta logado.
   salvar_perfil_cadastro: LIVRE,
   // O que falta no próprio cadastro, para o balão do menu.

@@ -314,6 +314,24 @@ async function rodar({ O, R, F, H, P, V, C, K, T, D }) {
   await post(dono, { action: 'excluir_tarefa', id: t3 });
   eq('excluir a tarefa leva a relação', Number((await db.execute('SELECT COUNT(*) AS n FROM tarefa_relacoes')).rows[0].n), 0);
 
+  titulo('12b. Tarefa concluída e a retrospectiva do ano');
+  const etapaFim = (await db.execute('SELECT nome FROM tarefa_status_configs WHERE is_conclusao = 1 ORDER BY ordem LIMIT 1')).rows[0]?.nome;
+  const baseConclusao = { action: 'salvar_tarefa', projeto_id: 'p1', titulo: 'Conciliação do mês', descricao: '', etiquetas: ['Chamado'],
+    complexidade: 'Difícil', responsaveis: [dono.id] };
+  const nascida = await post(dono, baseConclusao);
+  eq('nascer não é concluir', nascida.body.concluiu, undefined);
+  const fechou = await post(dono, { ...baseConclusao, id: nascida.body.id, status: etapaFim });
+  eq('entrar na etapa de conclusão avisa', fechou.body.concluiu, true);
+  const deNovo = await post(dono, { ...baseConclusao, id: nascida.body.id, status: etapaFim, titulo: 'Conciliação do mês (2)' });
+  eq('salvar de novo, já concluída, não avisa', deNovo.body.concluiu, undefined);
+  const respRetro = await H.handleAdminData('GET', new URLSearchParams({ action: 'retrospectiva' }), {}, db, dono);
+  const retro = respRetro.body;
+  const mes = new Date().getMonth() === 0 ? 11 : new Date().getMonth();
+  eq('a retrospectiva conta a tarefa no mês dela', [retro.concluidas >= 1, retro.dificeis >= 1, retro.chamados >= 1, retro.por_mes.length].join(), 'true,true,true,12');
+  eq('e só a de quem é responsável', (await H.handleAdminData('GET', new URLSearchParams({ action: 'retrospectiva' }), {}, db,
+    { ...dono, id: 'u-ninguem' })).body.concluidas, 0);
+  if (new Date().getMonth() !== 0) eq('no mês em que fechou', retro.por_mes[mes] >= 1, true);
+
   titulo('13. Entregas na busca rápida');
   const naBusca = async (quem, q) => {
     const r = await H.handleAdminData('GET', new URLSearchParams({ action: 'quick_search', q }), {}, db, quem);
