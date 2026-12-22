@@ -1406,12 +1406,14 @@ function MainApp({ token, onLogout, saindo }: { token: string; onLogout: () => v
   // punha essas quatro na frente dos dados da própria tela (o navegador abre
   // poucas conexões por vez), e a página nova esperava o menu. Agora: na
   // entrada, depois de a tela carregar o que é dela; na troca de tela e na
-  // volta à aba, no máximo uma vez a cada 30 segundos, e sempre com a tela
-  // já servida.
+  // volta à aba, no máximo uma vez a cada 3 minutos, e sempre com a tela
+  // já servida. Eram 30 segundos, e a listagem de projetos que vem junto é a
+  // leitura mais cara do portal: ir e voltar de aba o dia todo a repetia
+  // centenas de vezes por pessoa, para um número que quase nunca mudou.
   const ultimaConta = useRef(0);
   const contarSePreciso = useCallback((forcar?: boolean) => {
     const agora = Date.now();
-    if (!forcar && agora - ultimaConta.current < 30_000) return;
+    if (!forcar && agora - ultimaConta.current < 3 * 60_000) return;
     ultimaConta.current = agora;
     contar();
   }, [contar]);

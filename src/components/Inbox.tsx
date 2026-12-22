@@ -91,8 +91,10 @@ const FONTES = {
  *  vez que a página fosse recarregada. */
 const RELEITURA_MS = 60_000;
 /** Com a aba escondida, a volta é mais espaçada: a bolinha na aba avisa quem está
- *  em outra, e para isso dois minutos bastam. */
-const RELEITURA_ESCONDIDA_MS = 120_000;
+ *  em outra, e para isso cinco minutos bastam - e a aba que volta à vista lê
+ *  na hora. Eram dois minutos, e aba esquecida aberta a noite inteira contava
+ *  como gente olhando. */
+const RELEITURA_ESCONDIDA_MS = 5 * 60_000;
 
 export function Inbox({ listar, marcarLido, limpar, vincularReuniao, onIr, noMenu }: {
   /** Mora no menu lateral: o gatilho e um item do menu, e a gaveta abre ao lado. */
