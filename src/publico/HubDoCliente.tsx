@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconAlert, IconChevronRight, IconSpinner } from '../components/icons';
 import { marcaDoCliente } from '../lib/marcas';
 import { useMarcas } from '../lib/useMarcas';
-import { useFestaNoDocumento } from '../components/FestaDoPortal';
+import { AssinaturaComFesta, CeuDaFesta, useFestaNoDocumento } from '../components/FestaDoPortal';
 
 // ── A sessão ────────────────────────────────────────────────────────────────
 //  Uma só para todos os projetos do mesmo e-mail, e separada da do portal de
@@ -178,7 +178,7 @@ export default function PortalDoCliente() {
   // Pinta de novo quando chega a logo que o cliente ganhou pelo portal.
   useMarcas();
   // A data festiva, como no portal e no painel de chamados.
-  useFestaNoDocumento();
+  const festa = useFestaNoDocumento();
   const [estado, setEstado] = useState<
     { fase: 'conferindo' } | { fase: 'entrada' } | { fase: 'lista'; email: string; projetos: ProjetoDoHub[] }
   >({ fase: sessaoDoCliente() ? 'conferindo' : 'entrada' });
@@ -202,7 +202,10 @@ export default function PortalDoCliente() {
   return (
     <div className="chm-pagina">
       <div className="chm-centro hub-centro-entrada">
-        <img src="/logo-sheep.png" alt="Sheep Technology" className="brand-logo hub-logo" />
+        <CeuDaFesta festa={festa} />
+        <AssinaturaComFesta festa={festa}>
+          <img src="/logo-sheep.png" alt="Sheep Technology" className="brand-logo hub-logo" />
+        </AssinaturaComFesta>
         {estado.fase === 'conferindo' && <div className="dux-spinner-row"><span className="dux-spinner sm" /></div>}
         {estado.fase === 'entrada' && <EntradaDoCliente onEntrou={r => mostrar(r.email, r.projetos, true)} />}
         {estado.fase === 'lista' && (

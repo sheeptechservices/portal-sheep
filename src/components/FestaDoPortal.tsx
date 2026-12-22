@@ -14,7 +14,7 @@
 //  E o que vale sempre, com ou sem data: a comemoração de tarefa concluída
 //  (`ComemoracaoDeConclusao`). Fora das datas ela é no amarelo da casa.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { festaAtual, TAREFA_CONCLUIDA, type Festa } from '../lib/festas';
 import { SESSAO } from '../lib/sessao';
@@ -81,6 +81,21 @@ export function EnfeiteDaLogo({ festa }: { festa: Festa | null }) {
         <g transform="translate(4 4) scale(4.556) translate(-5 -14)" dangerouslySetInnerHTML={desenho} />
       </svg>
     </>
+  );
+}
+
+/** O mesmo enfeite em qualquer assinatura da Sheep fora do menu (o painel de
+ *  chamados, a entrada do cliente): a imagem fica como está, e o desenho vem
+ *  por cima dela, do tamanho exato dela. Sem data, é só a imagem. */
+export function AssinaturaComFesta({ festa, children }: { festa: Festa | null; children: ReactNode }) {
+  if (!festa) return <>{children}</>;
+  return (
+    <span className="logo-com-festa">
+      {children}
+      <svg key={festa} className="logo-festa" viewBox="0 0 350 100" fill="none" stroke="currentColor"
+        strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+        dangerouslySetInnerHTML={{ __html: DESENHO_DA_LOGO[festa] }} />
+    </span>
   );
 }
 

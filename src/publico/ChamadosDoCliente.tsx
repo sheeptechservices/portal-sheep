@@ -41,7 +41,7 @@ import { DESCRICAO_DO_TIPO, ROTULO_DO_TIPO, TIPOS_DO_RELATO } from '../lib/tipos
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { iniciarOndas } from '../lib/ondas';
 import { CORES_DAS_ONDAS } from '../lib/festas';
-import { useFesta, useFestaNoDocumento } from '../components/FestaDoPortal';
+import { AssinaturaComFesta, CeuDaFesta, useFesta, useFestaNoDocumento } from '../components/FestaDoPortal';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { marcaDoCliente } from '../lib/marcas';
@@ -280,8 +280,9 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
   // Pinta de novo quando chega a logo que o cliente ganhou pelo portal.
   useMarcas();
   // A data festiva vale aqui como no portal: a mesma cor, as mesmas ondas e o
-  // mesmo ícone de aba. O cliente vê a casa como ela está naquele dia.
-  useFestaNoDocumento();
+  // mesmo ícone de aba, o enfeite na assinatura e o céu atrás da janela. O
+  // cliente vê a casa como ela está naquele dia.
+  const festa = useFestaNoDocumento();
   const [dados, setDados] = useState<Dados | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [busca, setBusca] = useState('');
@@ -721,13 +722,18 @@ export default function ChamadosDoCliente({ token }: { token: string }) {
     <div className="chm-pagina">
       <FundoDeOndas />
       <div className="chm-centro">
+        {/* Dentro da janela, como no portal: por cima do vidro, atrás do
+            conteúdo. */}
+        <CeuDaFesta festa={festa} />
         <div className="chm-topo-marcas">
             {/* A assinatura da casa no alto, e ao lado, depois de um fio, a do
                 cliente: o painel é das duas casas. As duas numa cor só, a mesma
                 da Sheep (branca no escuro, preta no claro): a logo do cliente
                 em cores brigaria com a da casa e com o fundo de ondas. */}
             <div className="chm-marcas">
-              <img src="/logo-sheep.png" alt="Sheep Technology" className="brand-logo chm-marca" />
+              <AssinaturaComFesta festa={festa}>
+                <img src="/logo-sheep.png" alt="Sheep Technology" className="brand-logo chm-marca" />
+              </AssinaturaComFesta>
               {logoDoCliente && (
                 <span className="chm-marca-do-cliente surge">
                   <span className="chm-marcas-fio" aria-hidden="true" />
