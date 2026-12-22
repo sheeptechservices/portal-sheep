@@ -20904,12 +20904,14 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
   z-index: -1;
   pointer-events: none;
   color: var(--festa-1);
-  opacity: .24;
+  /* Bem apagada: os cards são de vidro, e a ilustração passa por trás dos
+     números e dos gráficos. É textura da data, e não peça para ler. */
+  opacity: .09;
   stroke-width: 1.25;
   animation: festa-vinheta-entra .9s var(--curva-anti) both;
 }
 .festa-vinheta * { vector-effect: non-scaling-stroke; }
-:root[data-theme="light"] .festa-vinheta { color: var(--yellow-tinta); opacity: .2; }
+:root[data-theme="light"] .festa-vinheta { color: var(--yellow-tinta); opacity: .08; }
 @keyframes festa-vinheta-entra { from { opacity: 0; } }
 
 /* A comemoração: o estouro numa camada da tela toda, e o visto que se desenha

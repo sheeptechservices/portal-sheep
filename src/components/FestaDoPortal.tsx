@@ -123,6 +123,9 @@ export function CeuDaFesta({ festa }: { festa: Festa | null }) {
       if (el.width !== Math.round(w * d) || el.height !== Math.round(h * d)) { el.width = Math.round(w * d); el.height = Math.round(h * d); }
       const c1 = cor('--festa-1'), c3 = cor('--festa-3');
       const escuro = document.documentElement.dataset.theme === 'dark';
+      // Textura, e não desenho: os cards são de vidro e os pontos passam por
+      // trás dos números. Fortes, eles se misturavam aos dados da frente.
+      const FORCA = .38;
       ctx.setTransform(d, 0, 0, d, 0, 0);
       ctx.clearRect(0, 0, w, h);
       for (const p of parts) {
@@ -133,19 +136,19 @@ export function CeuDaFesta({ festa }: { festa: Festa | null }) {
         ctx.save();
         ctx.translate(p.x, p.y);
         if (festa === 'natal') {
-          ctx.globalAlpha = escuro ? .45 : .5; ctx.fillStyle = escuro ? '#F2F0EA' : '#A9B8C6';
+          ctx.globalAlpha = (escuro ? .45 : .5) * FORCA; ctx.fillStyle = escuro ? '#F2F0EA' : '#A9B8C6';
           ctx.beginPath(); ctx.arc(0, 0, p.s, 0, 7); ctx.fill();
         } else if (festa === 'anonovo') {
-          ctx.globalAlpha = Math.max(0, Math.sin(p.t / 40)) * .7; ctx.strokeStyle = c1; ctx.lineWidth = 1;
+          ctx.globalAlpha = Math.max(0, Math.sin(p.t / 40)) * .7 * FORCA; ctx.strokeStyle = c1; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(-p.s * 2, 0); ctx.lineTo(p.s * 2, 0); ctx.moveTo(0, -p.s * 2); ctx.lineTo(0, p.s * 2); ctx.stroke();
         } else if (festa === 'junina') {
-          ctx.globalAlpha = Math.max(0, p.y / h) * .8; ctx.fillStyle = p.c < .6 ? c1 : c3;
+          ctx.globalAlpha = Math.max(0, p.y / h) * .8 * FORCA; ctx.fillStyle = p.c < .6 ? c1 : c3;
           ctx.beginPath(); ctx.arc(0, 0, p.s, 0, 7); ctx.fill();
         } else if (festa === 'pascoa') {
-          ctx.globalAlpha = .25; ctx.strokeStyle = c1; ctx.lineWidth = 1.2;
+          ctx.globalAlpha = .25 * FORCA; ctx.strokeStyle = c1; ctx.lineWidth = 1.2;
           ctx.beginPath(); ctx.ellipse(0, 0, p.s * .72, p.s, Math.sin(p.t / 60) * .3, 0, 7); ctx.stroke();
         } else {
-          ctx.globalAlpha = .16; ctx.fillStyle = c1; ctx.font = `${p.s}px ui-monospace, Consolas, monospace`; ctx.fillText(p.ch, 0, 0);
+          ctx.globalAlpha = .16 * FORCA; ctx.fillStyle = c1; ctx.font = `${p.s}px ui-monospace, Consolas, monospace`; ctx.fillText(p.ch, 0, 0);
         }
         ctx.restore();
       }
