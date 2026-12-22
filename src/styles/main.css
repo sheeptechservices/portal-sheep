@@ -20896,67 +20896,6 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 :root[data-theme="light"] .festa-vinheta { color: var(--yellow-tinta); opacity: .2; }
 @keyframes festa-vinheta-entra { from { opacity: 0; } }
 
-/* O recado da data, no pé do menu: o símbolo, o título e uma linha. */
-.festa-recado {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  margin: 0 10px 10px;
-  padding: 10px 30px 10px 10px;
-  border-radius: var(--radius-md);
-  border: 1px solid color-mix(in srgb, var(--festa-1) 35%, var(--gray3));
-  background: linear-gradient(135deg, color-mix(in srgb, var(--festa-1) 12%, transparent), color-mix(in srgb, var(--festa-2) 8%, transparent));
-}
-.festa-recado-icone {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--yd);
-  color: var(--yellow-tinta);
-}
-.festa-recado-texto { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; line-height: 1.4; color: var(--gray); }
-.festa-recado-texto b { font-size: 12.5px; font-weight: 700; color: var(--black); }
-.festa-recado-link {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  font-weight: 600;
-  color: var(--black);
-  text-align: left;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  text-decoration-color: var(--yb);
-  cursor: pointer;
-  transition: text-decoration-color var(--transition);
-}
-.festa-recado-link:hover { text-decoration-color: var(--yellow-tinta); }
-.festa-recado-fechar {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--gray2);
-  cursor: pointer;
-  transition: background var(--transition), color var(--transition);
-}
-.festa-recado-fechar:hover { background: var(--gray4); color: var(--black); }
-.festa-recado-fechar:focus-visible { outline: none; background: var(--gray4); color: var(--black); }
-/* No trilho o recado não cabe: some com os outros textos do menu. */
-.menu-trilho:not(:hover, .segurando):not(:has(:focus-visible)) .festa-recado { opacity: 0; pointer-events: none; }
-.festa-recado { transition: opacity var(--transition-spring); }
-
 /* A comemoração: o estouro numa camada da tela toda, e o visto que se desenha
    no canto do card concluído. Acima das gavetas, abaixo das listas. */
 .festa-estouro { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 10040; pointer-events: none; }
@@ -21012,7 +20951,7 @@ button.nt-dia-convite:focus-visible { outline: none; border-color: var(--gray2);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .logo-festa *, .festa-vinheta, .festa-vinheta *, .menu-marca-logos.reage, .festa-recado { animation: none !important; transition: none; }
+  .logo-festa *, .festa-vinheta, .festa-vinheta *, .menu-marca-logos.reage { animation: none !important; transition: none; }
   .festa-visto { animation: none; }
   .festa-visto circle, .festa-visto path { animation: none; stroke-dashoffset: 0; }
 }

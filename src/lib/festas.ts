@@ -5,10 +5,9 @@
 //  enfeite que pousa no carneiro da logo, uma ilustração de traço fino no canto
 //  da tela e a comemoração de tarefa concluída. Fora delas, nada disso existe.
 //
-//  As datas entram e saem sozinhas pelo calendário. Quem preferir o portal de
-//  sempre desliga pelo recado da data, e a escolha fica guardada no navegador.
-//  `?festa=natal` (ou outra) na barra de endereço força uma data, para ver como
-//  ela fica fora do período; `?festa=nenhuma` desliga só naquela aba.
+//  As datas entram e saem sozinhas pelo calendário, e valem para todo mundo:
+//  não há como desligar. Só no ambiente local, `?festa=natal` (ou outra) na
+//  barra de endereço força uma data, para ver como ela fica fora do período.
 // ─────────────────────────────────────────────────────────────────────────────
 
 export type Festa = 'natal' | 'anonovo' | 'pascoa' | 'junina' | 'programador';
@@ -42,28 +41,19 @@ export function festaDoDia(hoje = new Date()): Festa | null {
   return null;
 }
 
-const CHAVE = 'sheep_festa_desligada';
-
-/** A data desligada por quem usa: guarda qual, e não um "nunca mais", para a
- *  próxima data voltar ligada. */
-export function festaDesligada(f: Festa): boolean {
-  try { return localStorage.getItem(CHAVE) === `${f}:${new Date().getFullYear()}`; } catch { return false; }
-}
-export function desligarFesta(f: Festa) {
-  try { localStorage.setItem(CHAVE, `${f}:${new Date().getFullYear()}`); } catch { /* sem armazenamento */ }
-}
-export function religarFesta() {
-  try { localStorage.removeItem(CHAVE); } catch { /* sem armazenamento */ }
-}
-
-/** A data que vale agora, já com a escolha de quem usa e o forçado da URL. */
+/** A data que vale agora. */
 export function festaAtual(): Festa | null {
-  const pedida = new URLSearchParams(window.location.search).get('festa');
-  if (pedida === 'nenhuma') return null;
-  if (pedida && (FESTAS as string[]).includes(pedida)) return pedida as Festa;
-  const f = festaDoDia();
-  return f && !festaDesligada(f) ? f : null;
+  if (import.meta.env.DEV) {
+    const pedida = new URLSearchParams(window.location.search).get('festa');
+    if (pedida === 'nenhuma') return null;
+    if (pedida && (FESTAS as string[]).includes(pedida)) return pedida as Festa;
+  }
+  return festaDoDia();
 }
+
+// Até 12/2026 o recado do menu tinha um X que desligava a data neste
+// navegador. A escolha guardada não vale mais: sai, para não ficar sobrando.
+try { localStorage.removeItem('sheep_festa_desligada'); } catch { /* sem armazenamento */ }
 
 /** As duas cores de cada data, em RGB de 0 a 1, para as ondas do fundo. As
  *  mesmas do CSS (`--festa-1` e `--festa-2`): o shader não lê variável. */
@@ -73,15 +63,6 @@ export const CORES_DAS_ONDAS: Record<Festa, [[number, number, number], [number, 
   pascoa: [[0.72, 0.61, 1.00], [0.95, 0.65, 0.74]],
   junina: [[0.95, 0.55, 0.16], [0.78, 0.22, 0.18]],
   programador: [[0.17, 0.84, 0.48], [0.06, 0.56, 0.33]],
-};
-
-/** O nome e o recado de cada data, no pé do menu. */
-export const RECADO: Record<Festa, { nome: string; titulo: string; texto: string }> = {
-  natal: { nome: 'Natal', titulo: 'Boas festas', texto: 'Um ótimo Natal para você e para os seus.' },
-  anonovo: { nome: 'Ano Novo', titulo: 'Feliz ano novo', texto: 'O seu ano no portal, em números.' },
-  pascoa: { nome: 'Páscoa', titulo: 'Feliz Páscoa', texto: 'Uma boa Páscoa para você e para os seus.' },
-  junina: { nome: 'Festa Junina', titulo: 'Arraiá da Sheep', texto: 'Bom São João, time.' },
-  programador: { nome: 'Dia do Programador', titulo: 'Dia do Programador', texto: 'Dia 256 do ano. Obrigado, time.' },
 };
 
 /** Tarefa concluída agora mesmo, avisada por quem ouviu a resposta do

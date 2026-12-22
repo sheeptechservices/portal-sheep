@@ -6,20 +6,21 @@
 //  - o carneiro da logo ganha o enfeite da data (`EnfeiteDaLogo`);
 //  - partículas leves e uma ilustração grande ficam atrás do conteúdo
 //    (`CeuDaFesta`);
-//  - o recado da data mora no pé do menu, com o fechar (`RecadoDaFesta`);
-//  - no Ano Novo, a retrospectiva do ano de cada pessoa (`Retrospectiva`).
+//  - a retrospectiva do ano de cada pessoa (`Retrospectiva`), para o Ano Novo.
+//
+//  A data vale para todo mundo: não há como desligar. É o portal que muda de
+//  roupa, e não uma preferência de cada um.
 //
 //  E o que vale sempre, com ou sem data: a comemoração de tarefa concluída
 //  (`ComemoracaoDeConclusao`). Fora das datas ela é no amarelo da casa.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { desligarFesta, festaAtual, RECADO, TAREFA_CONCLUIDA, type Festa } from '../lib/festas';
+import { festaAtual, TAREFA_CONCLUIDA, type Festa } from '../lib/festas';
 import { SESSAO } from '../lib/sessao';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { DESENHO_DA_LOGO, VINHETA } from './desenhosDaFesta';
-import { IconCoelho, IconFogueira, IconGorro, IconTacas, IconTerminal, IconX } from './icons';
 
 const reduzido = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cor = (nome: string) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
@@ -59,10 +60,6 @@ export function useFestaNoDocumento(): Festa | null {
   }, []);
   return festa;
 }
-
-const ICONE: Record<Festa, ComponentType<{ size?: number }>> = {
-  natal: IconGorro, anonovo: IconTacas, pascoa: IconCoelho, junina: IconFogueira, programador: IconTerminal,
-};
 
 // ── O enfeite que pousa no carneiro ─────────────────────────────────────────
 
@@ -166,34 +163,6 @@ export function CeuDaFesta({ festa }: { festa: Festa | null }) {
   );
 }
 
-// ── O recado da data, no pé do menu ─────────────────────────────────────────
-
-export function RecadoDaFesta({ festa }: { festa: Festa | null }) {
-  const [retro, setRetro] = useState(false);
-  if (!festa) return null;
-  const r = RECADO[festa];
-  const Icone = ICONE[festa];
-  return (
-    <>
-      <div key={festa} className="festa-recado surge">
-        <span className="festa-recado-icone"><Icone size={16} /></span>
-        <span className="festa-recado-texto">
-          <b>{r.titulo}</b>
-          {festa === 'anonovo'
-            ? <button type="button" className="festa-recado-link" onClick={() => setRetro(true)}>Ver a sua retrospectiva</button>
-            : <span>{r.texto}</span>}
-        </span>
-        <button type="button" className="festa-recado-fechar"
-          title={`Desligar os enfeites de ${r.nome}`} aria-label={`Desligar os enfeites de ${r.nome}`}
-          onClick={() => { desligarFesta(festa); lojaFesta.recalcular(); }}>
-          <IconX size={12} />
-        </button>
-      </div>
-      {retro && <Retrospectiva onFechar={() => setRetro(false)} />}
-    </>
-  );
-}
-
 // ── A retrospectiva do ano ──────────────────────────────────────────────────
 
 interface DadosDaRetrospectiva {
@@ -205,7 +174,7 @@ const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julh
 const DIAS = ['Domingo', 'Segunda-feira', 'Terça-feira', 'Quarta-feira', 'Quinta-feira', 'Sexta-feira', 'Sábado'];
 const milhar = (n: number) => n.toLocaleString('pt-BR');
 
-function Retrospectiva({ onFechar }: { onFechar: () => void }) {
+export function Retrospectiva({ onFechar }: { onFechar: () => void }) {
   const { saindo, fechar } = useSaidaSuave(onFechar);
   const fundo = useFecharNoFundo(fechar);
   const [dados, setDados] = useState<DadosDaRetrospectiva | null>(null);

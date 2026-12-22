@@ -598,27 +598,6 @@ export function IconDiario({ size = 14 }: { size?: number }) {
 export function IconCalendario({ size = 14 }: { size?: number }) {
   return <Ico size={size}><rect x="3.2" y="4.8" width="17.6" height="16" rx="2.4" /><path d="M3.2 9.6h17.6M8 3.2v3M16 3.2v3" /></Ico>;
 }
-// Os símbolos das datas festivas (src/lib/festas.ts), no recado do pé do menu.
-// O gorro de Papai Noel: a faixa embaixo, a ponta caída e o pompom.
-export function IconGorro({ size = 14 }: { size?: number }) {
-  return <Ico size={size}><rect x="3" y="16" width="14.5" height="4" rx="2" /><path d="M5 16c.8-5.6 4.6-10 9.6-9.8 2.4.1 4 1.7 4.4 3.9" /><path d="M15.6 16c.1-2.4.4-4.6 1-6.4" /><circle cx="19.2" cy="12.4" r="1.9" /></Ico>;
-}
-// Duas taças brindando: o Ano Novo.
-export function IconTacas({ size = 14 }: { size?: number }) {
-  return <Ico size={size}><path d="M6.5 3.5h5l-.4 5.2a2.1 2.1 0 01-4.2 0z" /><path d="M9 11v7.5M6.5 18.5h5" /><path d="M14.5 6.5h4.5l-.3 4a1.95 1.95 0 01-3.9 0z" transform="rotate(14 16.75 9)" /><path d="M16.2 13.3l-.9 6.2M13.4 19.3l4.1.6" /><path d="M12.6 2.4l.6-1M14.6 3.3l1-.6" /></Ico>;
-}
-// A cabeça do coelho: a Páscoa.
-export function IconCoelho({ size = 14 }: { size?: number }) {
-  return <Ico size={size}><circle cx="12" cy="15.2" r="5.2" /><path d="M10 10.4C8.7 7.5 8.5 4.2 9.5 2.7c1.6.7 2.1 4 1.8 7.4M14 10.4c1.3-2.9 1.5-6.2.5-7.7-1.6.7-2.1 4-1.8 7.4" /><path d="M10.2 14.6v.1M13.8 14.6v.1M11.2 17.2c.5.4 1.1.4 1.6 0" /></Ico>;
-}
-// A fogueira: a lenha cruzada e a chama. A Festa Junina.
-export function IconFogueira({ size = 14 }: { size?: number }) {
-  return <Ico size={size}><path d="M4.5 20.5l15-3.5M4.5 17l15 3.5" /><path d="M12 15.5c-2.6-1.6-3.2-4.4 0-9.6.6 2.6 3.2 3.6 3.2 6.2 0 1.9-1.4 3.4-3.2 3.4z" /><path d="M12 15.5c-.9-.6-1.2-1.6 0-3.4.5 1.1 1.2 1.6 1.2 2.4" /></Ico>;
-}
-// A janela do terminal com o cursor: o Dia do Programador.
-export function IconTerminal({ size = 14 }: { size?: number }) {
-  return <Ico size={size}><rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M7 10l3 2.5-3 2.5M12.5 15.5H17" /></Ico>;
-}
 // Quando uma coisa aconteceu - a data e a hora de um registro guardado.
 export function IconRelogio({ size = 14 }: { size?: number }) {
   return <Ico size={size}><circle cx="12" cy="12" r="9" /><path d="M12 7.2V12l3.2 1.9" /></Ico>;

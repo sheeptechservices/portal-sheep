@@ -9,7 +9,7 @@ import { lojaFixadas, useTarefasFixadas } from '../lib/tarefasFixadas';
 import { lojaTema, comRevelacao } from '../lib/tema';
 import { CORES_DAS_ONDAS } from '../lib/festas';
 import {
-  CeuDaFesta, ComemoracaoDeConclusao, EnfeiteDaLogo, RecadoDaFesta, useFesta, useFestaNoDocumento,
+  CeuDaFesta, ComemoracaoDeConclusao, EnfeiteDaLogo, useFesta, useFestaNoDocumento,
 } from '../components/FestaDoPortal';
 import { lojaSubpagina, useSubpaginaAtual } from '../lib/subpagina';
 import { lerRota, navegar, useRota } from '../lib/rotas';
@@ -449,7 +449,7 @@ function Sidebar({
   /** Sair mora no cartao de quem esta usando, no pe do menu. */
   onLogout: () => void;
 }) {
-  // A data festiva: o enfeite no carneiro e o recado no pé do menu.
+  // A data festiva: o enfeite no carneiro.
   const festa = useFesta();
   // Só o que depende de estar preso ou solto, e de estar aberto ou fechado: a
   // aparência - folha, fio da borda e sombra - mora na folha de estilo, com o
@@ -812,7 +812,6 @@ function Sidebar({
       )}
       </div>
 
-      <RecadoDaFesta festa={festa} />
       <div className="app-menu-rodape">
         <button type="button" className="menu-usuario-perfil" onClick={() => { onAbrirPerfil(); if (!pinned) onClose(); }}
           title="Abrir o seu perfil" aria-label="Abrir o seu perfil">
