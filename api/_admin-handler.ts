@@ -33,7 +33,9 @@ import {
   notifyEmail, remetenteDeEmail, remetenteEndereco, textoEmail,
 } from './_email.js';
 import { obterDdl } from './_schema.js';
-import { lerPontosFocais, limparPontosFocais } from '../src/lib/pontosFocais.js';
+import {
+  chaveDoNome, lerPontosFocais, limparContatoFocal, limparPontosFocais, type ContatoFocal,
+} from '../src/lib/pontosFocais.js';
 import { estadoDoCadastro } from '../src/lib/cadastroCompleto.js';
 import { telefoneValido } from '../src/lib/mascaras.js';
 import { OUTRO_BANCO } from '../src/lib/bancos.js';
@@ -855,6 +857,34 @@ async function reescreverEtiqueta(db: Client, antigo: string, novo: string | nul
 /** Recalcula o progresso do projeto a partir das entregas. É a razão de o campo
  *  ter deixado de ser manual: fração de entrega concluída é um número que o
  *  sistema sabe, e estimativa digitada envelhece sozinha. */
+/** Grava o contato de cada ponto focal no projeto: um por pessoa, valendo para
+ *  todas as entregas dela. Os dois campos vazios apagam o que havia. Devolve o
+ *  motivo do primeiro torto, sem gravar nenhum. */
+async function gravarContatosFocais(db: Client, projetoId: string, lista: unknown[], autor: string | null)
+  : Promise<string | null> {
+  const limpos: ContatoFocal[] = [];
+  for (const c of lista) {
+    const r = limparContatoFocal(c);
+    if (!r.ok) return r.erro;
+    limpos.push(r.contato);
+  }
+  if (!limpos.length) return null;
+  const agora = new Date().toISOString();
+  await db.batch(limpos.map(c => (c.whatsapp || c.email
+    ? {
+      sql: `INSERT INTO projeto_contatos_focais (projeto_id, chave, nome, whatsapp, email, atualizado_em, atualizado_por)
+            VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(projeto_id, chave) DO UPDATE SET nome = excluded.nome, whatsapp = excluded.whatsapp,
+              email = excluded.email, atualizado_em = excluded.atualizado_em, atualizado_por = excluded.atualizado_por`,
+      args: [projetoId, chaveDoNome(c.nome), c.nome, c.whatsapp, c.email, agora, autor],
+    }
+    : {
+      sql: 'DELETE FROM projeto_contatos_focais WHERE projeto_id = ? AND chave = ?',
+      args: [projetoId, chaveDoNome(c.nome)],
+    })), 'write');
+  return null;
+}
+
 async function recalcularProgresso(db: Client, projetoId: string) {
   // Só "Validada" conta como pronta: entregue e ainda sem o aceite é trabalho
   // que pode voltar. Cancelada sai da conta inteira, e não só do numerador:
@@ -2753,6 +2783,22 @@ async function migrarSchema(db: Client) {
   try {
     await ddl(`ALTER TABLE projeto_entregas ADD COLUMN pontos_focais TEXT`);
   } catch { /* coluna já existe */ }
+
+  // O contato de cada ponto focal, um por pessoa no projeto: a entrega guarda só
+  // o nome, e o WhatsApp e o e-mail ficam aqui, escritos uma vez para todas as
+  // entregas em que ela aparece. A chave é o nome comparável da entrega.
+  await ddl(`
+    CREATE TABLE IF NOT EXISTS projeto_contatos_focais (
+      projeto_id     TEXT NOT NULL,
+      chave          TEXT NOT NULL,
+      nome           TEXT NOT NULL,
+      whatsapp       TEXT,
+      email          TEXT,
+      atualizado_em  TEXT NOT NULL,
+      atualizado_por TEXT,
+      PRIMARY KEY (projeto_id, chave)
+    )
+  `);
 
   // Etapa da evidência, acrescentada depois. As que já existiam provam a
   // entrega: era o único estado que pedia prova quando foram anexadas.
@@ -5529,7 +5575,7 @@ async function despacharAdminData(
       // listagem é o que roda depois de toda ação da tela.
       const [etapasTarefa, projs, equipe, arqs, clientes, reunioes, vinculos, entregas,
         evidencias, arquivosDeEntrega, tarefas, conversas, anexosDaConversa,
-        acessos, trocasDeEtapa] = await Promise.all([
+        acessos, trocasDeEtapa, contatosFocais] = await Promise.all([
         etapasDeTarefa(db),
         db.execute({
           sql: `
@@ -5626,6 +5672,7 @@ async function despacharAdminData(
           SELECT tarefa_id, de, para, usuario_nome, criado_em
           FROM tarefa_eventos WHERE campo = 'status' ORDER BY id
         `),
+        db.execute('SELECT projeto_id, nome, whatsapp, email FROM projeto_contatos_focais ORDER BY nome'),
       ]);
       const nComentarios = new Map(conversas.rows.map(r => [Number(r.tarefa_id), Number(r.n)]));
       const nAnexos = new Map(anexosDaConversa.rows.map(r => [Number(r.tarefa_id), Number(r.n)]));
@@ -5661,6 +5708,10 @@ async function despacharAdminData(
             ativo: Number(e.ativo) === 1,
           })),
         arquivos: arqs.rows.filter(a => a.projeto_id === p.id),
+        contatos_focais: contatosFocais.rows.filter(c => c.projeto_id === p.id)
+          .map((c): ContatoFocal => ({
+            nome: String(c.nome), whatsapp: (c.whatsapp as string | null) ?? null, email: (c.email as string | null) ?? null,
+          })),
         entregas: entregas.rows.filter(x => x.projeto_id === p.id).map(x => {
           // A tarefa conta em cada entrega a que serve, e não só na principal.
           const daEntrega = tarefas.rows.filter(t => entregasDaTarefa(t).includes(Number(x.id)));
@@ -8496,6 +8547,9 @@ function faltaEmProjeto(p: any): string | null {
           ],
         });
       }
+      const contatos = (p.entregas as any[]).flatMap(e => (Array.isArray(e.contatos_focais) ? e.contatos_focais : []));
+      const erroDoContato = await gravarContatosFocais(db, id, contatos, autorNome);
+      if (erroDoContato) console.error('[projeto] contato de ponto focal recusado:', erroDoContato);
       await recalcularProgresso(db, id);
       // O projeto nasce com o painel de chamados do cliente, como todo projeto.
       const chamadosToken = randomUUID().replace(/-/g, '');
@@ -9756,6 +9810,13 @@ function faltaEmProjeto(p: any): string | null {
       // aberta antes de o campo existir não pode apagá-los ao trocar o prazo.
       const mudaFocais = e.pontos_focais !== undefined;
       const focais = JSON.stringify(limparPontosFocais(e.pontos_focais));
+      // O contato de quem é ponto focal vem junto quando a tela o mostra, e só
+      // dos nomes desta entrega. Torto, recusa tudo antes de gravar qualquer coisa.
+      const contatos = Array.isArray(e.contatos_focais) ? e.contatos_focais : [];
+      for (const c of contatos) {
+        const limpo = limparContatoFocal(c);
+        if (!limpo.ok) return { status: 400, body: { error: limpo.erro } };
+      }
       // Vazio vira nulo: "" e "sem marcador" são a mesma coisa, e guardar os dois
       // faria a lista de sugestões oferecer um item em branco.
       const marcador = String(e.marcador ?? '').trim() || null;
@@ -9830,6 +9891,13 @@ function faltaEmProjeto(p: any): string | null {
           ordem: Number(ordem.rows[0].proxima),
           status: e.status === ENTREGA_CANCELADA ? ENTREGA_CANCELADA : 'Planejada',
         };
+      }
+      // Só de quem continua na lista: o contato de um nome que acabou de sair
+      // da entrega não é assunto deste pedido.
+      if (mudaFocais && contatos.length) {
+        const daEntrega = new Set(limparPontosFocais(e.pontos_focais).map(chaveDoNome));
+        await gravarContatosFocais(db, String(e.projeto_id),
+          contatos.filter((c: any) => daEntrega.has(chaveDoNome(String(c?.nome ?? '')))), autorNome);
       }
       await recalcularProgresso(db, String(e.projeto_id));
       return { status: 200, body: { ok: true, ...criada } };

@@ -518,6 +518,41 @@ textarea.form-input {
 }
 .entrega-focais > svg { flex: none; color: var(--gray2); }
 .entrega-focais b { font-weight: 600; color: var(--black); }
+/* O atalho de conversa ao lado do nome: o WhatsApp e o e-mail de quem tem
+   contato guardado no projeto. Pequeno, como o nome, e com o hover dos
+   icones-botao da casa. */
+.focal-atalho {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; margin: 0 -3px 0 1px;
+  border-radius: var(--radius-sm);
+  color: var(--gray2);
+  vertical-align: -5px;
+  transition: background var(--transition), color var(--transition);
+}
+.focal-atalho:first-of-type { margin-left: 4px; }
+.focal-atalho:hover { background: var(--gray4); color: var(--black); }
+.focal-atalho:focus-visible { outline: none; background: var(--gray4); color: var(--black); }
+
+/* Os campos de contato, uma linha por ponto focal, logo abaixo dos nomes: o
+   nome a esquerda, o WhatsApp e o e-mail lado a lado. */
+.focais-contatos { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.focal-contato {
+  display: grid;
+  grid-template-columns: minmax(0, 150px) minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 8px;
+  align-items: center;
+}
+.focal-contato-nome {
+  font-size: 12.5px; font-weight: 600; color: var(--black);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@media (max-width: 640px) {
+  .focal-contato { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .focal-contato + .focal-contato { margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .focal-atalho { transition: none; }
+}
 
 /* A acao pequena que acompanha um campo: somar mais um, tirar o que sobrou.
    Texto, e nao botao com moldura - ela nao e a acao do formulario, e um botao

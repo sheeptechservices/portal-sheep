@@ -257,6 +257,28 @@ async function rodar({ O, R, F, H, P, V, C, K, T, D }) {
   eq('a listagem devolve a lista pronta', JSON.stringify(lida.pontos_focais), '["Natália Coutinho","Lucca Creto"]');
   await C.garantirHub(db);
   eq('a visão executiva leva os nomes', (await V.visaoExecutiva(db, 'p1')).entregas.find(e => e.id === idE).pontos_focais.join(), 'Natália Coutinho,Lucca Creto');
+  const contatosDe = async () => JSON.stringify((await H.handleAdminData('GET', new URLSearchParams({ action: 'projetos' }), {}, db, dono))
+    .body.projetos.find(p => p.id === 'p1').contatos_focais);
+  const DOIS = ['Natália Coutinho', 'Lucca Creto'];
+  eq('WhatsApp torto recusa', (await gravar({ ...ENTREGA, id: idE, pontos_focais: DOIS, contatos_focais: [{ nome: 'Natália Coutinho', whatsapp: '123' }] })).status, 400);
+  eq('e-mail torto recusa', (await gravar({ ...ENTREGA, id: idE, pontos_focais: DOIS, contatos_focais: [{ nome: 'Lucca Creto', email: 'lucca@' }] })).status, 400);
+  await gravar({ ...ENTREGA, id: idE, pontos_focais: DOIS, contatos_focais: [
+    { nome: 'Natália Coutinho', whatsapp: '5531988887777', email: ' Nat@Cli.com ' },
+    { nome: 'Lucca Creto', whatsapp: '', email: '' },
+    { nome: 'Quem não está na entrega', whatsapp: '31977776666' },
+  ] });
+  eq('o contato fica no projeto, limpo, e só de quem está na entrega', await contatosDe(),
+    '[{"nome":"Natália Coutinho","whatsapp":"(31) 98888-7777","email":"nat@cli.com"}]');
+  await gravar({ ...ENTREGA, titulo: 'Outra', pontos_focais: ['natalia coutinho', 'Lucca Creto'], contatos_focais: [
+    { nome: 'natalia coutinho', whatsapp: '(31) 98888-7777', email: 'nat@cli.com' },
+    { nome: 'Lucca Creto', whatsapp: '+1 415 555 2671', email: '' },
+  ] });
+  eq('a mesma pessoa em outra entrega é o mesmo contato', await contatosDe(),
+    '[{"nome":"Lucca Creto","whatsapp":"+14155552671","email":null},{"nome":"natalia coutinho","whatsapp":"(31) 98888-7777","email":"nat@cli.com"}]');
+  await gravar({ ...ENTREGA, id: idE, prazo: '2026-12-30' });
+  eq('pedido sem o contato não mexe nele', (await contatosDe()).includes('98888-7777'), true);
+  await gravar({ ...ENTREGA, id: idE, pontos_focais: DOIS, contatos_focais: [{ nome: 'Natália Coutinho', whatsapp: '', email: '' }] });
+  eq('os dois vazios apagam', (await contatosDe()).includes('natalia'), false);
   const ctxDono = await ctx(dono);
   await chamarF(ctxDono, 'editar_entrega', { id: idE, titulo: 'Conciliação 2' });
   eq('editar pelo conector preserva', await focaisDe(idE), '["Natália Coutinho","Lucca Creto"]');

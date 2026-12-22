@@ -102,7 +102,10 @@ import { AcaoCopiarLink, AcaoDuplicar, CartaoDaTarefa, RegraDoRetornoNoQuadro } 
 import { regraDoRetorno, type Retorno } from '../lib/retornos';
 import { SeletorPessoas } from '../components/SeletorPessoas';
 import { CampoPontosFocais } from '../components/CampoPontosFocais';
-import { nomesDistintos } from '../lib/pontosFocais';
+import { chaveDoNome, limparContatoFocal, nomesDistintos, type ContatoFocal } from '../lib/pontosFocais';
+import {
+  CamposDeContatoFocal, contatosPorNome, PontosFocaisComContato, type RascunhoDeContato,
+} from '../components/ContatosFocais';
 import {
   SecaoReunioes, type Reuniao, type ReuniaoFF,
 } from '../components/SecaoReunioes';
@@ -341,6 +344,9 @@ export interface EntregaPendente {
   responsaveis: string[];
   /** Ver `Entrega.pontos_focais`. */
   pontos_focais: string[];
+  /** O contato de quem está em `pontos_focais`, quando o formulário o mostrou.
+   *  Vai para o projeto, e não para a entrega: vale em todas as dela. */
+  contatos_focais?: ContatoFocal[];
 }
 
 /** Um acesso do projeto: o login do portal entregue, do painel do cliente, do
@@ -388,6 +394,8 @@ export interface Projeto {
   tarefas: Tarefa[];
   /** Os logins que a equipe usa neste projeto. Sem as senhas. */
   acessos: AcessoDoProjeto[];
+  /** O WhatsApp e o e-mail dos pontos focais, um por pessoa no projeto. */
+  contatos_focais?: ContatoFocal[];
   criado_em: string;
   /** Link do painel de chamados do cliente. Nulo com o painel desligado. */
   chamados_token?: string | null;
@@ -1926,7 +1934,9 @@ function ChipEntrega({ status }: { status: string }) {
 /** Editor de uma entrega. O mesmo componente serve a entrega já gravada e à que
  *  ainda está sendo montada num projeto novo. O status fica de fora: ele é
  *  resolvido no marco da linha ou deduzido das tarefas. */
-function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, focais, salvando, onSalvar, onCancelar }: {
+function EditorEntrega({
+  inicial, pessoas, marcadores, submarcadores, focais, contatos: contatos0, salvando, onSalvar, onCancelar,
+}: {
   inicial?: Entrega | EntregaPendente;
   pessoas: Pessoa[];
   /** Categorias já usadas, para a grafia não se multiplicar. */
@@ -1934,6 +1944,8 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, focais, sa
   submarcadores: string[];
   /** Quem já é ponto focal em outra entrega deste projeto. */
   focais: string[];
+  /** O contato guardado de cada ponto focal do projeto. */
+  contatos: ContatoFocal[];
   salvando: boolean;
   onSalvar: (e: EntregaPendente) => void;
   onCancelar: () => void;
@@ -1951,12 +1963,23 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, focais, sa
   );
   const [responsaveis, setResponsaveis] = useState<string[]>(inicial?.responsaveis ?? []);
   const [pontosFocais, setPontosFocais] = useState<string[]>(inicial?.pontos_focais ?? []);
+  // O de todo o projeto, e não só os desta entrega: tirar um nome e devolvê-lo
+  // traz o contato de volta, e um nome novo que já é ponto focal em outra
+  // entrega chega com o dele.
+  const [contatos, setContatos] = useState<Record<string, RascunhoDeContato>>(() => Object.fromEntries(
+    contatos0.map(c => [chaveDoNome(c.nome), { whatsapp: c.whatsapp ?? '', email: c.email ?? '' }])));
   const [erros, setErros] = useState<Record<string, string>>({});
 
   function salvar() {
     if (!titulo.trim()) {
       setErros({ titulo: 'Informe o título da entrega.' });
       return;
+    }
+    const contatosFocais: ContatoFocal[] = [];
+    for (const nome of pontosFocais) {
+      const r = limparContatoFocal({ nome, ...contatos[chaveDoNome(nome)] });
+      if (!r.ok) { setErros({ contatos: r.erro }); return; }
+      contatosFocais.push(r.contato);
     }
     // Sem `links`: o campo saiu da tela, e o servidor só reescreve a coluna
     // quando ela vem no corpo.
@@ -1967,7 +1990,7 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, focais, sa
       prioridade: prioridade.trim() && Number.isFinite(posicao) && posicao >= 1
         ? Math.round(posicao)
         : null,
-      responsaveis, pontos_focais: pontosFocais });
+      responsaveis, pontos_focais: pontosFocais, contatos_focais: contatosFocais });
   }
 
   return (
@@ -2033,8 +2056,12 @@ function EditorEntrega({ inicial, pessoas, marcadores, submarcadores, focais, sa
         <label className="form-label" htmlFor="entrega-focais">Pontos focais</label>
         <CampoPontosFocais id="entrega-focais" valor={pontosFocais} sugestoes={focais}
           onChange={setPontosFocais} />
+        <CamposDeContatoFocal nomes={pontosFocais} valor={contatos}
+          onChange={v => { setContatos(v); setErros({}); }} />
+        {erros.contatos && <p className="form-error">{erros.contatos}</p>}
         <p className="form-hint" style={{ marginTop: 4 }}>
-          Quem responde por esta entrega no cliente. Aparece na visão executiva.
+          Quem responde por esta entrega no cliente. Aparece na visão executiva. O
+          contato fica guardado no projeto e vale em todas as entregas da pessoa.
         </p>
       </div>
 
@@ -2167,8 +2194,10 @@ function SecaoEntregas({
   onSalvarEntrega, onExcluirEntrega, onAlterarPendentes,
   onSubirEvidencia, onBaixarEvidencia, onVerEvidencia,
   onAnexarNaEntrega, onRemoverAnexoDaEntrega, onVerAnexoDaEntrega, onBaixarAnexoDaEntrega,
-  naPlanning = false,
+  naPlanning = false, contatosFocais = [],
 }: {
+  /** O contato dos pontos focais, guardado no projeto. */
+  contatosFocais?: ContatoFocal[];
   /** Na folha da Planning, e não na ficha: o projeto já existe, então entrega
    *  nova grava na hora mesmo sendo a primeira, e o título segue o das outras
    *  seções da folha. */
@@ -2287,6 +2316,11 @@ function SecaoEntregas({
    *  daqui: são pessoas do cliente, e as de outro não servem. */
   const focais = useMemo(() => nomesDistintos([...entregas, ...pendentes].flatMap(e => e.pontos_focais ?? [])),
     [entregas, pendentes]);
+  // Projeto novo ainda não tem onde guardar: o contato mora nas pendentes até
+  // o projeto ser gravado.
+  const contatos = useMemo(() => [...contatosFocais, ...pendentes.flatMap(e => e.contatos_focais ?? [])],
+    [contatosFocais, pendentes]);
+  const contatoDe = useMemo(() => contatosPorNome(contatos), [contatos]);
 
   const [busca, setBusca] = useState('');
   const [ordem, setOrdem] = useState<string>('prioridade');
@@ -2510,6 +2544,7 @@ function SecaoEntregas({
               marcadores={marcadores}
               submarcadores={submarcadores}
               focais={focais}
+              contatos={contatos}
               salvando={salvando}
               onSalvar={dados => {
                 if (gravado || entregas.length) void onSalvarEntrega(dados);
@@ -2580,7 +2615,7 @@ function SecaoEntregas({
           editando === e.id ? (
             <EditorEntrega key={e.id} inicial={e} pessoas={pessoas}
               marcadores={marcadores} submarcadores={submarcadores} focais={focais}
-              salvando={salvando}
+              contatos={contatos} salvando={salvando}
               onSalvar={dados => { void onSalvarEntrega(dados, e.id); setEditando(null); }}
               onCancelar={() => setEditando(null)} />
           ) : (() => {
@@ -2748,12 +2783,7 @@ function SecaoEntregas({
                           </div>
                         )}
 
-                        {(e.pontos_focais ?? []).length > 0 && (
-                          <p className="entrega-focais">
-                            <IconUser size={12} />
-                            <span>{e.pontos_focais.length === 1 ? 'Ponto focal' : 'Pontos focais'}: <b>{e.pontos_focais.join(', ')}</b></span>
-                          </p>
-                        )}
+                        <PontosFocaisComContato nomes={e.pontos_focais ?? []} contatos={contatoDe} />
 
                         <AnexosDaEntrega
                           entregaId={e.id}
@@ -2919,7 +2949,7 @@ function SecaoEntregas({
           editandoPendente === i ? (
             <EditorEntrega key={`pend-${i}`} inicial={e} pessoas={pessoas}
               marcadores={marcadores} submarcadores={submarcadores} focais={focais}
-              salvando={salvando}
+              contatos={contatos} salvando={salvando}
               onSalvar={dados => {
                 onAlterarPendentes(pendentes.map((x, j) => (j === i ? dados : x)));
                 setEditandoPendente(null);
@@ -5669,6 +5699,7 @@ function FormularioProjeto({
           <SecaoEntregas
             somenteLeitura={somenteLeitura}
             entregas={editando?.entregas ?? []}
+            contatosFocais={editando?.contatos_focais ?? []}
             reunioes={editando?.reunioes ?? []}
             focada={entregaFocada}
             onVincular={onVincularReuniao}
@@ -5832,6 +5863,7 @@ function FormularioProjeto({
         return (
           <EntregaModal
             entrega={entregaAberta}
+            contatos={editando?.contatos_focais ?? []}
             cor={cor}
             icone={<Marca size={14} />}
             avatares={entregaAberta.responsaveis.length > 0 ? (
@@ -6891,20 +6923,34 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     // voltar do servidor para mudar de cor. Entrega nova não dá para adiantar -
     // o id nasce lá.
     const antes = id ? p.entregas.find(e => e.id === id) : null;
+    // O contato vai para o projeto, e não para a linha da entrega.
+    const { contatos_focais: contatosNovos, ...daEntrega } = dados;
+    const contatosAntes = p.contatos_focais ?? [];
+    if (contatosNovos?.length) {
+      const mexidos = new Set(contatosNovos.map(c => chaveDoNome(c.nome)));
+      mudancasRef.current++;
+      setProjetos(ps => ps.map(x => (x.id !== p.id ? x : {
+        ...x,
+        contatos_focais: [
+          ...(x.contatos_focais ?? []).filter(c => !mexidos.has(chaveDoNome(c.nome))),
+          ...contatosNovos.filter(c => c.whatsapp || c.email),
+        ],
+      })));
+    }
     if (antes) {
       mudancasRef.current++;
       setProjetos(ps => ps.map(x => (x.id !== p.id ? x : {
         ...x,
-        entregas: x.entregas.map(e => (e.id === id ? { ...e, ...dados } as Entrega : e)),
+        entregas: x.entregas.map(e => (e.id === id ? { ...e, ...daEntrega } as Entrega : e)),
       })));
     }
     const r = await api('', 'POST', { action: 'salvar_entrega', projeto_id: p.id, id, ...dados });
     if (r?.error) {
-      if (antes) {
-        setProjetos(ps => ps.map(x => (x.id !== p.id ? x : {
-          ...x, entregas: x.entregas.map(e => (e.id === id ? antes : e)),
-        })));
-      }
+      setProjetos(ps => ps.map(x => (x.id !== p.id ? x : {
+        ...x,
+        contatos_focais: contatosAntes,
+        entregas: antes ? x.entregas.map(e => (e.id === id ? antes : e)) : x.entregas,
+      })));
       toast('error', 'Não deu', r.error);
       return;
     }
@@ -6914,7 +6960,7 @@ export default function ProjetosPage({ token, onVerTarefasDaEntrega, abrir, onAb
     if (!id && r?.id) {
       mudancasRef.current++;
       const nova: Entrega = {
-        ...dados, id: Number(r.id), projeto_id: p.id,
+        ...daEntrega, id: Number(r.id), projeto_id: p.id,
         descricao: dados.descricao || null,
         marcador: dados.marcador || null,
         submarcador: dados.submarcador || null,
@@ -7579,6 +7625,7 @@ carregando ? (
               naPlanning
               somenteLeitura={!podeEditar}
               entregas={p.entregas ?? []}
+              contatosFocais={p.contatos_focais ?? []}
               reunioes={p.reunioes ?? []}
               onVincular={vincularReuniao}
               // A reunião mora na ficha: o chip abre o projeto já na aba de

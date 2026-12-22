@@ -12,13 +12,15 @@
 
 import type React from 'react';
 import { createPortal } from 'react-dom';
-import { IconExternal, IconUser, IconX } from './icons';
+import { IconExternal, IconX } from './icons';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
 import { TextoRico } from './TextoRico';
 import { ChipReuniao } from './VinculoReuniao';
 import { dia } from '../lib/datas';
 import { ContaAnimada } from './ContaAnimada';
+import { contatosPorNome, PontosFocaisComContato } from './ContatosFocais';
+import type { ContatoFocal } from '../lib/pontosFocais';
 
 /** O que este modal precisa saber de uma entrega. Estrutural de propósito: o
  *  `Entrega` da tela de Projetos serve sem conversão, e este arquivo não passa
@@ -59,8 +61,10 @@ export interface ReuniaoDaEntrega {
 const fmtData = (v: string | null) => dia(v, '');
 
 export function EntregaModal({
-  entrega, cor, icone, avatares, tarefas, reunioes, onAbrirReuniao, onAbrirTarefa, onFechar,
+  entrega, cor, icone, avatares, tarefas, reunioes, onAbrirReuniao, onAbrirTarefa, onFechar, contatos = [],
 }: {
+  /** O contato dos pontos focais, guardado no projeto. */
+  contatos?: ContatoFocal[];
   entrega: EntregaAberta;
   /** A cor da etapa, que pinta a marca e o andamento. */
   cor: string;
@@ -119,9 +123,8 @@ export function EntregaModal({
           {!!entrega.pontos_focais?.length && (
             <div className="gravacao-bloco">
               <p className="gravacao-secao">{entrega.pontos_focais.length === 1 ? 'Ponto focal' : 'Pontos focais'}</p>
-              <p className="entrega-focais" style={{ margin: 0 }}>
-                <IconUser size={12} /> <b>{entrega.pontos_focais.join(', ')}</b>
-              </p>
+              <PontosFocaisComContato nomes={entrega.pontos_focais} contatos={contatosPorNome(contatos)}
+                rotulo={false} estilo={{ margin: 0 }} />
             </div>
           )}
 
