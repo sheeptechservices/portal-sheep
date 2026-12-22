@@ -2482,6 +2482,15 @@ async function migrarSchema(db: Client) {
     await ddl(`CREATE INDEX IF NOT EXISTS idx_tarefa_eventos
                ON tarefa_eventos (tarefa_id, id DESC)`);
   } catch { /* índice já existe */ }
+  // As trocas de etapa, sem o resto do diário. A listagem de projetos, o
+  // inbox e o diário do dia pedem só `campo = 'status'` (o inbox, dos últimos
+  // 30 dias), e sem este índice cada pedido lia o diário inteiro - toda
+  // alteração de todo campo de toda tarefa. Com o inbox de cada aba aberta
+  // indo ao servidor a cada minuto, era isso que estourava a cota de leitura.
+  try {
+    await ddl(`CREATE INDEX IF NOT EXISTS idx_tarefa_eventos_campo
+               ON tarefa_eventos (campo, criado_em)`);
+  } catch { /* índice já existe */ }
 
   await ddl(`
     -- Comentário da tarefa. \`pai_id\` nulo abre uma conversa; preenchido é
@@ -2524,6 +2533,15 @@ async function migrarSchema(db: Client) {
     await ddl(`CREATE INDEX IF NOT EXISTS idx_tarefa_comentarios
                ON tarefa_comentarios (tarefa_id, id)`);
   } catch { /* índice já existe */ }
+  // O inbox pergunta pelos comentários de uma pessoa (quem reagiu ao que ela
+  // escreveu) e pelas respostas a eles (pelo pai). Sem os dois índices, cada
+  // pergunta lia todos os comentários.
+  try {
+    await ddl(`CREATE INDEX IF NOT EXISTS idx_tarefa_comentarios_autor
+               ON tarefa_comentarios (usuario_id, criado_em)`);
+    await ddl(`CREATE INDEX IF NOT EXISTS idx_tarefa_comentarios_pai
+               ON tarefa_comentarios (pai_id)`);
+  } catch { /* índice já existe */ }
 
   await ddl(`
     -- Quem foi marcado num comentário. Tabela própria, e não só o texto: é por
@@ -2535,6 +2553,11 @@ async function migrarSchema(db: Client) {
       PRIMARY KEY (comentario_id, usuario_id)
     )
   `);
+  // A chave começa pelo comentário; "onde me citaram" começa pela pessoa.
+  try {
+    await ddl(`CREATE INDEX IF NOT EXISTS idx_mencoes_usuario
+               ON tarefa_comentario_mencoes (usuario_id)`);
+  } catch { /* índice já existe */ }
 
   await ddl(`
     -- O joinha num comentário: quem concordou, e quando. Um por pessoa - a
@@ -3008,6 +3031,8 @@ async function migrarSchema(db: Client) {
     `CREATE INDEX IF NOT EXISTS idx_tarefa_etapa_ordem ON tarefa_status_configs (ordem)`,
     `CREATE INDEX IF NOT EXISTS idx_tarefa_etiqueta_ordem ON tarefa_etiquetas (ordem)`,
     `CREATE INDEX IF NOT EXISTS idx_tarefa_entrega ON projeto_tarefas (entrega_id)`,
+    // Os pedidos do cliente no inbox: as tarefas dos últimos 30 dias, pela data.
+    `CREATE INDEX IF NOT EXISTS idx_tarefa_criada ON projeto_tarefas (criado_em)`,
     `CREATE INDEX IF NOT EXISTS idx_evidencia_entrega ON entrega_evidencias (entrega_id)`,
     `CREATE INDEX IF NOT EXISTS idx_projeto_acesso ON projeto_acessos (projeto_id)`,
     // Autoria. A tela de Perfil filtra por pessoa (`autor_id`, `criado_por_id`,
