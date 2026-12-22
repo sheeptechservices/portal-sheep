@@ -2055,7 +2055,15 @@ function EditorEntrega({
       <div className="form-group">
         <label className="form-label" htmlFor="entrega-focais">Pontos focais</label>
         <CampoPontosFocais id="entrega-focais" valor={pontosFocais} sugestoes={focais}
-          onChange={setPontosFocais} />
+          onChange={setPontosFocais}
+          // O contato acompanha a pessoa: com o nome corrigido, o WhatsApp e o
+          // e-mail já preenchidos seguem no nome novo. O nome antigo continua
+          // com o dele, que outra entrega pode estar usando.
+          onRenomear={(antigo, novo) => setContatos(c => {
+            const deAntes = c[chaveDoNome(antigo)];
+            if (!deAntes || c[chaveDoNome(novo)]?.whatsapp || c[chaveDoNome(novo)]?.email) return c;
+            return { ...c, [chaveDoNome(novo)]: deAntes };
+          })} />
         <CamposDeContatoFocal nomes={pontosFocais} valor={contatos}
           onChange={v => { setContatos(v); setErros({}); }} />
         {erros.contatos && <p className="form-error">{erros.contatos}</p>}
