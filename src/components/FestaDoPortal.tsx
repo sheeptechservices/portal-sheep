@@ -20,7 +20,8 @@ import { festaAtual, TAREFA_CONCLUIDA, type Festa } from '../lib/festas';
 import { SESSAO } from '../lib/sessao';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { useFecharNoFundo } from '../lib/useFecharNoFundo';
-import { DESENHO_DA_LOGO, VINHETA } from './desenhosDaFesta';
+import { DESENHO_DA_LOGO, VINHETA } from '../lib/desenhosDaFesta';
+import { useFestaNaAba } from '../lib/avisoNaAba';
 
 const reduzido = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const cor = (nome: string) => getComputedStyle(document.documentElement).getPropertyValue(nome).trim();
@@ -46,9 +47,10 @@ export function useFesta(): Festa | null {
 
 /** Liga a data no documento enquanto o portal está montado, e revê o
  *  calendário de meia em meia hora: quem deixa a aba aberta na virada do dia
- *  vê a data entrar e sair sem recarregar. */
+ *  vê a data entrar e sair sem recarregar. O ícone da aba vai junto. */
 export function useFestaNoDocumento(): Festa | null {
   const festa = useFesta();
+  useFestaNaAba(festa);
   useEffect(() => {
     const html = document.documentElement;
     if (festa) html.dataset.festa = festa; else delete html.dataset.festa;

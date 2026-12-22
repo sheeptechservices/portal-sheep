@@ -17,7 +17,7 @@
 //  Texto SVG pronto, montado uma vez ao carregar: são desenhos fixos, e gerar
 //  os raios e as agulhas por conta sai mais curto que escrevê-los à mão.
 // ─────────────────────────────────────────────────────────────────────────────
-import type { Festa } from '../lib/festas';
+import type { Festa } from './festas';
 
 // Os fogos do Ano Novo, desenhados por conta: raios que cedem à gravidade,
 // rastro de pontos que somem na ponta, um anel de traços curtos por dentro,
