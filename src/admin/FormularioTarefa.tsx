@@ -1310,7 +1310,9 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
               deixando um vão até os botões. */}
           <div style={{ flex: 1, minWidth: 0 }}>
             <p className="painel-rotulo">
-              {rascunho.id ? (embutida ? `Tarefa #${rascunho.id}` : 'Tarefa') : 'Nova tarefa'}
+              {/* O número é o mesmo do link copiado: é por ele que a tarefa é
+                  citada em conversa, então fica à vista nas duas formas da ficha. */}
+              {rascunho.id ? `Tarefa #${rascunho.id}` : 'Nova tarefa'}
             </p>
             {/* O título é editado onde ele é lido, e não num campo lá embaixo.
                 Cresce em várias linhas quando é comprido: cortar com reticências
