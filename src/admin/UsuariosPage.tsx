@@ -636,7 +636,9 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
       <div>
         <p className="admin-section-title">Contas</p>
         <div className="admin-table-wrap">
-          <table className="admin-table">
+          {/* No celular cada linha vira um cartão: o `data-rotulo` é o nome da
+              coluna, que lá aparece em cima de cada dado. */}
+          <table className="admin-table usuarios-tabela">
             <thead>
               <tr>
                 <th>Pessoa</th>
@@ -664,7 +666,7 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
                     onKeyDown={e => {
                       if (e.key === 'Enter' && e.target === e.currentTarget) setFichaDe(u.id);
                     }}>
-                    <td>
+                    <td className="usuarios-celula-pessoa">
                       <span className="usuarios-pessoa">
                         <Avatar nome={u.nome} foto={u.foto_url} />
                         <span className="usuarios-pessoa-nome">
@@ -699,7 +701,7 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
                       </span>
                     </td>
                     <td className="usuarios-email">{u.email}</td>
-                    <td>
+                    <td data-rotulo="Papel">
                       {dono || !podeMexer ? (
                         <span className="usuarios-papel-fixo"
                           title={dono
@@ -716,7 +718,7 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
                         />
                       )}
                     </td>
-                    <td>
+                    <td data-rotulo="Acesso à IA">
                       {/* Vale também para a linha do admin: ligar a IA em si
                           mesmo não tranca ninguém fora, diferente do papel. */}
                       {podeMexer ? (
@@ -727,12 +729,12 @@ export default function UsuariosPage({ token, abrir, onAberto }: {
                         <span className="usuarios-papel-fixo">{u.ia ? 'Ligada' : 'Desligada'}</span>
                       )}
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
+                    <td data-rotulo="Último acesso" style={{ whiteSpace: 'nowrap' }}>
                       {formatarData(u.ultimo_acesso)}{' '}
                       <span className="perfil-relativo">{tempoRelativo(u.ultimo_acesso)}</span>
                     </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{formatarData(u.criado_em)}</td>
-                    <td>
+                    <td data-rotulo="Primeiro acesso" style={{ whiteSpace: 'nowrap' }}>{formatarData(u.criado_em)}</td>
+                    <td className="usuarios-celula-acesso">
                       <span className="usuarios-acesso">
                         <span className={`usuarios-situacao${u.ativo ? ' ativa' : ''}`}>
                           {u.ativo ? 'Ativo' : 'Sem acesso'}

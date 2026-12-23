@@ -27168,3 +27168,71 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 }
 .lista-de-bancos > .select-criar { position: sticky; bottom: -6px; z-index: 1; background: var(--white); }
 .lista-de-bancos > .select-criar:hover:not(:disabled), .lista-de-bancos > .select-criar:focus-visible { background: var(--bg); }
+
+/* Usuários no celular: cada pessoa é um cartão, e não uma linha de sete colunas
+   rolando de lado. Nome e e-mail em cima, os dados em duas colunas com o nome
+   de cada um, e os botões no pé, do tamanho do dedo. */
+@media (max-width: 768px) {
+  .admin-table-wrap table.admin-table.usuarios-tabela { display: block; min-width: 0; }
+  .usuarios-tabela tbody { display: block; }
+  /* Some da vista e continua para o leitor de tela. */
+  .usuarios-tabela thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .admin-table.usuarios-tabela tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 14px 12px;
+    padding: 16px;
+    border-bottom: 1px solid var(--gray3);
+  }
+  .admin-table.usuarios-tabela tbody tr:last-child { border-bottom: none; }
+  .admin-table.usuarios-tabela tbody td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .admin-table.usuarios-tabela tbody td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    display: block;
+    margin-bottom: 6px;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: .07em;
+    color: var(--gray2);
+  }
+  .admin-table.usuarios-tabela tbody .usuarios-celula-pessoa,
+  .admin-table.usuarios-tabela tbody .usuarios-email,
+  .admin-table.usuarios-tabela tbody .usuarios-celula-acesso { grid-column: 1 / -1; }
+
+  .usuarios-tabela .usuarios-pessoa { align-items: flex-start; gap: 12px; }
+  .usuarios-tabela .usuarios-avatar { width: 38px; height: 38px; margin-bottom: -14px; font-size: 13px; }
+  .usuarios-tabela .usuarios-pessoa-nome { min-height: 24px; padding-bottom: 4px; font-size: 15px; }
+  /* O e-mail logo abaixo do nome, na mesma margem: os dois são a identidade. */
+  .admin-table.usuarios-tabela tbody .usuarios-email {
+    margin-top: -14px;
+    padding-left: 50px;
+    font-size: 13px;
+    color: var(--gray);
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+  /* A data e o "há 3h" em linhas próprias: juntos passam da meia tela. */
+  .usuarios-tabela .perfil-relativo { display: block; margin: 2px 0 0; }
+
+  .usuarios-tabela .usuarios-papel-fixo { margin: 8px 0; }
+  .usuarios-tabela .usuarios-select { width: 100%; height: 42px; font-size: 14px; }
+  .usuarios-tabela .chave { min-height: 42px; padding: 4px 12px 4px 0; }
+  .usuarios-tabela .chave-trilho { transform: scale(1.2); transform-origin: left center; }
+
+  .usuarios-tabela .usuarios-acesso { flex-wrap: wrap; }
+  .usuarios-tabela .usuarios-situacao { margin-right: auto; }
+  .usuarios-tabela .usuarios-btn-acesso { min-height: 40px; padding: 4px 14px; font-size: 13px; }
+}
