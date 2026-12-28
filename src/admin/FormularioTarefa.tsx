@@ -1165,11 +1165,14 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   const jaTinha = useRef<string[]>(rascunho.etiquetas);
   useEffect(() => { jaTinha.current = rascunho.etiquetas; }, [rascunho.id]);
 
-  /** As que acabaram de entrar e pedem comentário. */
-  const pedemComentario = rascunho.etiquetas.filter(nome => (
-    !jaTinha.current.includes(nome)
-    && !!etiquetas.find(e => e.nome === nome)?.exige_comentario
-  ));
+  /** As que acabaram de entrar e pedem comentário. A que bloqueia pede sempre,
+   *  como o servidor: o motivo é o que o cliente lê na visão executiva. */
+  const pedemComentario = rascunho.etiquetas.filter(nome => {
+    const e = etiquetas.find(x => x.nome === nome);
+    return !jaTinha.current.includes(nome) && (!!e?.exige_comentario || !!e?.bloqueia);
+  });
+  /** Entre elas, alguma trava a entrega: o texto vai aparecer para o cliente. */
+  const comentarioVaiAoCliente = pedemComentario.some(nome => !!etiquetas.find(e => e.nome === nome)?.bloqueia);
   /** A descrição em modo de escrita. Fora dele, o texto aparece formatado - é o
    *  que faz a marcação valer a pena para quem lê. */
   const [editandoDesc, setEditandoDesc] = useState(false);
@@ -1647,14 +1650,19 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                 <textarea id="comentario-etiqueta" className="form-input" rows={2}
                   value={rascunho.comentario_etiqueta ?? ''}
                   onChange={e => set('comentario_etiqueta', e.target.value)}
-                  placeholder="O que aconteceu, em uma ou duas linhas" />
+                  placeholder={comentarioVaiAoCliente
+                    ? 'O que falta para seguir, em uma ou duas linhas. O cliente lê este texto.'
+                    : 'O que aconteceu, em uma ou duas linhas'} />
                 {pedemComentario.length > 0 && !(rascunho.comentario_etiqueta ?? '').trim() ? (
                   <p className="form-error" style={{ marginTop: 4 }}>
                     A tarefa só volta a gravar depois desta explicação.
                   </p>
                 ) : (
                   <p className="form-hint" style={{ marginTop: 4 }}>
-                    Entra na conversa da tarefa, com o seu nome.
+                    {/* Quem escreve precisa saber que o cliente vai ler. */}
+                    {comentarioVaiAoCliente
+                      ? 'Entra na conversa da tarefa, com o seu nome, e aparece para o cliente na visão executiva como o motivo do bloqueio.'
+                      : 'Entra na conversa da tarefa, com o seu nome.'}
                   </p>
                 )}
               </div>

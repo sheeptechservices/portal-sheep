@@ -3170,7 +3170,16 @@ interface EtiquetaTarefa {
   exige_comentario: number;
   mover_para: string | null;
   atribuir_para: string | null;
+  /** Só na que bloqueia: de quem a entrega fica esperando. É o que a visão
+   *  executiva diz ao cliente. Nulo conta como do time. */
+  pendencia: Pendencia | null;
 }
+
+type Pendencia = 'cliente' | 'time' | 'terceiros';
+/** As três respostas, na ordem em que se pergunta "está esperando quem?". */
+const PENDENCIA_ROTULO: [Pendencia, string][] = [
+  ['cliente', 'O cliente'], ['terceiros', 'Parceiro ou fornecedor'], ['time', 'O time da Sheep'],
+];
 
 /** Escolha múltipla dos papéis que enxergam a etiqueta, no formato dos outros
  *  botões da linha. Nada marcado é "todo mundo": obrigar a marcar os seis para
@@ -3322,26 +3331,32 @@ function RegraDaEtiqueta({ etiqueta, etapas, pessoas, onMudar }: {
   const dropRef = useRef<HTMLDivElement>(null);
   const LARGURA = 250;
 
-  const temRegra = !!etiqueta.exige_comentario || !!etiqueta.mover_para || !!etiqueta.atribuir_para;
+  // A que bloqueia pede o motivo sempre: é o texto que o cliente lê na visão
+  // executiva. O servidor cobra do mesmo jeito, marcada ou não.
+  const bloqueia = !!etiqueta.bloqueia;
+  const pedeComentario = bloqueia || !!etiqueta.exige_comentario;
+  const temRegra = pedeComentario || !!etiqueta.mover_para || !!etiqueta.atribuir_para;
+  const espera = PENDENCIA_ROTULO.find(([p]) => p === (etiqueta.pendencia ?? 'time'))![1];
   const partes = [
     etiqueta.mover_para ? `move para "${etiqueta.mover_para}"` : null,
     etiqueta.atribuir_para
       ? `atribui a ${pessoas.find(p => p.id === etiqueta.atribuir_para)?.nome ?? 'alguém'}`
       : null,
-    etiqueta.exige_comentario ? 'pede comentário' : null,
+    pedeComentario ? 'pede comentário' : null,
+    bloqueia ? `espera ${espera.toLocaleLowerCase('pt-BR')}` : null,
   ].filter(Boolean);
 
   const medir = useCallback(() => {
     const r = triggerRef.current!.getBoundingClientRect();
     // Alto o bastante para caber as três seções; passando da janela, abre para
     // cima, como os outros menus da casa.
-    const altura = Math.min(360, 120 + (etapas.length + pessoas.length) * 30);
+    const altura = Math.min(360, 120 + (etapas.length + pessoas.length + (bloqueia ? 4 : 0)) * 30);
     const paraCima = window.innerHeight - r.bottom - 8 < altura && r.top > altura;
     return {
       top: paraCima ? Math.max(8, r.top - altura - 4) : r.bottom + 4,
       left: Math.max(8, Math.min(r.right - LARGURA, window.innerWidth - LARGURA - 8)),
     };
-  }, [etapas.length, pessoas.length]);
+  }, [etapas.length, pessoas.length, bloqueia]);
 
   useEffect(() => {
     if (!aberto) return;
@@ -3386,8 +3401,24 @@ function RegraDaEtiqueta({ etiqueta, etapas, pessoas, onMudar }: {
           style={{ top: pos.top, left: pos.left, width: LARGURA, zIndex: 10050,
             maxHeight: 360, overflowY: 'auto' }}>
           <p className="menu-rotulo">Ao aplicar a etiqueta</p>
-          {opcao('Pedir um comentário', !!etiqueta.exige_comentario,
+          {bloqueia ? (
+            // Na que bloqueia não se desliga: o motivo é o que a visão
+            // executiva mostra ao cliente, na dica da pendência.
+            <button type="button" className="agrupar-opcao marcada" disabled
+              title="Sempre ligado na etiqueta de bloqueio: o motivo aparece para o cliente na visão executiva">
+              <span>Pedir um comentário<span className="select-opcao-descricao">Sempre, porque trava a entrega. O cliente lê o motivo na visão executiva.</span></span>
+              <span className="agrupar-marca"><IconCheck size={12} /></span>
+            </button>
+          ) : opcao('Pedir um comentário', !!etiqueta.exige_comentario,
             () => onMudar({ exige_comentario: etiqueta.exige_comentario ? 0 : 1 }))}
+
+          {/* De quem a entrega fica esperando: é o lado que a visão executiva
+              diz ao cliente, para a cobrança saber a quem ir. */}
+          {bloqueia && <>
+            <p className="menu-rotulo">A entrega fica esperando</p>
+            {PENDENCIA_ROTULO.map(([p, rotulo]) => opcao(rotulo, (etiqueta.pendencia ?? 'time') === p,
+              () => onMudar({ pendencia: p })))}
+          </>}
 
           <p className="menu-rotulo">Mover para a etapa</p>
           {opcao('Não mover', !etiqueta.mover_para, () => onMudar({ mover_para: null }))}
@@ -3467,7 +3498,7 @@ function EtiquetaTarefaRow({
       action: 'update_tarefa_etiqueta', id: etiqueta.id,
       nome: nova.nome, cor: nova.cor, descricao: nova.descricao ?? '', papeis: nova.papeis,
       exige_comentario: nova.exige_comentario, mover_para: nova.mover_para,
-      atribuir_para: nova.atribuir_para,
+      atribuir_para: nova.atribuir_para, pendencia: nova.pendencia,
     });
     if (r?.error) {
       onUpdate(etiqueta);
@@ -3489,6 +3520,7 @@ function EtiquetaTarefaRow({
       exige_comentario: etiqueta.exige_comentario,
       mover_para: etiqueta.mover_para,
       atribuir_para: etiqueta.atribuir_para,
+      pendencia: etiqueta.pendencia,
     });
     if (r?.error) {
       toast('error', 'Não foi possível salvar', r.error);
@@ -3608,7 +3640,7 @@ function EtiquetaTarefaRow({
 
           <button className="status-action-btn"
             title={etiqueta.bloqueia
-              ? 'Trava a entrega: enquanto uma tarefa aberta tiver esta etiqueta, a entrega dela aparece como bloqueada'
+              ? 'Trava a entrega: enquanto uma tarefa aberta tiver esta etiqueta, a entrega dela aparece como bloqueada. Pede o motivo ao ser posta, e o cliente o lê na visão executiva'
               : 'Marcar como etiqueta de bloqueio'}
             aria-pressed={!!etiqueta.bloqueia}
             style={etiqueta.bloqueia ? { color: 'var(--red)', background: 'rgba(217,48,37,0.1)' } : {}}

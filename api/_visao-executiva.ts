@@ -5,6 +5,8 @@
 //  entrega, o quanto já foi feito, em que status ela está e quando chega. Aqui sai
 //  isso, entrega por entrega, sem tarefa nem conversa. O único nome que sai é o
 //  do ponto focal, que é gente do próprio cliente; quem executa aqui não aparece.
+//  Da tarefa, só sai o motivo escrito ao pôr uma etiqueta de bloqueio, que o
+//  formulário avisa que o cliente vai ler.
 //
 //  Ligar a visão e separar em abas são escolhas do projeto, na ficha
 //  (`projetos.visao_executiva`): por padrão ela nem aparece no link, e ligada
@@ -20,7 +22,10 @@
 //  cliente não entra em conta nenhuma.
 // ─────────────────────────────────────────────────────────────────────────────
 import type { Client } from '@libsql/client';
-import { etapasDeTarefa, progressoDaEntrega, statusDeduzido } from './_entregas.js';
+import {
+  chaveDoMotivo, etapasDeTarefa, pendenciaDaEntrega, progressoDaEntrega, statusDeduzido,
+  type MotivosGravados, type PendenciaDaEntrega,
+} from './_entregas.js';
 import { lerPontosFocais } from '../src/lib/pontosFocais.js';
 
 /** Por onde as entregas se separam em abas, e como cada aba se chama. */
@@ -91,6 +96,10 @@ export interface EntregaExecutiva {
   /** Quem responde pela entrega do lado do cliente. */
   pontos_focais: string[];
   tarefas: { total: number; feitas: number };
+  /** Com quem a entrega está agora e por quê. Nulo na validada. Os motivos de
+   *  bloqueio são o texto que o time escreveu ao pôr a etiqueta, e é só isso
+   *  que sai da tarefa: nem título, nem quem escreveu. */
+  pendencia: PendenciaDaEntrega | null;
 }
 
 const DO_PROJETO = `(t.projeto_id = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(t.projetos, '[]')) jp WHERE jp.value = ?))`;
@@ -115,7 +124,7 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
   entregas: EntregaExecutiva[];
   atualizado_em: string;
 }> {
-  const [etapas, entregas, tarefas, projeto] = await Promise.all([
+  const [etapas, entregas, tarefas, projeto, motivos] = await Promise.all([
     etapasDeTarefa(db),
     db.execute({
       sql: `SELECT id, titulo, descricao, marcador, submarcador, status, prazo, prioridade, ordem,
@@ -125,13 +134,26 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
       args: [projetoId],
     }),
     db.execute({
-      sql: `SELECT t.status, t.prioridade, t.etiquetas, t.entrega_id, t.entregas
+      sql: `SELECT t.id, t.status, t.prioridade, t.etiquetas, t.entrega_id, t.entregas
             FROM projeto_tarefas t
             WHERE ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0`,
       args: [projetoId, projetoId],
     }),
     db.execute({ sql: 'SELECT visao_executiva FROM projetos WHERE id = ?', args: [projetoId] }),
+    // Os motivos de bloqueio das tarefas do projeto. A tabela nasce na garantia
+    // do esquema, que o painel do cliente não roda: logo depois do deploy ela
+    // pode não existir, e a visão segue sem motivo em vez de cair.
+    db.execute({
+      sql: `SELECT m.tarefa_id, m.etiqueta, m.texto, m.criado_em
+            FROM tarefa_motivos_bloqueio m JOIN projeto_tarefas t ON t.id = m.tarefa_id
+            WHERE ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0`,
+      args: [projetoId, projetoId],
+    }).catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
+  const gravados: MotivosGravados = new Map(motivos.rows.map(m => [
+    chaveDoMotivo(m.tarefa_id, String(m.etiqueta)),
+    { texto: String(m.texto ?? '').trim(), criado_em: m.criado_em != null ? String(m.criado_em) : null },
+  ]));
   const config = lerConfigDaVisao(projeto.rows[0]?.visao_executiva);
   const agrupamento: Agrupamento | null = config.agrupar ? { agrupar: config.agrupar, rotulo: config.rotulo } : null;
 
@@ -167,6 +189,7 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
       prioridade: e.prioridade != null ? Number(e.prioridade) : null,
       pontos_focais: lerPontosFocais(e.pontos_focais),
       tarefas: { total: validas.length, feitas },
+      pendencia: pendenciaDaEntrega(status, daEntrega, etapas, gravados),
     };
   });
 

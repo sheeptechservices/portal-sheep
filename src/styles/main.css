@@ -26792,6 +26792,33 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 /* O ponto focal, um nome por linha. Com a coluna a mais, a tabela pede mais
    largura antes de rolar, senão ela sai do título e da descrição. */
 .ve-tabela.com-focal { min-width: 1060px; }
+/* Com quem está: mais uma coluna, mais largura antes de rolar. */
+.ve-tabela.com-pendencia { min-width: 1060px; }
+.ve-tabela.com-focal.com-pendencia { min-width: 1200px; }
+
+/* Com quem está a entrega, um chip por lado. O que espera o cliente leva a
+   tinta do amarelo, que é o que ele precisa ver primeiro; os outros, neutros. */
+.ve-col-com { white-space: nowrap; }
+.ve-com-lista { display: inline-flex; flex-wrap: wrap; gap: 4px; border-radius: var(--radius-pill); cursor: help; }
+.ve-com-lista:focus-visible { outline: none; background: var(--gray4); }
+.ve-com {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: var(--radius-pill);
+  font-size: 12px; font-weight: 700; white-space: nowrap;
+  background: var(--sup-etiqueta); color: var(--gray);
+}
+.ve-com-cliente {
+  color: var(--yellow-tinta);
+  background: color-mix(in srgb, var(--yellow-tinta) 14%, transparent);
+}
+.ve-com-terceiros { color: var(--texto-forte); }
+/* Os motivos, na dica e no modal: de quem, o texto, e desde quando. */
+.ve-motivos { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ve-motivos li { display: flex; flex-direction: column; gap: 2px; }
+.ve-motivo-de { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--gray2); }
+.ve-motivo-texto { font-size: 12.5px; line-height: 1.5; color: var(--black); white-space: pre-line; overflow-wrap: anywhere; }
+.ve-motivo-desde { font-size: 11.5px; color: var(--gray2); }
+.ve-modal-resumo .ve-motivos { margin-top: 4px; }
 .ve-col-focal { min-width: 130px; max-width: 190px; line-height: 1.4; }
 .ve-focal { display: block; font-weight: 600; color: var(--texto-forte); }
 .ve-modal-resumo > .ve-modal-largo { grid-column: 1 / -1; }

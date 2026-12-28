@@ -24,6 +24,21 @@ export interface EtapasDeTarefa {
   /** Etiquetas que travam a entrega. Vêm junto porque quem deduz o estado de
    *  uma entrega precisa das duas listas ao mesmo tempo. */
   bloqueio: Set<string>;
+  /** De quem cada etiqueta de bloqueio espera: é o que a visão executiva diz
+   *  ao cliente. A etiqueta sem a escolha conta como do time. */
+  pendencia: Map<string, Pendencia>;
+}
+
+/** Com quem está a pendência de uma entrega: com o cliente (uma informação,
+ *  um acesso, uma decisão, a validação), com o time da casa ou com um
+ *  parceiro ou fornecedor. Combinado com a 3SA em 11/12/2026, para a cobrança
+ *  saber a quem ir. */
+export const PENDENCIAS = ['cliente', 'time', 'terceiros'] as const;
+export type Pendencia = typeof PENDENCIAS[number];
+
+/** Lê o que está gravado; o que não for um dos três é do time. */
+export function lerPendencia(v: unknown): Pendencia {
+  return (PENDENCIAS as readonly string[]).includes(String(v)) ? (String(v) as Pendencia) : 'time';
 }
 
 /** Usada quando a tabela ainda não foi semeada, e como valor de partida da
@@ -38,7 +53,10 @@ export const ETAPAS_TAREFA_PADRAO: { nome: string; cor: string; entrada: boolean
 export async function etapasDeTarefa(db: Client): Promise<EtapasDeTarefa> {
   const [r, etq] = await Promise.all([
     db.execute('SELECT nome, is_entrada, is_conclusao, is_excluded FROM tarefa_status_configs WHERE ativo = 1 ORDER BY ordem, id'),
-    db.execute('SELECT nome FROM tarefa_etiquetas WHERE ativo = 1 AND bloqueia = 1'),
+    // `*`, e não a lista de colunas: o painel do cliente lê isto sem passar
+    // pela garantia do esquema, e logo depois do deploy `pendencia` pode ainda
+    // não existir. Nomeá-la derrubaria a visão até alguém abrir o portal.
+    db.execute('SELECT * FROM tarefa_etiquetas WHERE ativo = 1 AND bloqueia = 1'),
   ]);
   const linhas = r.rows.length ? r.rows : ETAPAS_TAREFA_PADRAO.map(e => ({
     nome: e.nome, is_entrada: e.entrada ? 1 : 0, is_conclusao: e.conclusao ? 1 : 0, is_excluded: 0,
@@ -53,8 +71,19 @@ export async function etapasDeTarefa(db: Client): Promise<EtapasDeTarefa> {
     bloqueio: new Set(etq.rows.length
       ? etq.rows.map(l => String(l.nome))
       : ETIQUETAS_TAREFA_PADRAO.filter(e => e.bloqueia).map(e => e.nome)),
+    pendencia: new Map(etq.rows.length
+      ? etq.rows.map(l => [String(l.nome), lerPendencia(l.pendencia)])
+      : ETIQUETAS_TAREFA_PADRAO.filter(e => e.bloqueia).map(e => [e.nome, lerPendencia(e.pendencia)])),
   };
 }
+
+/** A etiqueta do bloqueio que espera o cliente. Nasceu em 12/2026, separada
+ *  do "bloqueio externo", que antes juntava cliente, parceiro e fornecedor. */
+export const ETIQUETA_AGUARDANDO_CLIENTE = 'dev-pm: aguardando cliente';
+/** O que o "bloqueio externo" passou a querer dizer, sem o cliente. */
+export const ETIQUETA_EXTERNO_DESCRICAO = 'Depende de parceiro ou fornecedor.';
+/** O texto de antes, para a migração só trocar o que ninguém reescreveu. */
+export const ETIQUETA_EXTERNO_DESCRICAO_ANTIGA = 'Depende de cliente, parceiro ou fornecedor.';
 
 /** As etiquetas com que o sistema nasce. Depois disso quem manda é a tabela
  *  `tarefa_etiquetas`, editável em Configurações > Etapas > Tarefas.
@@ -62,13 +91,20 @@ export async function etapasDeTarefa(db: Client): Promise<EtapasDeTarefa> {
  *  `bloqueia` não é decoração: enquanto uma tarefa aberta carrega uma dessas, a
  *  entrega a que ela pende aparece como bloqueada. O impedimento é uma
  *  circunstância da tarefa, não o lugar dela no fluxo, e por isso é etiqueta e
- *  não etapa. */
-export const ETIQUETAS_TAREFA_PADRAO = [
+ *  não etapa. Toda etiqueta que bloqueia pede o motivo ao ser posta, e diz de
+ *  quem a entrega espera (`pendencia`): os dois aparecem para o cliente. */
+export const ETIQUETAS_TAREFA_PADRAO: {
+  nome: string; cor: string; bloqueia: boolean; papeis: string[]; descricao: string;
+  pendencia?: Pendencia;
+}[] = [
   { nome: 'dev-pm: bloqueio externo', cor: '#D93025', bloqueia: true,
-    papeis: ['Gestor', 'Dev'],
-    descricao: 'Depende de cliente, parceiro ou fornecedor.' },
+    papeis: ['Gestor', 'Dev'], pendencia: 'terceiros',
+    descricao: ETIQUETA_EXTERNO_DESCRICAO },
+  { nome: ETIQUETA_AGUARDANDO_CLIENTE, cor: '#C2410C', bloqueia: true,
+    papeis: ['Gestor', 'Dev'], pendencia: 'cliente',
+    descricao: 'Depende de informação, acesso, decisão ou validação do cliente.' },
   { nome: 'dev-pm: bloqueio interno', cor: '#D93025', bloqueia: true,
-    papeis: ['Gestor', 'Dev'],
+    papeis: ['Gestor', 'Dev'], pendencia: 'time',
     descricao: 'Depende da Sheep ou de outro card.' },
   { nome: 'pm: bug', cor: '#D93025', bloqueia: false,
     papeis: ['Gestor', 'Analista'],
@@ -86,7 +122,7 @@ export const ETIQUETAS_TAREFA_PADRAO = [
     papeis: ['Gestor', 'Analista'],
     descricao: 'Pedido fora do escopo acordado no documento de requisitos.' },
   { nome: 'qa: bloqueado', cor: '#C2410C', bloqueia: true,
-    papeis: ['Gestor', 'QA'],
+    papeis: ['Gestor', 'QA'], pendencia: 'terceiros',
     descricao: 'Não foi possível testar por causa externa.' },
   { nome: 'qa: reprovado', cor: '#D93025', bloqueia: false,
     papeis: ['Gestor', 'QA'],
@@ -113,6 +149,61 @@ export function statusDeduzido(tarefasTodas: Record<string, any>[], etapas: Etap
   const comecou = tarefas.some(t => String(t.status) !== etapas.entrada);
   return comecou ? 'Em andamento' : 'Planejada';
 }
+
+/** Um motivo de espera, como o cliente lê: de quem se espera e, no bloqueio,
+ *  o que foi escrito ao pôr a etiqueta. */
+export interface MotivoDaPendencia {
+  de: Pendencia;
+  /** `validacao`: a entrega está com o cliente para testar e aceitar.
+   *  `bloqueio`: uma tarefa aberta carrega etiqueta que trava. */
+  tipo: 'validacao' | 'bloqueio';
+  /** O comentário do bloqueio; vazio quando ele nasceu antes de a regra pedir. */
+  texto: string;
+  /** Quando o motivo foi escrito, só o dia. */
+  desde: string | null;
+}
+
+export interface PendenciaDaEntrega {
+  /** Os lados com que a entrega está, na ordem de quem cobra primeiro. */
+  com: Pendencia[];
+  motivos: MotivoDaPendencia[];
+}
+
+/** O comentário gravado ao pôr uma etiqueta de bloqueio, pela chave
+ *  `tarefa|etiqueta`, como sai da tabela `tarefa_motivos_bloqueio`. */
+export type MotivosGravados = Map<string, { texto: string; criado_em: string | null }>;
+export const chaveDoMotivo = (tarefaId: unknown, etiqueta: string) => `${Number(tarefaId)}|${etiqueta}`;
+
+/** Com quem está a entrega agora. Validada e cancelada não esperam ninguém.
+ *  Cada etiqueta de bloqueio numa tarefa aberta é um motivo, do lado que a
+ *  etiqueta diz; a entregue espera a validação do cliente; e sem nada disso
+ *  quem está com ela é o time, que é quem a faz andar. */
+export function pendenciaDaEntrega(
+  status: string, tarefasTodas: Record<string, any>[], etapas: EtapasDeTarefa, gravados: MotivosGravados,
+): PendenciaDaEntrega | null {
+  if (status === 'Validada' || status === 'Cancelada') return null;
+  const motivos: MotivoDaPendencia[] = [];
+  const abertas = tarefasTodas.filter(t => !etapas.desconsideradas.has(String(t.status))
+    && !etapas.conclusivas.has(String(t.status)));
+  for (const t of abertas) {
+    let etq: string[] = [];
+    try { etq = JSON.parse(String(t.etiquetas ?? '[]')); } catch { /* sem etiqueta */ }
+    for (const e of etq) {
+      if (!etapas.bloqueio.has(e)) continue;
+      const g = gravados.get(chaveDoMotivo(t.id, e));
+      motivos.push({
+        de: etapas.pendencia.get(e) ?? 'time', tipo: 'bloqueio',
+        texto: g?.texto ?? '', desde: g?.criado_em ? g.criado_em.slice(0, 10) : null,
+      });
+    }
+  }
+  if (status === 'Entregue') motivos.unshift({ de: 'cliente', tipo: 'validacao', texto: '', desde: null });
+  const com = PENDENCIAS_NA_ORDEM.filter(p => motivos.some(m => m.de === p));
+  return { com: com.length ? com : ['time'], motivos };
+}
+/** Quem cobra lê primeiro o que é do cliente, depois o de fora, e o do time
+ *  por último. */
+const PENDENCIAS_NA_ORDEM: Pendencia[] = ['cliente', 'terceiros', 'time'];
 
 /** Percentual de uma entrega: fração das tarefas dela que foram concluídas.
  *  Entrega sem tarefa não tem como medir e vale 0.

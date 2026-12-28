@@ -11,7 +11,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { IconCalendario, IconClipboard, IconSearch, IconX } from '../components/icons';
+import { IconBuilding, IconCalendario, IconClipboard, IconOvelha, IconSearch, IconUser, IconX } from '../components/icons';
 import { semAcento } from '../lib/texto';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { DicaTopo, useDicaRica } from '../components/DicaRica';
@@ -42,7 +42,31 @@ interface Entrega {
   /** Quem responde pela entrega do lado do cliente. */
   pontos_focais: string[];
   tarefas: { total: number; feitas: number };
+  /** Com quem a entrega está e por quê. Nulo na validada; ausente na resposta
+   *  guardada de antes do campo. */
+  pendencia?: Pendencia | null;
 }
+
+type Lado = 'cliente' | 'time' | 'terceiros';
+interface Pendencia {
+  com: Lado[];
+  motivos: { de: Lado; tipo: 'validacao' | 'bloqueio'; texto: string; desde: string | null }[];
+}
+
+/** Cada lado, como o cliente lê. "Vocês" porque quem abre a tela é o cliente. */
+const LADO: Record<Lado, { rotulo: string; dica: string; Icone: typeof IconUser }> = {
+  cliente: { rotulo: 'Com vocês', dica: 'Aguardando vocês', Icone: IconUser },
+  terceiros: { rotulo: 'Com terceiros', dica: 'Aguardando parceiro ou fornecedor', Icone: IconBuilding },
+  time: { rotulo: 'Com o time', dica: 'Com o time da Sheep', Icone: IconOvelha },
+};
+/** O lado na ordem de quem cobra primeiro, para ordenar a coluna. */
+const ORDEM_DO_LADO: Lado[] = ['cliente', 'terceiros', 'time'];
+
+/** O que dizer de cada motivo. A validação é sempre a mesma frase; o bloqueio
+ *  é o texto que o time escreveu, e o que nasceu antes da regra diz isso. */
+const textoDoMotivo = (m: Pendencia['motivos'][number]) => (m.tipo === 'validacao'
+  ? 'Testar e validar a entrega. Ela chega a 100% com o aceite de vocês.'
+  : m.texto || 'Bloqueada, sem o motivo registrado.');
 
 /** O status de cada linha, com o nome dos cartões de cima no singular. A
  *  triagem conta como planejamento, como no cartão. Marco e cor vêm da lista
@@ -78,7 +102,7 @@ const STATUS_DO_CARTAO: Record<string, string[]> = {
 };
 
 /** As colunas que ordenam. `num` é a ordem da casa, a de partida. */
-type Coluna = 'num' | 'titulo' | 'descricao' | 'focal' | 'prioridade' | 'progresso' | 'status' | 'prazo';
+type Coluna = 'num' | 'titulo' | 'descricao' | 'focal' | 'prioridade' | 'progresso' | 'status' | 'com' | 'prazo';
 const ORDEM_PADRAO: OrdemDaTabela<Coluna> = { col: 'num', dir: 'asc' };
 /** O status na ordem do fluxo, e não do alfabeto. */
 const FLUXO = ['Triagem', 'Planejada', 'Em andamento', 'Bloqueada', 'Entregue', 'Validada', 'Cancelada'];
@@ -208,6 +232,8 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     prioridade: e => e.prioridade,
     progresso: e => e.progresso,
     status: e => { const i = FLUXO.indexOf(e.status); return i < 0 ? FLUXO.length : i; },
+    // O primeiro lado manda: o que está com vocês vem antes do resto.
+    com: e => (e.pendencia?.com.length ? ORDEM_DO_LADO.indexOf(e.pendencia.com[0]) : null),
     prazo: e => e.prazo,
   };
   // A busca recorta só a tabela: os cartões e as abas continuam dizendo o
@@ -217,6 +243,9 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   const achadas = !q ? base : base.filter(e => semAcento([
     e.titulo, e.descricao, e.grupo, e.detalhe, ...focaisDe(e),
     (STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada']).rotulo,
+    // "com vocês" acha o que espera o cliente; o motivo também conta.
+    ...(e.pendencia?.com ?? []).flatMap(l => [LADO[l].rotulo, LADO[l].dica]),
+    ...(e.pendencia?.motivos ?? []).map(textoDoMotivo),
   ].join(' ')).includes(q));
   const aberta = abertaId != null ? doGrupo.find(e => e.id === abertaId) ?? (entregas.find(e => e.id === abertaId) ?? null) : null;
   const sinal = ordem.dir === 'asc' ? 1 : -1;
@@ -231,6 +260,8 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   // A coluna de ponto focal só existe no projeto que usa o campo: sem nenhum
   // nome, seria uma coluna inteira de traços.
   const comFocal = entregas.some(e => focaisDe(e).length > 0);
+  // A coluna de com quem está só some na resposta guardada de antes do campo.
+  const comPendencia = entregas.some(e => e.pendencia !== undefined);
   const quantasEm = (g: string) => g === TODAS ? entregas.length : entregas.filter(e => (e.grupo || OUTROS) === g).length;
   // Em "Todas", as linhas se misturam: o nome do grupo vai sob o título, para
   // saber de quem é cada entrega.
@@ -304,7 +335,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
           )}
         </div>
         <div className="ve-tabela-caixa">
-          <table className={`ve-tabela${comFocal ? ' com-focal' : ''}`}>
+          <table className={`ve-tabela${comFocal ? ' com-focal' : ''}${comPendencia ? ' com-pendencia' : ''}`}>
             <thead>
               <tr>
                 <ThOrdem col="num" ordem={ordem} onOrdenar={ordenarPor}>#</ThOrdem>
@@ -314,6 +345,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
                 <ThOrdem col="prioridade" ordem={ordem} onOrdenar={ordenarPor}>Priorização</ThOrdem>
                 <ThOrdem col="progresso" ordem={ordem} onOrdenar={ordenarPor}>Progresso</ThOrdem>
                 <ThOrdem col="status" ordem={ordem} onOrdenar={ordenarPor}>Status</ThOrdem>
+                {comPendencia && <ThOrdem col="com" ordem={ordem} onOrdenar={ordenarPor}>Com quem está</ThOrdem>}
                 <ThOrdem col="prazo" ordem={ordem} onOrdenar={ordenarPor}>Entrega prevista</ThOrdem>
               </tr>
             </thead>
@@ -339,13 +371,14 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
                     <td><Prioridade e={e} /></td>
                     <td><Progresso e={e} /></td>
                     <td><Status e={e} /></td>
+                    {comPendencia && <td className="ve-col-com"><ComQuem e={e} /></td>}
                     <td className={`ve-col-prazo${atrasada(e) ? ' atrasada' : ''}`}><Prazo e={e} /></td>
                   </tr>
                 );
               })}
               {!ordenadas.length && (
                 <tr className="ve-sem-resultado">
-                  <td colSpan={comFocal ? 8 : 7}>
+                  <td colSpan={7 + (comFocal ? 1 : 0) + (comPendencia ? 1 : 0)}>
                     {q ? <>Nenhuma entrega encontrada para "{busca.trim()}".</> : 'Nenhuma entrega com esse status aqui.'}
                   </td>
                 </tr>
@@ -415,6 +448,49 @@ function Progresso({ e }: { e: Entrega }) {
   );
 }
 
+/** Com quem a entrega está, num chip por lado, e o porquê na dica: o motivo
+ *  que o time escreveu ao travar, ou o pedido de validação. Combinado com a
+ *  3SA em 11/12/2026, para a cobrança saber a quem ir. */
+function ComQuem({ e }: { e: Entrega }) {
+  const p = e.pendencia;
+  const { gatilho, dica } = useDicaRica<HTMLSpanElement>(() => p && (
+    <>
+      <DicaTopo rotulo="Com quem está" valor={p.com.map(l => LADO[l].dica).join(' e ')} />
+      <MotivosDaPendencia p={p} />
+    </>
+  ), { largura: 300 });
+  if (!p) return <span className="ve-vazio" title="Validada: não espera ninguém">-</span>;
+  return (
+    // Focável, para a dica abrir também pelo teclado; o clique segue para a
+    // linha, que abre a entrega.
+    <span className="ve-com-lista" tabIndex={0} {...gatilho}>
+      {dica}
+      {p.com.map(l => {
+        const { Icone, rotulo } = LADO[l];
+        return <span key={l} className={`ve-com ve-com-${l}`}><Icone size={13} /> {rotulo}</span>;
+      })}
+    </span>
+  );
+}
+
+/** Os motivos, um por linha, com o dia em que foram escritos. A mesma lista
+ *  na dica da tabela e no modal da entrega. */
+function MotivosDaPendencia({ p }: { p: Pendencia }) {
+  return (
+    <ul className="ve-motivos">
+      {p.motivos.length ? p.motivos.map((m, i) => (
+        <li key={i}>
+          <span className="ve-motivo-de">{LADO[m.de].dica}</span>
+          <span className="ve-motivo-texto">{textoDoMotivo(m)}</span>
+          {m.desde && <span className="ve-motivo-desde">Desde {dia(m.desde)}</span>}
+        </li>
+      )) : (
+        <li><span className="ve-motivo-texto">O time está trabalhando nela.</span></li>
+      )}
+    </ul>
+  );
+}
+
 function Prazo({ e }: { e: Entrega }) {
   return e.prazo
     ? <><IconCalendario size={14} /> {dia(e.prazo)}</>
@@ -479,6 +555,21 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
               <div className="ve-modal-largo">
                 <dt>{focaisDe(e).length === 1 ? 'Ponto focal' : 'Pontos focais'}</dt>
                 <dd>{focaisDe(e).join(', ')}</dd>
+              </div>
+            )}
+            {/* No modal o motivo fica à vista, sem precisar passar o mouse. */}
+            {e.pendencia && (
+              <div className="ve-modal-largo">
+                <dt>Com quem está</dt>
+                <dd>
+                  <span className="ve-com-lista">
+                    {e.pendencia.com.map(l => {
+                      const { Icone, rotulo } = LADO[l];
+                      return <span key={l} className={`ve-com ve-com-${l}`}><Icone size={13} /> {rotulo}</span>;
+                    })}
+                  </span>
+                  <MotivosDaPendencia p={e.pendencia} />
+                </dd>
               </div>
             )}
           </dl>

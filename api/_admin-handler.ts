@@ -51,7 +51,8 @@ import {
 import { FINALIDADES, type Finalidade } from '../src/lib/privacidade.js';
 import {
   ETAPAS_TAREFA_PADRAO, ETIQUETAS_TAREFA_PADRAO, etapasDeTarefa, progressoDaEntrega,
-  statusDeduzido, type EtapasDeTarefa,
+  statusDeduzido, type EtapasDeTarefa, ETIQUETA_AGUARDANDO_CLIENTE, ETIQUETA_EXTERNO_DESCRICAO,
+  ETIQUETA_EXTERNO_DESCRICAO_ANTIGA, PENDENCIAS,
 } from './_entregas.js';
 import {
   emailAdmin, ehEmailAdmin, ordemPapel, papelEfetivo, podeGerenciarUsuarios, podeVerUsuarios,
@@ -825,6 +826,9 @@ function regraDoCorpo(body: any) {
     exige_comentario: body?.exige_comentario ? 1 : 0,
     mover_para: String(body?.mover_para ?? '').trim() || null,
     atribuir_para: String(body?.atribuir_para ?? '').trim() || null,
+    // De quem a etiqueta de bloqueio espera. Fora dos três, nulo, que conta
+    // como do time.
+    pendencia: (PENDENCIAS as readonly string[]).includes(String(body?.pendencia)) ? String(body.pendencia) : null,
   };
 }
 
@@ -852,6 +856,11 @@ async function reescreverEtiqueta(db: Client, antigo: string, novo: string | nul
     });
     tocadas++;
   }
+  // O motivo do bloqueio é guardado pelo nome da etiqueta, então segue o mesmo
+  // caminho: muda de nome com ela, ou sai junto.
+  await db.execute(novo === null
+    ? { sql: 'DELETE FROM tarefa_motivos_bloqueio WHERE etiqueta = ?', args: [antigo] }
+    : { sql: 'UPDATE tarefa_motivos_bloqueio SET etiqueta = ? WHERE etiqueta = ?', args: [novo, antigo] });
   return tocadas;
 }
 
@@ -2356,6 +2365,25 @@ async function migrarSchema(db: Client) {
   try { await ddl(`ALTER TABLE tarefa_etiquetas ADD COLUMN exige_comentario INTEGER NOT NULL DEFAULT 0`); } catch { /* já existe */ }
   try { await ddl(`ALTER TABLE tarefa_etiquetas ADD COLUMN mover_para TEXT`); } catch { /* já existe */ }
   try { await ddl(`ALTER TABLE tarefa_etiquetas ADD COLUMN atribuir_para TEXT`); } catch { /* já existe */ }
+  // De quem a etiqueta de bloqueio espera: cliente, time ou terceiros. Só vale
+  // nas que bloqueiam; nulo conta como do time (`lerPendencia`).
+  try { await ddl(`ALTER TABLE tarefa_etiquetas ADD COLUMN pendencia TEXT`); } catch { /* já existe */ }
+
+  await ddl(`
+    -- O motivo escrito ao pôr uma etiqueta de bloqueio numa tarefa, um por par
+    -- tarefa e etiqueta. O mesmo texto entra na conversa da tarefa; aqui ele
+    -- mora à parte porque o cliente o lê na visão executiva, e garimpar a
+    -- conversa atrás do "[etiqueta]" quebraria no primeiro comentário editado.
+    CREATE TABLE IF NOT EXISTS tarefa_motivos_bloqueio (
+      tarefa_id  INTEGER NOT NULL,
+      etiqueta   TEXT NOT NULL,
+      texto      TEXT NOT NULL,
+      autor_id   TEXT,
+      autor_nome TEXT,
+      criado_em  TEXT NOT NULL,
+      PRIMARY KEY (tarefa_id, etiqueta)
+    )
+  `);
 
   // A coluna chegou depois da tabela.
   try {
@@ -2388,11 +2416,47 @@ async function migrarSchema(db: Client) {
   if (Number(cntEtiqueta.rows[0].c) === 0) {
     for (const [i, e] of ETIQUETAS_TAREFA_PADRAO.entries()) {
       await db.execute({
-        sql: `INSERT INTO tarefa_etiquetas (nome, cor, descricao, ordem, bloqueia, papeis)
-              VALUES (?,?,?,?,?,?)`,
-        args: [e.nome, e.cor, e.descricao, i + 1, e.bloqueia ? 1 : 0, JSON.stringify(e.papeis)],
+        sql: `INSERT INTO tarefa_etiquetas (nome, cor, descricao, ordem, bloqueia, papeis, pendencia)
+              VALUES (?,?,?,?,?,?,?)`,
+        args: [e.nome, e.cor, e.descricao, i + 1, e.bloqueia ? 1 : 0, JSON.stringify(e.papeis), e.pendencia ?? null],
       });
     }
+  }
+
+  // Uma vez só, marcada no `app_config`: a pendência das etiquetas que já
+  // existiam, a etiqueta nova do cliente e o "bloqueio externo" sem o cliente
+  // na descrição. Marcada porque a etiqueta nova não pode voltar sozinha
+  // depois de alguém a excluir, e porque o `ddl` não diz se a coluna acabou de
+  // nascer.
+  const MIGRACAO_PENDENCIA = 'migracao.etiquetas_pendencia';
+  const pendenciaFeita = await db.execute({ sql: 'SELECT 1 FROM app_config WHERE chave = ?', args: [MIGRACAO_PENDENCIA] });
+  if (!pendenciaFeita.rows[0]) {
+    const externo = await db.execute({
+      sql: 'SELECT ordem FROM tarefa_etiquetas WHERE ativo = 1 AND nome = ?', args: ['dev-pm: bloqueio externo'],
+    });
+    const jaTem = await db.execute({
+      sql: 'SELECT 1 FROM tarefa_etiquetas WHERE ativo = 1 AND nome = ?', args: [ETIQUETA_AGUARDANDO_CLIENTE],
+    });
+    const nova = ETIQUETAS_TAREFA_PADRAO.find(e => e.nome === ETIQUETA_AGUARDANDO_CLIENTE)!;
+    await db.batch([
+      ...ETIQUETAS_TAREFA_PADRAO.filter(e => e.pendencia).map(e => ({
+        sql: 'UPDATE tarefa_etiquetas SET pendencia = ? WHERE nome = ? AND pendencia IS NULL',
+        args: [e.pendencia!, e.nome] as never[],
+      })),
+      {
+        sql: 'UPDATE tarefa_etiquetas SET descricao = ? WHERE nome = ? AND descricao = ?',
+        args: [ETIQUETA_EXTERNO_DESCRICAO, 'dev-pm: bloqueio externo', ETIQUETA_EXTERNO_DESCRICAO_ANTIGA] as never[],
+      },
+      // Logo depois do "bloqueio externo" na lista: a ordem empata e o id,
+      // maior, a põe em seguida.
+      ...(jaTem.rows[0] ? [] : [{
+        sql: `INSERT INTO tarefa_etiquetas (nome, cor, descricao, ordem, bloqueia, papeis, pendencia)
+              VALUES (?,?,?,?,1,?,?)`,
+        args: [nova.nome, nova.cor, nova.descricao, Number(externo.rows[0]?.ordem ?? 999),
+          JSON.stringify(nova.papeis), 'cliente'] as never[],
+      }]),
+      { sql: 'INSERT OR IGNORE INTO app_config (chave, valor) VALUES (?, ?)', args: [MIGRACAO_PENDENCIA, '1'] as never[] },
+    ], 'write');
   }
 
   await ddl(`
@@ -8842,16 +8906,24 @@ function faltaEmProjeto(p: any): string | null {
       // A regra de fluxo das etiquetas que acabaram de entrar. Uma consulta só,
       // e nenhuma quando ninguém etiquetou nada agora.
       const regras = postas.length === 0 ? [] : (await db.execute({
-        sql: `SELECT nome, exige_comentario, mover_para, atribuir_para
+        sql: `SELECT nome, exige_comentario, mover_para, atribuir_para, bloqueia
               FROM tarefa_etiquetas
               WHERE ativo = 1 AND nome IN (${postas.map(() => '?').join(',')})`,
         args: postas,
       })).rows;
 
       // Comentário exigido é uma condição para gravar, e não um aviso depois:
-      // a tarefa não muda de mão sem a explicação que a regra pede.
+      // a tarefa não muda de mão sem a explicação que a regra pede. A etiqueta
+      // que bloqueia pede sempre, marcada ou não: o motivo é o que o cliente lê
+      // na visão executiva, e entrega travada sem porquê não diz a quem cobrar.
       const comentarioRegra = String(t.comentario_etiqueta ?? '').trim();
-      const cobram = regras.filter(r => Number(r.exige_comentario) === 1).map(r => String(r.nome));
+      const cobram = regras
+        .filter(r => Number(r.exige_comentario) === 1 || Number(r.bloqueia) === 1)
+        .map(r => String(r.nome));
+      const travam = regras.filter(r => Number(r.bloqueia) === 1).map(r => String(r.nome));
+      // A etiqueta que saiu leva o motivo junto. Só quando a lista veio: a
+      // gravação que não manda etiquetas não está tirando nenhuma.
+      const tiradas = Array.isArray(t.etiquetas) ? antesEtiquetas.filter(e => !listaEtiquetas.includes(e)) : [];
       if (cobram.length > 0 && !comentarioRegra) {
         return {
           status: 400,
@@ -9134,14 +9206,39 @@ function faltaEmProjeto(p: any): string | null {
      // essa condição, a tela que grava sozinha reenviaria o mesmo texto a cada
      // alteração seguinte e a conversa encheria de cópias.
       const alvoComentario = novaId ?? Number(t.id);
-      if (comentarioRegra && cobram.length > 0 && Number.isFinite(alvoComentario)) {
-        await db.execute({
-          sql: `INSERT INTO tarefa_comentarios (tarefa_id, pai_id, usuario_id, usuario_nome, texto, criado_em)
-                VALUES (?,?,?,?,?,?)`,
-          args: [alvoComentario, null, autorId, autorNome,
-            `${cobram.map(e => `[${e}]`).join(' ')} ${comentarioRegra}`.trim(),
-            new Date().toISOString()],
-        });
+      if (Number.isFinite(alvoComentario)) {
+        const agora = new Date().toISOString();
+        const escritas: { sql: string; args: never[] }[] = [];
+        if (comentarioRegra && cobram.length > 0) {
+          escritas.push({
+            sql: `INSERT INTO tarefa_comentarios (tarefa_id, pai_id, usuario_id, usuario_nome, texto, criado_em)
+                  VALUES (?,?,?,?,?,?)`,
+            args: [alvoComentario, null, autorId, autorNome,
+              `${cobram.map(e => `[${e}]`).join(' ')} ${comentarioRegra}`.trim(), agora] as never[],
+          });
+        }
+        // O motivo do bloqueio também mora à parte, por tarefa e etiqueta: é de
+        // lá que a visão executiva o lê, sem garimpar a conversa. Pôr de novo a
+        // mesma etiqueta troca o motivo pelo novo.
+        if (comentarioRegra) {
+          for (const e of travam) {
+            escritas.push({
+              sql: `INSERT INTO tarefa_motivos_bloqueio (tarefa_id, etiqueta, texto, autor_id, autor_nome, criado_em)
+                    VALUES (?,?,?,?,?,?)
+                    ON CONFLICT(tarefa_id, etiqueta) DO UPDATE SET texto = excluded.texto,
+                      autor_id = excluded.autor_id, autor_nome = excluded.autor_nome, criado_em = excluded.criado_em`,
+              args: [alvoComentario, e, comentarioRegra, autorId, autorNome, agora] as never[],
+            });
+          }
+        }
+        if (tiradas.length) {
+          escritas.push({
+            sql: `DELETE FROM tarefa_motivos_bloqueio WHERE tarefa_id = ? AND etiqueta IN (${tiradas.map(() => '?').join(',')})`,
+            args: [alvoComentario, ...tiradas] as never[],
+          });
+        }
+        // Numa ida só: comentário, motivo e limpeza vão juntos ou não vão.
+        if (escritas.length) await db.batch(escritas, 'write');
       }
       // O responsável volta junto porque a regra da etiqueta pode tê-lo trocado
       // sem que a tela soubesse: sem isto o card mostraria o dono antigo até a
@@ -13033,11 +13130,11 @@ function faltaEmProjeto(p: any): string | null {
       const r = await db.execute({
         sql: `INSERT INTO tarefa_etiquetas
                 (nome, cor, descricao, ordem, ativo, bloqueia, papeis,
-                 exige_comentario, mover_para, atribuir_para)
-              VALUES (?,?,?,?,1,?,?,?,?,?)`,
+                 exige_comentario, mover_para, atribuir_para, pendencia)
+              VALUES (?,?,?,?,1,?,?,?,?,?,?)`,
         args: [nome, cor, descricao, ordem, body.bloqueia ? 1 : 0,
           JSON.stringify(Array.isArray(body.papeis) ? body.papeis : []),
-          regra.exige_comentario, regra.mover_para, regra.atribuir_para],
+          regra.exige_comentario, regra.mover_para, regra.atribuir_para, regra.pendencia],
       });
       return {
         status: 200,
@@ -13069,11 +13166,13 @@ function faltaEmProjeto(p: any): string | null {
       await db.execute({
         sql: `UPDATE tarefa_etiquetas
               SET nome = ?, cor = ?, descricao = ?, papeis = ?,
-                  exige_comentario = ?, mover_para = ?, atribuir_para = ?
+                  exige_comentario = ?, mover_para = ?, atribuir_para = ?,
+                  -- Quem não manda a pendência não está mexendo nela.
+                  pendencia = COALESCE(?, pendencia)
               WHERE id = ?`,
         args: [nome, String(body.cor ?? '#6E6F69'), String(body.descricao ?? '').trim() || null,
           JSON.stringify(Array.isArray(body.papeis) ? body.papeis : []),
-          regra.exige_comentario, regra.mover_para, regra.atribuir_para, body.id],
+          regra.exige_comentario, regra.mover_para, regra.atribuir_para, regra.pendencia, body.id],
       });
       const tocadas = nome !== antigo ? await reescreverEtiqueta(db, antigo, nome) : 0;
       return { status: 200, body: { ok: true, tocadas } };
