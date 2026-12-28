@@ -858,10 +858,39 @@ async function reescreverEtiqueta(db: Client, antigo: string, novo: string | nul
   }
   // O motivo do bloqueio é guardado pelo nome da etiqueta, então segue o mesmo
   // caminho: muda de nome com ela, ou sai junto.
-  await db.execute(novo === null
-    ? { sql: 'DELETE FROM tarefa_motivos_bloqueio WHERE etiqueta = ?', args: [antigo] }
-    : { sql: 'UPDATE tarefa_motivos_bloqueio SET etiqueta = ? WHERE etiqueta = ?', args: [novo, antigo] });
+  await db.batch(['tarefa_motivos_bloqueio', 'tarefa_motivo_anexos'].map(tabela => (novo === null
+    ? { sql: `DELETE FROM ${tabela} WHERE etiqueta = ?`, args: [antigo] }
+    : { sql: `UPDATE ${tabela} SET etiqueta = ? WHERE etiqueta = ?`, args: [novo, antigo] })), 'write');
   return tocadas;
+}
+
+/** O motivo de cada etiqueta de bloqueio de uma tarefa, com o autor e os
+ *  anexos (sem o conteúdo, que vem pela prévia). Leitura da ficha e resposta
+ *  das ações do motivo. */
+async function motivosDaTarefa(db: Client, tarefaId: number) {
+  const [m, a] = await Promise.all([
+    db.execute({
+      sql: `SELECT m.etiqueta, m.texto, m.autor_id, m.autor_nome, m.criado_em, m.editado_em, u.foto_url
+            FROM tarefa_motivos_bloqueio m LEFT JOIN usuarios u ON u.id = m.autor_id
+            WHERE m.tarefa_id = ?`,
+      args: [tarefaId],
+    }),
+    db.execute({
+      sql: 'SELECT id, etiqueta, nome, tipo, tamanho FROM tarefa_motivo_anexos WHERE tarefa_id = ? ORDER BY id',
+      args: [tarefaId],
+    }),
+  ]);
+  return Object.fromEntries(m.rows.map(r => [String(r.etiqueta), {
+    texto: String(r.texto ?? ''),
+    autor_id: r.autor_id != null ? String(r.autor_id) : null,
+    autor_nome: r.autor_nome != null ? String(r.autor_nome) : null,
+    foto_url: r.foto_url != null ? String(r.foto_url) : null,
+    criado_em: r.criado_em != null ? String(r.criado_em) : null,
+    editado_em: r.editado_em != null ? String(r.editado_em) : null,
+    anexos: a.rows.filter(x => String(x.etiqueta) === String(r.etiqueta)).map(x => ({
+      id: Number(x.id), nome: String(x.nome), tipo: String(x.tipo), tamanho: Number(x.tamanho),
+    })),
+  }]));
 }
 
 /** Recalcula o progresso do projeto a partir das entregas. É a razão de o campo
@@ -2384,6 +2413,26 @@ async function migrarSchema(db: Client) {
       PRIMARY KEY (tarefa_id, etiqueta)
     )
   `);
+  // O motivo é um comentário único da etiqueta: tem autor, e só ele edita.
+  try { await ddl(`ALTER TABLE tarefa_motivos_bloqueio ADD COLUMN editado_em TEXT`); } catch { /* já existe */ }
+  await ddl(`
+    -- Os anexos do motivo de bloqueio: prints e arquivos que mostram o que
+    -- falta. Presos à tarefa e à etiqueta, como o motivo, e vistos pelo cliente
+    -- na visão executiva. Em base64, como os anexos de comentário.
+    CREATE TABLE IF NOT EXISTS tarefa_motivo_anexos (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      tarefa_id  INTEGER NOT NULL,
+      etiqueta   TEXT NOT NULL,
+      nome       TEXT NOT NULL,
+      tipo       TEXT NOT NULL,
+      tamanho    INTEGER NOT NULL,
+      base64     TEXT NOT NULL,
+      criado_em  TEXT NOT NULL
+    )
+  `);
+  try {
+    await ddl(`CREATE INDEX IF NOT EXISTS idx_tarefa_motivo_anexos ON tarefa_motivo_anexos (tarefa_id, etiqueta)`);
+  } catch { /* índice já existe */ }
 
   // A coluna chegou depois da tabela.
   try {
@@ -6184,8 +6233,8 @@ async function despacharAdminData(
 
     // O passo a passo da tarefa. Leitura: mora aqui, com o resto do que a tela
     // busca ao abrir uma tarefa.
-    // O motivo de cada etiqueta de bloqueio da tarefa, para a ficha mostrar ao
-    // lado da etiqueta. Com o mesmo corte do passo a passo.
+    // O motivo de cada etiqueta de bloqueio da tarefa, com autor e anexos,
+    // para a ficha mostrar ao lado da etiqueta. Com o corte do passo a passo.
     if (action === 'tarefa_motivos_bloqueio') {
       const tarefaId = Number(query.get('id') ?? 0);
       if (!Number.isFinite(tarefaId) || tarefaId <= 0) {
@@ -6193,19 +6242,20 @@ async function despacharAdminData(
       }
       const barrado = await guardaDaEquipe(db, usuario, tarefaId, 'tarefa');
       if (barrado) return barrado;
+      return { status: 200, body: { motivos: await motivosDaTarefa(db, tarefaId) } };
+    }
+
+    // O arquivo de um anexo do motivo, para a prévia e para baixar.
+    if (action === 'tarefa_motivo_anexo_base64') {
+      const id = Number(query.get('id'));
+      if (!Number.isFinite(id)) return { status: 400, body: { error: 'id inválido.' } };
       const r = await db.execute({
-        sql: 'SELECT etiqueta, texto, autor_nome, criado_em FROM tarefa_motivos_bloqueio WHERE tarefa_id = ?',
-        args: [tarefaId],
+        sql: 'SELECT tarefa_id, nome, tipo, base64 FROM tarefa_motivo_anexos WHERE id = ?', args: [id],
       });
-      return {
-        status: 200,
-        body: {
-          motivos: Object.fromEntries(r.rows.map(m => [String(m.etiqueta), {
-            texto: String(m.texto ?? ''), autor_nome: m.autor_nome != null ? String(m.autor_nome) : null,
-            criado_em: m.criado_em != null ? String(m.criado_em) : null,
-          }])),
-        },
-      };
+      if (!r.rows[0]) return { status: 404, body: { error: 'Anexo não encontrado.' } };
+      const barrado = await guardaDaEquipe(db, usuario, r.rows[0].tarefa_id, 'tarefa');
+      if (barrado) return barrado;
+      return { status: 200, body: { nome: r.rows[0].nome, tipo: r.rows[0].tipo, base64: r.rows[0].base64 } };
     }
 
     if (action === 'tarefa_subtarefas') {
@@ -8948,8 +8998,19 @@ function faltaEmProjeto(p: any): string | null {
         ? Object.fromEntries(Object.entries(t.motivos_bloqueio as Record<string, unknown>)
           .map(([k, v]) => [String(k), String(v ?? '').trim()]))
         : {};
-      const motivoDe = (e: string) => motivosPedidos[e] || comentarioRegra;
       const travam = regras.filter(r => Number(r.bloqueia) === 1).map(r => String(r.nome));
+      // O motivo já publicado vale: a ficha o publica antes, pelo botão de
+      // enviar (`publicar_motivo_bloqueio`), e só então a gravação leva a
+      // etiqueta. Quem não publica antes (o conector) manda o texto junto.
+      const motivosAntes = t.id && (travam.length || Object.keys(motivosPedidos).length)
+        ? await db.execute({
+          sql: 'SELECT etiqueta, texto, autor_id FROM tarefa_motivos_bloqueio WHERE tarefa_id = ?', args: [t.id],
+        })
+        : { rows: [] as Record<string, unknown>[] };
+      const gravadoAntes = new Map(motivosAntes.rows.map(m => [String(m.etiqueta), {
+        texto: String(m.texto ?? ''), autor_id: m.autor_id != null ? String(m.autor_id) : null,
+      }]));
+      const motivoDe = (e: string) => gravadoAntes.get(e)?.texto || motivosPedidos[e] || comentarioRegra;
       // A conversa recebe só o comentário das que pedem explicação e não
       // travam; o motivo do bloqueio tem lugar próprio.
       const cobram = regras
@@ -8972,23 +9033,19 @@ function faltaEmProjeto(p: any): string | null {
           },
         };
       }
-      // O motivo trocado de uma etiqueta de bloqueio que a tarefa já carregava:
-      // só o que mudou, para o "desde" não andar a cada gravação da ficha.
+      // O motivo trocado pelo conector, de uma etiqueta que a tarefa já
+      // carregava: só o do próprio autor, como na ficha, e só se mudou, para o
+      // "desde" não andar a cada gravação.
       const jaTravam = Object.keys(motivosPedidos).filter(e => motivosPedidos[e]
-        && listaEtiquetas.includes(e) && antesEtiquetas.includes(e));
-      const [travaDeVerdade, motivosAntes] = t.id && jaTravam.length
-        ? await Promise.all([
-          db.execute({
-            sql: `SELECT nome FROM tarefa_etiquetas WHERE ativo = 1 AND bloqueia = 1
-                  AND nome IN (${jaTravam.map(() => '?').join(',')})`,
-            args: jaTravam,
-          }),
-          db.execute({ sql: 'SELECT etiqueta, texto FROM tarefa_motivos_bloqueio WHERE tarefa_id = ?', args: [t.id] }),
-        ])
-        : [{ rows: [] }, { rows: [] }];
-      const gravadoAntes = new Map(motivosAntes.rows.map(m => [String(m.etiqueta), String(m.texto ?? '')]));
-      const motivosTrocados = travaDeVerdade.rows.map(r => String(r.nome))
-        .filter(e => gravadoAntes.get(e) !== motivosPedidos[e]);
+        && listaEtiquetas.includes(e) && antesEtiquetas.includes(e)
+        && gravadoAntes.get(e)?.autor_id === autorId && gravadoAntes.get(e)?.texto !== motivosPedidos[e]);
+      const motivosTrocados = jaTravam.length
+        ? (await db.execute({
+          sql: `SELECT nome FROM tarefa_etiquetas WHERE ativo = 1 AND bloqueia = 1
+                AND nome IN (${jaTravam.map(() => '?').join(',')})`,
+          args: jaTravam,
+        })).rows.map(r => String(r.nome))
+        : [];
 
       // Mover e atribuir: a última etiqueta posta vence, porque foi o gesto mais
       // recente de quem estava editando.
@@ -9272,26 +9329,31 @@ function faltaEmProjeto(p: any): string | null {
           });
         }
         // O motivo do bloqueio mora na etiqueta, por tarefa: é de lá que a
-        // ficha o mostra ao lado da etiqueta e a visão executiva o lê. Não
-        // entra na conversa. Pôr de novo a etiqueta, ou reescrever o motivo,
-        // troca o texto pelo novo.
-        for (const [e, texto] of [
-          ...travam.map(e => [e, motivoDe(e)] as const),
-          ...motivosTrocados.map(e => [e, motivosPedidos[e]] as const),
-        ]) {
+        // ficha o mostra ao lado dela e a visão executiva o lê. Não entra na
+        // conversa. O que já foi publicado pela ficha não é tocado aqui; o que
+        // veio junto (o conector) nasce agora, com o autor desta gravação.
+        for (const e of travam.filter(x => !gravadoAntes.has(x))) {
           escritas.push({
             sql: `INSERT INTO tarefa_motivos_bloqueio (tarefa_id, etiqueta, texto, autor_id, autor_nome, criado_em)
-                  VALUES (?,?,?,?,?,?)
-                  ON CONFLICT(tarefa_id, etiqueta) DO UPDATE SET texto = excluded.texto,
-                    autor_id = excluded.autor_id, autor_nome = excluded.autor_nome, criado_em = excluded.criado_em`,
-            args: [alvoComentario, e, texto, autorId, autorNome, agora] as never[],
+                  VALUES (?,?,?,?,?,?) ON CONFLICT(tarefa_id, etiqueta) DO NOTHING`,
+            args: [alvoComentario, e, motivoDe(e), autorId, autorNome, agora] as never[],
           });
         }
-        if (tiradas.length) {
+        for (const e of motivosTrocados) {
           escritas.push({
-            sql: `DELETE FROM tarefa_motivos_bloqueio WHERE tarefa_id = ? AND etiqueta IN (${tiradas.map(() => '?').join(',')})`,
-            args: [alvoComentario, ...tiradas] as never[],
+            sql: `UPDATE tarefa_motivos_bloqueio SET texto = ?, editado_em = ?
+                  WHERE tarefa_id = ? AND etiqueta = ? AND autor_id IS ?`,
+            args: [motivosPedidos[e], agora, alvoComentario, e, autorId] as never[],
           });
+        }
+        // A etiqueta que saiu leva o motivo e os anexos dele.
+        if (tiradas.length) {
+          for (const tabela of ['tarefa_motivos_bloqueio', 'tarefa_motivo_anexos']) {
+            escritas.push({
+              sql: `DELETE FROM ${tabela} WHERE tarefa_id = ? AND etiqueta IN (${tiradas.map(() => '?').join(',')})`,
+              args: [alvoComentario, ...tiradas] as never[],
+            });
+          }
         }
         // Numa ida só: comentário, motivo e limpeza vão juntos ou não vão.
         if (escritas.length) await db.batch(escritas, 'write');
@@ -9673,6 +9735,104 @@ function faltaEmProjeto(p: any): string | null {
 
     /** Um anexo de comentário, sozinho. Devolve o id com que o comentário vai
      *  buscá-lo. */
+    // ── O motivo de uma etiqueta de bloqueio ────────────────────────────────
+    // Um comentário só por etiqueta, sem respostas: quem escreve publica pelo
+    // botão (a ficha confirma antes que o cliente vai ver), e só o autor
+    // edita e exclui. Os anexos sobem antes pela mesma área de espera dos
+    // comentários, e chegam aqui pelos ids.
+    if (action === 'publicar_motivo_bloqueio' || action === 'editar_motivo_bloqueio'
+      || action === 'excluir_motivo_bloqueio') {
+      const tarefaId = Number(body?.tarefa_id);
+      const etiqueta = String(body?.etiqueta ?? '').trim();
+      if (!Number.isFinite(tarefaId) || tarefaId <= 0 || !etiqueta) {
+        return { status: 400, body: { error: 'Tarefa ou etiqueta ausente.' } };
+      }
+      { const barrado = await guardaDaEquipe(db, usuario, tarefaId, 'tarefa'); if (barrado) return barrado; }
+      const [trava, atual] = await Promise.all([
+        db.execute({
+          sql: 'SELECT 1 FROM tarefa_etiquetas WHERE ativo = 1 AND bloqueia = 1 AND nome = ?', args: [etiqueta],
+        }),
+        db.execute({
+          sql: 'SELECT autor_id, autor_nome FROM tarefa_motivos_bloqueio WHERE tarefa_id = ? AND etiqueta = ?',
+          args: [tarefaId, etiqueta],
+        }),
+      ]);
+      const existente = atual.rows[0];
+      const agora = new Date().toISOString();
+
+      if (action === 'excluir_motivo_bloqueio') {
+        if (!existente) return { status: 404, body: { error: 'Este motivo já não existe.' } };
+        if (String(existente.autor_id ?? '') !== String(autorId ?? '')) {
+          return { status: 403, body: { error: 'Só quem escreveu o motivo pode excluí-lo.' } };
+        }
+        await db.batch(['tarefa_motivos_bloqueio', 'tarefa_motivo_anexos'].map(tabela => ({
+          sql: `DELETE FROM ${tabela} WHERE tarefa_id = ? AND etiqueta = ?`, args: [tarefaId, etiqueta],
+        })), 'write');
+        return { status: 200, body: { ok: true } };
+      }
+
+      if (!trava.rows[0]) return { status: 400, body: { error: `"${etiqueta}" não é uma etiqueta de bloqueio.` } };
+      const texto = String(body?.texto ?? '').trim();
+      if (!texto) return { status: 400, body: { error: 'Escreva o motivo do bloqueio.' } };
+      // O cliente no quadro dele publica motivo só na tarefa que ele criou: na
+      // do time ele não põe etiqueta.
+      if (action === 'publicar_motivo_bloqueio') {
+        const barrado = await guardaDeEdicaoDoCliente(db, usuario, tarefaId);
+        if (barrado) return barrado;
+      }
+      if (action === 'publicar_motivo_bloqueio' && existente) {
+        return { status: 409, body: { error: `Esta etiqueta já tem um motivo, escrito por ${String(existente.autor_nome ?? 'outra pessoa')}.` } };
+      }
+      if (action === 'editar_motivo_bloqueio') {
+        if (!existente) return { status: 404, body: { error: 'Este motivo já não existe.' } };
+        if (String(existente.autor_id ?? '') !== String(autorId ?? '')) {
+          return { status: 403, body: { error: 'Só quem escreveu o motivo pode editá-lo.' } };
+        }
+      }
+      // Os anexos que já subiram pela área de espera, todos ou nenhum.
+      const ids: string[] = Array.isArray(body?.anexos_ids)
+        ? [...new Set((body.anexos_ids as unknown[]).map(v => String(v)))].slice(0, 30) : [];
+      const pendentes = ids.length ? (await db.execute({
+        sql: `SELECT id, nome, tipo, tamanho, base64 FROM comentario_anexos_pendentes
+              WHERE id IN (${ids.map(() => '?').join(',')}) AND usuario_id IS ?`,
+        args: [...ids, autorId ?? null],
+      })).rows : [];
+      if (pendentes.length !== ids.length) {
+        return { status: 400, body: { error: 'Um dos anexos não chegou. Anexe de novo e envie.' } };
+      }
+      const remover = Array.isArray(body?.remover_anexos)
+        ? (body.remover_anexos as unknown[]).map(Number).filter(Number.isFinite) : [];
+      await db.batch([
+        action === 'publicar_motivo_bloqueio'
+          ? {
+            sql: `INSERT INTO tarefa_motivos_bloqueio (tarefa_id, etiqueta, texto, autor_id, autor_nome, criado_em)
+                  VALUES (?,?,?,?,?,?)`,
+            args: [tarefaId, etiqueta, texto, autorId ?? null, autorNome, agora] as never[],
+          }
+          : {
+            sql: 'UPDATE tarefa_motivos_bloqueio SET texto = ?, editado_em = ? WHERE tarefa_id = ? AND etiqueta = ?',
+            args: [texto, agora, tarefaId, etiqueta] as never[],
+          },
+        ...pendentes.map(a => ({
+          sql: `INSERT INTO tarefa_motivo_anexos (tarefa_id, etiqueta, nome, tipo, tamanho, base64, criado_em)
+                VALUES (?,?,?,?,?,?,?)`,
+          args: [tarefaId, etiqueta, a.nome, a.tipo, a.tamanho, a.base64, agora] as never[],
+        })),
+        ...(ids.length ? [{
+          sql: `DELETE FROM comentario_anexos_pendentes WHERE id IN (${ids.map(() => '?').join(',')})`,
+          args: ids as never[],
+        }] : []),
+        ...(remover.length ? [{
+          sql: `DELETE FROM tarefa_motivo_anexos WHERE tarefa_id = ? AND etiqueta = ?
+                AND id IN (${remover.map(() => '?').join(',')})`,
+          args: [tarefaId, etiqueta, ...remover] as never[],
+        }] : []),
+      ], 'write');
+      // O motivo como ficou, com os ids dos anexos que só o servidor sabe.
+      const motivos = await motivosDaTarefa(db, tarefaId);
+      return { status: 200, body: { ok: true, motivo: motivos[etiqueta] ?? null } };
+    }
+
     if (action === 'subir_anexo_comentario') {
       const nome = String(body?.nome ?? '').trim().slice(0, 200);
       const base64 = String(body?.base64 ?? '');

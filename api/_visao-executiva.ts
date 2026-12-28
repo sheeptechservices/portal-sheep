@@ -124,7 +124,7 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
   entregas: EntregaExecutiva[];
   atualizado_em: string;
 }> {
-  const [etapas, entregas, tarefas, projeto, motivos] = await Promise.all([
+  const [etapas, entregas, tarefas, projeto, motivos, anexosDosMotivos] = await Promise.all([
     etapasDeTarefa(db),
     db.execute({
       sql: `SELECT id, titulo, descricao, marcador, submarcador, status, prazo, prioridade, ordem,
@@ -149,10 +149,23 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
             WHERE ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0`,
       args: [projetoId, projetoId],
     }).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+    // Os anexos dos motivos, sem o conteúdo: a prévia busca cada um pelo id,
+    // com o mesmo corte. Mesma tolerância da tabela que pode não existir.
+    db.execute({
+      sql: `SELECT a.id, a.tarefa_id, a.etiqueta, a.nome, a.tipo, a.tamanho
+            FROM tarefa_motivo_anexos a JOIN projeto_tarefas t ON t.id = a.tarefa_id
+            WHERE ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0 ORDER BY a.id`,
+      args: [projetoId, projetoId],
+    }).catch(() => ({ rows: [] as Record<string, unknown>[] })),
   ]);
   const gravados: MotivosGravados = new Map(motivos.rows.map(m => [
     chaveDoMotivo(m.tarefa_id, String(m.etiqueta)),
-    { texto: String(m.texto ?? '').trim(), criado_em: m.criado_em != null ? String(m.criado_em) : null },
+    {
+      texto: String(m.texto ?? '').trim(), criado_em: m.criado_em != null ? String(m.criado_em) : null,
+      anexos: anexosDosMotivos.rows
+        .filter(a => Number(a.tarefa_id) === Number(m.tarefa_id) && String(a.etiqueta) === String(m.etiqueta))
+        .map(a => ({ id: Number(a.id), nome: String(a.nome), tipo: String(a.tipo), tamanho: Number(a.tamanho) })),
+    },
   ]));
   const config = lerConfigDaVisao(projeto.rows[0]?.visao_executiva);
   const agrupamento: Agrupamento | null = config.agrupar ? { agrupar: config.agrupar, rotulo: config.rotulo } : null;
@@ -201,4 +214,26 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
     entregas: lista,
     atualizado_em: new Date().toISOString(),
   };
+}
+
+
+/** O conteúdo de um anexo de motivo de bloqueio, para a prévia na visão
+ *  executiva. Só alcança anexo de tarefa deste projeto que o time não
+ *  escondeu do cliente, e só enquanto a etiqueta dele continua na tarefa:
+ *  é exatamente o que a visão mostra. Nulo é "não achei", seja qual for. */
+export async function anexoDeMotivoDaVisao(db: Client, projetoId: string, id: number)
+  : Promise<{ nome: string; tipo: string; base64: string } | null> {
+  if (!Number.isInteger(id) || id < 1) return null;
+  const r = await db.execute({
+    sql: `SELECT a.nome, a.tipo, a.base64, a.etiqueta, t.etiquetas
+          FROM tarefa_motivo_anexos a JOIN projeto_tarefas t ON t.id = a.tarefa_id
+          WHERE a.id = ? AND ${DO_PROJETO} AND COALESCE(t.oculta_cliente, 0) = 0`,
+    args: [id, projetoId, projetoId],
+  }).catch(() => ({ rows: [] as Record<string, unknown>[] }));
+  const linha = r.rows[0];
+  if (!linha) return null;
+  let etq: string[] = [];
+  try { etq = JSON.parse(String(linha.etiquetas ?? '[]')); } catch { /* sem etiqueta */ }
+  if (!etq.includes(String(linha.etiqueta))) return null;
+  return { nome: String(linha.nome), tipo: String(linha.tipo), base64: String(linha.base64) };
 }

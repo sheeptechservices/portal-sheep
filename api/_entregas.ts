@@ -161,7 +161,11 @@ export interface MotivoDaPendencia {
   texto: string;
   /** Quando o motivo foi escrito, só o dia. */
   desde: string | null;
+  /** Os anexos do motivo, sem o conteúdo: a prévia busca cada um. */
+  anexos: AnexoDoMotivo[];
 }
+
+export interface AnexoDoMotivo { id: number; nome: string; tipo: string; tamanho: number }
 
 export interface PendenciaDaEntrega {
   /** Os lados com que a entrega está, na ordem de quem cobra primeiro. */
@@ -171,7 +175,7 @@ export interface PendenciaDaEntrega {
 
 /** O comentário gravado ao pôr uma etiqueta de bloqueio, pela chave
  *  `tarefa|etiqueta`, como sai da tabela `tarefa_motivos_bloqueio`. */
-export type MotivosGravados = Map<string, { texto: string; criado_em: string | null }>;
+export type MotivosGravados = Map<string, { texto: string; criado_em: string | null; anexos?: AnexoDoMotivo[] }>;
 export const chaveDoMotivo = (tarefaId: unknown, etiqueta: string) => `${Number(tarefaId)}|${etiqueta}`;
 
 /** Com quem está a entrega agora. Validada e cancelada não esperam ninguém.
@@ -194,10 +198,11 @@ export function pendenciaDaEntrega(
       motivos.push({
         de: etapas.pendencia.get(e) ?? 'time', tipo: 'bloqueio',
         texto: g?.texto ?? '', desde: g?.criado_em ? g.criado_em.slice(0, 10) : null,
+        anexos: g?.anexos ?? [],
       });
     }
   }
-  if (status === 'Entregue') motivos.unshift({ de: 'cliente', tipo: 'validacao', texto: '', desde: null });
+  if (status === 'Entregue') motivos.unshift({ de: 'cliente', tipo: 'validacao', texto: '', desde: null, anexos: [] });
   const com = PENDENCIAS_NA_ORDEM.filter(p => motivos.some(m => m.de === p));
   return { com: com.length ? com : ['time'], motivos };
 }

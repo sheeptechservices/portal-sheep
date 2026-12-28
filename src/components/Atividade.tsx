@@ -219,9 +219,11 @@ export function Escrever({ pessoas, etapas, autoFoco, rotuloEnvio, permiteAnexo,
   permiteAnexo?: boolean;
   rotuloEnvio: string;
   /** Envia e espera. Devolve o erro do servidor, ou `null` quando gravou - e só
-   *  então a caixa se esvazia. `removidos` são os ids dos anexos existentes que
-   *  a pessoa tirou; fora da edição, vem sempre vazio. */
-  onEnviar: (texto: string, anexos: AnexoPendente[], removidos: number[]) => Promise<string | null>;
+   *  então a caixa se esvazia. `false` é "não enviou, e está tudo bem": quem
+   *  pediu confirmação e ouviu um não; o texto e os anexos ficam na caixa, sem
+   *  erro. `removidos` são os ids dos anexos existentes que a pessoa tirou;
+   *  fora da edição, vem sempre vazio. */
+  onEnviar: (texto: string, anexos: AnexoPendente[], removidos: number[]) => Promise<string | null | false>;
   onCancelar?: () => void;
 }) {
   const [partida] = useState(() => paraEscrita(inicial ?? ''));
@@ -473,6 +475,7 @@ export function Escrever({ pessoas, etapas, autoFoco, rotuloEnvio, permiteAnexo,
     realcarNomesEscritos(true);
     const falha = await onEnviar(comMarcacoes(limpo), anexos, removidos);
     setEnviando(false);
+    if (falha === false) return;
     if (falha) { setErro(falha); return; }
     setTexto('');
     setAnexos([]);

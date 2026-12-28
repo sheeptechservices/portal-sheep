@@ -42,7 +42,7 @@ import { citacaoEmail, enderecoDoPortal, fichaEmail, notaEmail, botaoEmail, noti
 import { emailAdmin } from './_papeis.js';
 import { prazoDoChamado } from './_dias-uteis.js';
 import { quemEstaNoPainel } from './_hub-cliente.js';
-import { visaoExecutiva, visaoLigada } from './_visao-executiva.js';
+import { anexoDeMotivoDaVisao, visaoExecutiva, visaoLigada } from './_visao-executiva.js';
 
 // ── Limites ─────────────────────────────────────────────────────────────────
 //  Na memória da instância, como na página pública: o que se protege aqui é o
@@ -426,6 +426,14 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
         return res.status(404).json({ error: 'A visão executiva não está disponível neste painel.' });
       }
       if (!sessao) return res.status(401).json({ error: 'Entre com o seu e-mail para ver a visão executiva.', login: true });
+      // A prévia de um anexo do motivo de bloqueio: o mesmo corte da visão,
+      // e o projeto vem do token, então o id só alcança arquivo deste projeto.
+      if (req.query.anexo_motivo != null) {
+        const anexo = await anexoDeMotivoDaVisao(db, projetoId, Number(req.query.anexo_motivo));
+        if (!anexo) return res.status(404).json({ error: 'Arquivo não encontrado.' });
+        res.setHeader('Cache-Control', 'private, no-store');
+        return res.status(200).json(anexo);
+      }
       const v = await visaoExecutiva(db, projetoId);
       return res.status(200).json({
         projeto: { nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null },

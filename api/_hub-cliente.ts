@@ -457,12 +457,14 @@ export function atorDoCliente(email: string, projetoId: string): UsuarioAdmin {
 }
 
 /** O que o cliente lê, e o que escreve. O resto do despacho não é dele. */
-const LEITURAS = new Set(['tarefa_atividade', 'tarefa_subtarefas', 'tarefa_comentario_anexo_base64', 'tarefa_motivos_bloqueio']);
+const LEITURAS = new Set(['tarefa_atividade', 'tarefa_subtarefas', 'tarefa_comentario_anexo_base64', 'tarefa_motivos_bloqueio',
+  'tarefa_motivo_anexo_base64']);
 const ESCRITAS = new Set([
   'salvar_tarefa', 'excluir_tarefa',
   'add_tarefa_subtarefa', 'atualizar_tarefa_subtarefa', 'excluir_tarefa_subtarefa', 'reordenar_tarefa_subtarefas',
   'add_tarefa_comentario', 'editar_tarefa_comentario', 'excluir_tarefa_comentario', 'joinha_tarefa_comentario',
   'subir_anexo_comentario',
+  'publicar_motivo_bloqueio', 'editar_motivo_bloqueio', 'excluir_motivo_bloqueio',
 ]);
 /** Gravações por e-mail numa janela de dez minutos: folga para quem trabalha
  *  de verdade (cada pausa na digitação é uma), teto para um laço. */

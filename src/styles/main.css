@@ -478,6 +478,17 @@ textarea.form-input {
   font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--red);
 }
 .motivo-bloqueio-texto { font-size: 13px; line-height: 1.5; color: var(--black); }
+/* O motivo enviado, no desenho de um comentário da conversa, numa moldura
+   própria: é uma fala só, presa à etiqueta, e não um item de uma lista. */
+.motivo-bloqueio-fala {
+  padding: 10px 12px;
+  border: 1px solid var(--cristal-borda, var(--gray3));
+  border-radius: var(--radius-md);
+  background: var(--white);
+  transition: border-color var(--transition);
+}
+.motivo-bloqueio-fala:hover { border-color: var(--cristal-borda-forte, var(--gray2)); }
+.motivo-bloqueio .ativ-escrever { margin-bottom: 0; }
 
 /* O campo de nomes: a moldura do `.form-input` com os chips dentro e o campo de
    escrever no fim da fila. A moldura e da caixa, e o `input` fica sem a dele. */
@@ -26823,7 +26834,10 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-com-terceiros { color: var(--texto-forte); }
 /* Os motivos, na dica e no modal: de quem, o texto, e desde quando. */
 .ve-motivos { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.ve-motivos li { display: flex; flex-direction: column; gap: 2px; }
+.ve-motivos > li { display: flex; flex-direction: column; gap: 2px; }
+/* Os anexos do motivo, no modal da entrega: a lista da conversa do portal. */
+.ve-motivo-anexos { margin: 4px 0 0; }
+.ve-motivo-desde svg { vertical-align: -1px; }
 .ve-motivo-de { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--gray2); }
 .ve-motivo-texto { font-size: 12.5px; line-height: 1.5; color: var(--black); white-space: pre-line; overflow-wrap: anywhere; }
 .ve-motivo-desde { font-size: 11.5px; color: var(--gray2); }

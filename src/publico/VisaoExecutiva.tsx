@@ -9,15 +9,18 @@
 //  O servidor decide tudo (`api/_visao-executiva.ts`): estado e percentual
 //  saem da mesma regra do painel de dentro. Esta tela só agrupa e desenha.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { IconBuilding, IconCalendario, IconClipboard, IconOvelha, IconSearch, IconUser, IconX } from '../components/icons';
+import {
+  IconBuilding, IconCalendario, IconClip, IconClipboard, IconDownload, IconEye, IconOvelha, IconSearch, IconUser, IconX,
+} from '../components/icons';
+import { PreviaArquivo } from '../components/PreviaArquivo';
 import { semAcento } from '../lib/texto';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { DicaTopo, useDicaRica } from '../components/DicaRica';
 import { ThOrdem, type OrdemDaTabela } from '../components/ThOrdem';
 import { COR_ENTREGA, ICONE_ENTREGA } from '../lib/etapasEntrega';
-import { dia } from '../lib/datas';
+import { dia, tamanho as fmtTamanho } from '../lib/datas';
 import { buscarComSessao } from './HubDoCliente';
 import { TextoRico } from '../components/TextoRico';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
@@ -48,9 +51,14 @@ interface Entrega {
 }
 
 type Lado = 'cliente' | 'time' | 'terceiros';
+interface AnexoDoMotivo { id: number; nome: string; tipo: string; tamanho: number }
 interface Pendencia {
   com: Lado[];
-  motivos: { de: Lado; tipo: 'validacao' | 'bloqueio'; texto: string; desde: string | null }[];
+  motivos: {
+    de: Lado; tipo: 'validacao' | 'bloqueio'; texto: string; desde: string | null;
+    /** Ausente na resposta guardada de antes dos anexos. */
+    anexos?: AnexoDoMotivo[];
+  }[];
 }
 
 /** Cada lado, como o cliente lê. "Vocês" porque quem abre a tela é o cliente. */
@@ -392,7 +400,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
         <p className="ve-atualizado">Atualizado {new Date(atualizado).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</p>
       )}
 
-      {aberta && <ModalDaEntrega e={aberta} onFechar={() => setAbertaId(null)} />}
+      {aberta && <ModalDaEntrega e={aberta} token={token} onFechar={() => setAbertaId(null)} />}
     </div>
   );
 }
@@ -474,21 +482,55 @@ function ComQuem({ e }: { e: Entrega }) {
 }
 
 /** Os motivos, um por linha, com o dia em que foram escritos. A mesma lista
- *  na dica da tabela e no modal da entrega. */
-function MotivosDaPendencia({ p }: { p: Pendencia }) {
+ *  na dica da tabela e no modal da entrega. Os anexos, com a prévia, só no
+ *  modal (`onVer`): na dica eles viram uma contagem, porque ela fecha ao sair
+ *  com o ponteiro e não serve de lugar para abrir arquivo. */
+function MotivosDaPendencia({ p, onVer, onBaixar }: {
+  p: Pendencia;
+  onVer?: (lista: AnexoDoMotivo[], indice: number) => void;
+  onBaixar?: (a: AnexoDoMotivo) => void;
+}) {
   return (
     <ul className="ve-motivos">
-      {p.motivos.length ? p.motivos.map((m, i) => (
-        <li key={i}>
-          <span className="ve-motivo-de">{LADO[m.de].dica}</span>
-          {/* O motivo é escrito no campo rico da ficha, com as marcas leves:
-              quem mostra traduz, senão os ** ficariam à vista. */}
-          {m.tipo === 'bloqueio' && m.texto
-            ? <TextoRico texto={m.texto} className="ve-motivo-texto" />
-            : <span className="ve-motivo-texto">{textoDoMotivo(m)}</span>}
-          {m.desde && <span className="ve-motivo-desde">Desde {dia(m.desde)}</span>}
-        </li>
-      )) : (
+      {p.motivos.length ? p.motivos.map((m, i) => {
+        const anexos = m.anexos ?? [];
+        return (
+          <li key={i}>
+            <span className="ve-motivo-de">{LADO[m.de].dica}</span>
+            {/* O motivo é escrito no campo rico da ficha, com as marcas leves:
+                quem mostra traduz, senão os ** ficariam à vista. */}
+            {m.tipo === 'bloqueio' && m.texto
+              ? <TextoRico texto={m.texto} className="ve-motivo-texto" />
+              : <span className="ve-motivo-texto">{textoDoMotivo(m)}</span>}
+            {m.desde && <span className="ve-motivo-desde">Desde {dia(m.desde)}</span>}
+            {anexos.length > 0 && (onVer ? (
+              <ul className="ativ-anexos ve-motivo-anexos">
+                {anexos.map((a, j) => (
+                  <li key={a.id}>
+                    <IconClip size={12} />
+                    <span className="ativ-anexo-nome">{a.nome}</span>
+                    <span className="ativ-anexo-peso">{fmtTamanho(a.tamanho)}</span>
+                    <button type="button" aria-label={`Visualizar ${a.nome}`} title="Visualizar"
+                      onClick={() => onVer(anexos, j)}>
+                      <IconEye size={12} />
+                    </button>
+                    {onBaixar && (
+                      <button type="button" aria-label={`Baixar ${a.nome}`} title="Baixar"
+                        onClick={() => onBaixar(a)}>
+                        <IconDownload size={12} />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <span className="ve-motivo-desde">
+                <IconClip size={11} /> {anexos.length} {anexos.length === 1 ? 'anexo' : 'anexos'}. Abra a entrega para ver.
+              </span>
+            ))}
+          </li>
+        );
+      }) : (
         <li><span className="ve-motivo-texto">O time está trabalhando nela.</span></li>
       )}
     </ul>
@@ -507,12 +549,30 @@ function Prazo({ e }: { e: Entrega }) {
  * completos, que a tabela corta, e o resumo de status, prioridade, progresso e
  * prazo. Só de ler: o cliente acompanha, e quem muda é o time.
  */
-function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
+function ModalDaEntrega({ e, token, onFechar }: { e: Entrega; token: string; onFechar: () => void }) {
   const { saindo, fechar } = useSaidaSuave(onFechar);
   const fundo = useFecharNoFundo(fechar);
+  /** O anexo de motivo aberto na prévia, com os irmãos do mesmo motivo. */
+  const [vendo, setVendo] = useState<{ lista: AnexoDoMotivo[]; indice: number } | null>(null);
+  const anexoAberto = vendo ? vendo.lista[vendo.indice] : null;
+  const carregarAnexo = async (a: AnexoDoMotivo) => {
+    const r = await buscarComSessao(`/api/projeto-publico?modo=chamados&token=${token}&visao=executiva&anexo_motivo=${a.id}`);
+    return r.ok ? r.json().catch(() => null) : null;
+  };
+  const baixarAnexo = async (a: AnexoDoMotivo) => {
+    const r = await carregarAnexo(a);
+    if (!r?.base64) return;
+    const link = document.createElement('a');
+    link.href = `data:${r.tipo};base64,${r.base64}`;
+    link.download = r.nome;
+    link.click();
+  };
+  // O Escape da prévia é dela: com ela aberta, ele não fecha a entrega junto.
+  const previaAberta = useRef(false);
+  previaAberta.current = !!vendo;
 
   useEffect(() => {
-    const aoTeclar = (ev: KeyboardEvent) => { if (ev.key === 'Escape') fechar(); };
+    const aoTeclar = (ev: KeyboardEvent) => { if (ev.key === 'Escape' && !previaAberta.current) fechar(); };
     window.addEventListener('keydown', aoTeclar);
     return () => window.removeEventListener('keydown', aoTeclar);
   }, [fechar]);
@@ -572,7 +632,8 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
                       return <span key={l} className={`ve-com ve-com-${l}`}><Icone size={13} /> {rotulo}</span>;
                     })}
                   </span>
-                  <MotivosDaPendencia p={e.pendencia} />
+                  <MotivosDaPendencia p={e.pendencia} onVer={(lista, indice) => setVendo({ lista, indice })}
+                    onBaixar={a => void baixarAnexo(a)} />
                 </dd>
               </div>
             )}
@@ -584,6 +645,22 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
             : <p className="ve-vazio" style={{ margin: 0 }}>Sem descrição.</p>}
         </div>
       </div>
+
+      {/* A mesma prévia dos anexos do portal, acima do modal da entrega. */}
+      {vendo && anexoAberto && (
+        <PreviaArquivo
+          arquivo={{ nome: anexoAberto.nome, chave: anexoAberto.id }}
+          onCarregar={() => carregarAnexo(anexoAberto)}
+          onBaixar={() => void baixarAnexo(anexoAberto)}
+          onFechar={() => setVendo(null)}
+          camada={10060}
+          navegacao={vendo.lista.length > 1 ? {
+            posicao: vendo.indice + 1, total: vendo.lista.length,
+            onAnterior: () => setVendo(v => (v ? { ...v, indice: (v.indice - 1 + v.lista.length) % v.lista.length } : v)),
+            onProximo: () => setVendo(v => (v ? { ...v, indice: (v.indice + 1) % v.lista.length } : v)),
+          } : undefined}
+        />
+      )}
     </div>,
     document.body,
   );
