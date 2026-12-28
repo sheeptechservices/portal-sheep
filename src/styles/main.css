@@ -26766,26 +26766,106 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-modal-topo {
   flex-shrink: 0;
   display: flex; align-items: flex-start; gap: 12px;
-  padding: 20px 24px 16px;
-  border-bottom: 1px solid var(--gray3);
+  padding: 20px 24px 12px;
 }
 .ve-modal-titulo { margin: 4px 0 0; font-size: 18px; font-weight: 800; line-height: 1.35; color: var(--black); }
-.ve-modal-corpo { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px; }
-.ve-modal-resumo {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px;
-  margin: 0 0 22px; padding: 16px; border-radius: var(--radius-md);
+/* A leitura de relance, presa ao título: status, com quem e a data. O fio do
+   cabeçalho passa para baixo dela, que é onde o topo termina. */
+.ve-modal-faixa {
+  flex-shrink: 0;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 0 24px 16px;
+  border-bottom: 1px solid var(--gray3);
+}
+.ve-modal-faixa-prazo {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: var(--radius-pill);
+  font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--sup-etiqueta); color: var(--texto-forte);
+}
+.ve-modal-faixa-prazo.atrasada { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+
+.ve-modal-corpo {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px 24px;
+  display: flex; flex-direction: column; gap: 22px;
+}
+/* Cada bloco com o seu título: andamento, com quem está e descrição. */
+.ve-modal-bloco { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.ve-modal-secao {
+  display: flex; align-items: center; gap: 7px; margin: 0;
+  font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--gray2);
+}
+.ve-modal-texto { font-size: 13.5px; line-height: 1.6; color: var(--black); }
+
+/* O andamento em quatro cartões do mesmo tamanho: rótulo, o número grande e
+   a nota que diz o que ele quer dizer. */
+.ve-modal-fatos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ve-fato {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  padding: 14px 16px; border-radius: var(--radius-md);
   background: var(--gray4);
 }
-.ve-modal-resumo > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ve-modal-resumo dt { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--gray2); }
-.ve-modal-resumo dd { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; font-size: 13px; color: var(--black); }
-.ve-modal-resumo .ve-progresso { width: 100%; min-width: 0; }
-.ve-modal-resumo dd.ve-col-prazo { flex-direction: row; align-items: center; gap: 6px; }
-.ve-modal-nota { font-size: 12px; color: var(--gray); }
-.ve-modal-secao { margin: 0 0 8px; font-size: 12px; font-weight: 700; color: var(--black); }
-.ve-modal-texto { font-size: 13.5px; line-height: 1.6; color: var(--black); }
+.ve-fato-rotulo { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--gray2); }
+.ve-fato-valor { font-size: 20px; font-weight: 800; line-height: 1.2; color: var(--texto-forte); font-variant-numeric: tabular-nums; }
+.ve-fato-nota { font-size: 12px; line-height: 1.4; color: var(--gray); }
+/* Com as duas classes: a barra da tabela vem depois e leva `flex: 1`, que numa
+   coluna achatava a barra até zero. A trilha escurece sobre o fundo do cartão. */
+.ve-fato .ve-fato-trilho { flex: none; height: 8px; margin: 4px 0 2px; background: var(--gray3); }
+.ve-fato-nome { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: var(--texto-forte); }
+.ve-fato-nome svg { color: var(--gray2); }
+.ve-fato.atrasada .ve-fato-valor, .ve-fato.atrasada .ve-fato-nota { color: var(--red); }
+
+/* Com quem está: um aviso por motivo, com a faixa da cor do lado à esquerda.
+   O que espera o cliente leva a tinta do amarelo, como o chip da tabela. */
+.ve-aviso {
+  --lado: var(--gray2);
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 14px 16px; border-radius: var(--radius-md);
+  border: 1px solid var(--gray3); border-left: 3px solid var(--lado);
+  background: color-mix(in srgb, var(--lado) 6%, transparent);
+}
+.ve-aviso-cliente { --lado: var(--yellow-tinta); }
+.ve-aviso-terceiros { --lado: var(--texto-forte); }
+.ve-aviso-cabeca {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0;
+  font-size: 13px; font-weight: 800; color: var(--texto-forte);
+}
+.ve-aviso-cabeca svg { color: var(--lado); }
+.ve-aviso-tipo {
+  padding: 1px 8px; border-radius: var(--radius-pill);
+  font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  background: var(--sup-etiqueta); color: var(--gray);
+}
+.ve-aviso-desde { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--gray2); }
+.ve-aviso-texto { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--black); overflow-wrap: anywhere; }
+/* Os anexos em cartões: o ícone do tipo, o nome e o peso, e o clique abre a
+   prévia; baixar é o botão ao lado. */
+.ve-aviso-anexos { list-style: none; margin: 2px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.ve-aviso-anexos li { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--gray3); border-radius: var(--radius-sm); background: var(--white); overflow: hidden; }
+.ve-anexo-abrir {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border: 0; background: none; cursor: pointer; text-align: left;
+  color: var(--gray2); font: inherit;
+  transition: background var(--transition), color var(--transition);
+}
+.ve-anexo-abrir:hover, .ve-anexo-abrir:focus-visible { outline: none; background: var(--gray4); color: var(--texto-forte); }
+.ve-anexo-icone {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: var(--radius-sm);
+  background: var(--gray4); color: var(--gray);
+}
+.ve-anexo-texto { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ve-anexo-nome { font-size: 12.5px; font-weight: 700; color: var(--texto-forte); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ve-anexo-peso { font-size: 11px; color: var(--gray2); }
+.ve-anexo-baixar {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; border: 0; border-left: 1px solid var(--gray3); background: none; cursor: pointer; color: var(--gray2);
+  transition: background var(--transition), color var(--transition);
+}
+.ve-anexo-baixar:hover, .ve-anexo-baixar:focus-visible { outline: none; background: var(--gray4); color: var(--texto-forte); }
 @media (max-width: 640px) {
-  .ve-modal-resumo { grid-template-columns: 1fr; }
+  .ve-modal-fatos { grid-template-columns: 1fr; }
+  .ve-aviso-desde { margin-left: 0; }
 }
 .ve-tabela tbody tr.ve-sem-resultado:hover { background: none; }
 .ve-tabela-caixa { overflow-x: auto; }
@@ -26844,10 +26924,8 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-motivo-de { font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--gray2); }
 .ve-motivo-texto { font-size: 12.5px; line-height: 1.5; color: var(--black); white-space: pre-line; overflow-wrap: anywhere; }
 .ve-motivo-desde { font-size: 11.5px; color: var(--gray2); }
-.ve-modal-resumo .ve-motivos { margin-top: 4px; }
 .ve-col-focal { min-width: 130px; max-width: 190px; line-height: 1.4; }
 .ve-focal { display: block; font-weight: 600; color: var(--texto-forte); }
-.ve-modal-resumo > .ve-modal-largo { grid-column: 1 / -1; }
 .ve-vazio { color: var(--gray2); }
 
 .ve-status {

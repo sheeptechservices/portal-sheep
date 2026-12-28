@@ -12,7 +12,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  IconBuilding, IconCalendario, IconClip, IconClipboard, IconDownload, IconEye, IconOvelha, IconSearch, IconUser, IconX,
+  IconBuilding, IconCalendario, IconChart, IconClip, IconClipboard, IconDoc, IconDownload, IconEye, IconImage,
+  IconOvelha, IconRelogio as IconClock, IconSearch, IconUser, IconX,
 } from '../components/icons';
 import { PreviaArquivo } from '../components/PreviaArquivo';
 import { semAcento } from '../lib/texto';
@@ -543,6 +544,69 @@ function Prazo({ e }: { e: Entrega }) {
     : <span className="ve-vazio" title="Ainda sem data prevista">-</span>;
 }
 
+/** O prazo dito em dias, embaixo da data: é como se cobra. A entregue e a
+ *  validada não contam atraso, porque já saíram da mão do time. */
+function notaDoPrazo(e: Entrega): string {
+  if (!e.prazo) return 'Ainda sem data prevista';
+  if (['Entregue', 'Validada'].includes(e.status)) return e.status === 'Validada' ? 'Validada' : 'Entregue, aguardando a validação';
+  const hoje = new Date();
+  const hojeDia = Date.UTC(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+  const [a, m, d] = e.prazo.split('-').map(Number);
+  const faltam = Math.round((Date.UTC(a, m - 1, d) - hojeDia) / 86_400_000);
+  if (faltam === 0) return 'Prevista para hoje';
+  if (faltam > 0) return faltam === 1 ? 'Falta 1 dia' : `Faltam ${faltam} dias`;
+  return -faltam === 1 ? '1 dia de atraso' : `${-faltam} dias de atraso`;
+}
+
+/** Um motivo de espera no modal, como aviso: na cor do lado, com o texto,
+ *  desde quando e os anexos em cartões que abrem a prévia. */
+function AvisoDoMotivo({ m, onVer, onBaixar }: {
+  m: Pendencia['motivos'][number];
+  onVer: (lista: AnexoDoMotivo[], indice: number) => void;
+  onBaixar: (a: AnexoDoMotivo) => void;
+}) {
+  const { Icone } = LADO[m.de];
+  const anexos = m.anexos ?? [];
+  return (
+    <div className={`ve-aviso ve-aviso-${m.de}`}>
+      <p className="ve-aviso-cabeca">
+        <Icone size={14} /> {LADO[m.de].dica}
+        {m.tipo === 'bloqueio' && <span className="ve-aviso-tipo">Bloqueio</span>}
+        {m.tipo === 'validacao' && <span className="ve-aviso-tipo">Validação</span>}
+        {m.desde && <span className="ve-aviso-desde">Desde {dia(m.desde)}</span>}
+      </p>
+      {/* O motivo é escrito no campo rico da ficha: quem mostra traduz as marcas. */}
+      {m.tipo === 'bloqueio' && m.texto
+        ? <TextoRico texto={m.texto} className="ve-aviso-texto" />
+        : <p className="ve-aviso-texto">{textoDoMotivo(m)}</p>}
+      {anexos.length > 0 && (
+        <ul className="ve-aviso-anexos">
+          {anexos.map((a, j) => {
+            const Tipo = a.tipo.startsWith('image/') ? IconImage : IconDoc;
+            return (
+              <li key={a.id}>
+                <button type="button" className="ve-anexo-abrir" onClick={() => onVer(anexos, j)}
+                  aria-label={`Visualizar ${a.nome}`} title="Visualizar">
+                  <span className="ve-anexo-icone"><Tipo size={16} /></span>
+                  <span className="ve-anexo-texto">
+                    <span className="ve-anexo-nome">{a.nome}</span>
+                    <span className="ve-anexo-peso">{fmtTamanho(a.tamanho)}</span>
+                  </span>
+                  <IconEye size={13} />
+                </button>
+                <button type="button" className="ve-anexo-baixar" onClick={() => onBaixar(a)}
+                  aria-label={`Baixar ${a.nome}`} title="Baixar">
+                  <IconDownload size={13} />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /**
  * A entrega inteira, no modal do meio da tela (a casca `.modal-central` da
  * casa, a mesma da entrega aberta no portal): o título e a descrição
@@ -594,55 +658,86 @@ function ModalDaEntrega({ e, token, onFechar }: { e: Entrega; token: string; onF
           </button>
         </div>
 
+        {/* A leitura de relance, logo abaixo do título: em que pé está, com
+            quem e quando chega. O resto do modal detalha cada uma. */}
+        <div className="ve-modal-faixa">
+          <Status e={e} />
+          {e.pendencia?.com.map(l => {
+            const { Icone, rotulo } = LADO[l];
+            return <span key={l} className={`ve-com ve-com-${l}`}><Icone size={13} /> {rotulo}</span>;
+          })}
+          {e.prazo && (
+            <span className={`ve-modal-faixa-prazo${atrasada(e) ? ' atrasada' : ''}`}>
+              <IconCalendario size={13} /> {dia(e.prazo)}
+            </span>
+          )}
+        </div>
+
         <div className="ve-modal-corpo">
-          <dl className="ve-modal-resumo">
-            <div><dt>Status</dt><dd><Status e={e} /></dd></div>
-            <div><dt>Priorização</dt><dd><Prioridade e={e} /></dd></div>
-            <div>
-              <dt>Progresso</dt>
-              <dd>
-                <Progresso e={e} />
-                <span className="ve-modal-nota">
+          <section className="ve-modal-bloco">
+            <h3 className="ve-modal-secao"><IconChart size={13} /> Andamento</h3>
+            <div className="ve-modal-fatos">
+              <div className="ve-fato">
+                <span className="ve-fato-rotulo">Progresso</span>
+                <span className="ve-fato-valor">{e.progresso}%</span>
+                <span className="ve-progresso-trilho ve-fato-trilho"><i style={{ width: `${e.progresso}%` }} /></span>
+                <span className="ve-fato-nota">
                   {e.tarefas.total
                     ? `${e.tarefas.feitas} de ${e.tarefas.total} ${e.tarefas.total === 1 ? 'tarefa concluída' : 'tarefas concluídas'}`
                     : 'Sem tarefas ainda'}
                   {/* Com tudo feito e 99% na barra, a nota diz o que falta. */}
                   {e.status === 'Entregue' && '. Chega a 100% com a validação de vocês.'}
                 </span>
-              </dd>
-            </div>
-            <div>
-              <dt>Entrega prevista</dt>
-              <dd className={`ve-col-prazo${atrasada(e) ? ' atrasada' : ''}`}><Prazo e={e} /></dd>
-            </div>
-            {focaisDe(e).length > 0 && (
-              <div className="ve-modal-largo">
-                <dt>{focaisDe(e).length === 1 ? 'Ponto focal' : 'Pontos focais'}</dt>
-                <dd>{focaisDe(e).join(', ')}</dd>
               </div>
-            )}
-            {/* No modal o motivo fica à vista, sem precisar passar o mouse. */}
-            {e.pendencia && (
-              <div className="ve-modal-largo">
-                <dt>Com quem está</dt>
-                <dd>
-                  <span className="ve-com-lista">
-                    {e.pendencia.com.map(l => {
-                      const { Icone, rotulo } = LADO[l];
-                      return <span key={l} className={`ve-com ve-com-${l}`}><Icone size={13} /> {rotulo}</span>;
-                    })}
-                  </span>
-                  <MotivosDaPendencia p={e.pendencia} onVer={(lista, indice) => setVendo({ lista, indice })}
-                    onBaixar={a => void baixarAnexo(a)} />
-                </dd>
+              <div className={`ve-fato${atrasada(e) ? ' atrasada' : ''}`}>
+                <span className="ve-fato-rotulo">Entrega prevista</span>
+                <span className="ve-fato-valor">{e.prazo ? dia(e.prazo) : '-'}</span>
+                <span className="ve-fato-nota">{notaDoPrazo(e)}</span>
               </div>
-            )}
-          </dl>
+              <div className="ve-fato">
+                <span className="ve-fato-rotulo">Priorização</span>
+                <span className="ve-fato-valor">{e.prioridade != null ? `${e.prioridade}º` : '-'}</span>
+                <span className="ve-fato-nota">
+                  {e.prioridade != null
+                    ? (onde ? `Na fila de ${e.grupo || e.detalhe.split(' · ')[0]}` : 'Na fila do projeto')
+                    : 'Ainda não priorizada'}
+                </span>
+              </div>
+              <div className="ve-fato">
+                <span className="ve-fato-rotulo">{focaisDe(e).length > 1 ? 'Pontos focais' : 'Ponto focal'}</span>
+                {focaisDe(e).length
+                  ? focaisDe(e).map(n => <span key={n} className="ve-fato-nome"><IconUser size={13} /> {n}</span>)
+                  : <span className="ve-fato-valor">-</span>}
+                <span className="ve-fato-nota">
+                  {focaisDe(e).length ? 'Quem responde por ela do lado de vocês' : 'Ainda não definido'}
+                </span>
+              </div>
+            </div>
+          </section>
 
-          <p className="ve-modal-secao">Descrição</p>
-          {e.descricao_completa
-            ? <TextoRico texto={e.descricao_completa} className="ve-modal-texto" />
-            : <p className="ve-vazio" style={{ margin: 0 }}>Sem descrição.</p>}
+          {/* Com quem está, à vista, sem precisar passar o mouse: um aviso por
+              motivo, na cor do lado, com o texto, desde quando e os anexos. */}
+          {e.pendencia && (
+            <section className="ve-modal-bloco">
+              <h3 className="ve-modal-secao"><IconClock size={13} /> Com quem está</h3>
+              {e.pendencia.motivos.length ? e.pendencia.motivos.map((m, i) => (
+                <AvisoDoMotivo key={i} m={m} onVer={(lista, indice) => setVendo({ lista, indice })}
+                  onBaixar={a => void baixarAnexo(a)} />
+              )) : (
+                <div className="ve-aviso ve-aviso-time">
+                  <p className="ve-aviso-cabeca"><IconOvelha size={14} /> Com o time da Sheep</p>
+                  <p className="ve-aviso-texto">O time está trabalhando nela.</p>
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="ve-modal-bloco">
+            <h3 className="ve-modal-secao"><IconDoc size={13} /> Descrição</h3>
+            {e.descricao_completa
+              ? <TextoRico texto={e.descricao_completa} className="ve-modal-texto" />
+              : <p className="ve-vazio" style={{ margin: 0 }}>Sem descrição.</p>}
+          </section>
         </div>
       </div>
 
