@@ -5747,6 +5747,12 @@ async function despacharAdminData(
         entregas: entregas.rows.filter(x => x.projeto_id === p.id).map(x => {
           // A tarefa conta em cada entrega a que serve, e não só na principal.
           const daEntrega = tarefas.rows.filter(t => entregasDaTarefa(t).includes(Number(x.id)));
+          // O estado gravado só vale quando é resolução de alguém. Nos demais
+          // casos quem manda são as tarefas, e é aqui que isso é resolvido -
+          // uma coluna a mais no banco ficaria velha a cada tarefa movida.
+          const status = STATUS_MANUAL.includes(String(x.status)) && String(x.status) !== 'Planejada'
+            ? String(x.status)
+            : statusDeduzido(daEntrega, etapasTarefa);
           return {
             ...x,
             responsaveis: JSON.parse(String(x.responsaveis ?? '[]')) as string[],
@@ -5754,17 +5760,12 @@ async function despacharAdminData(
             links: JSON.parse(String(x.links ?? '[]')) as { label: string; url: string }[],
             evidencias: evidencias.rows.filter(e => e.entrega_id === x.id),
             arquivos: arquivosDeEntrega.rows.filter(a => a.entrega_id === x.id),
-            // O estado gravado só vale quando é resolução de alguém. Nos demais
-            // casos quem manda são as tarefas, e é aqui que isso é resolvido -
-            // uma coluna a mais no banco ficaria velha a cada tarefa movida.
-            status: STATUS_MANUAL.includes(String(x.status)) && String(x.status) !== 'Planejada'
-              ? x.status
-              : statusDeduzido(daEntrega, etapasTarefa),
+            status,
             // A contagem que aparece na entrega é a mesma que gera o
             // percentual, então também deixa as desconsideradas de fora.
             tarefas_total: daEntrega.filter(t => !etapasTarefa.desconsideradas.has(String(t.status))).length,
             tarefas_feitas: daEntrega.filter(t => etapasTarefa.conclusivas.has(String(t.status))).length,
-            progresso: progressoDaEntrega(daEntrega, etapasTarefa),
+            progresso: progressoDaEntrega(daEntrega, etapasTarefa, status),
           };
         }),
         // A tarefa entra na lista de todos os projetos dela: e a mesma tarefa

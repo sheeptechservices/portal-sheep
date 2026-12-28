@@ -63,8 +63,8 @@ const SIGNIFICADO: Record<string, string> = {
   'Entregas': 'Todas as entregas desta visão que seguem de pé. As canceladas ficam de fora, porque não vão ser feitas.',
   'Planejada': 'Ainda não começou: está sendo detalhada ou aguardando a vez na fila do time.',
   'Em andamento': 'O time está trabalhando nela: pelo menos uma tarefa já saiu do planejamento.',
-  'Entregue': 'O time concluiu e entregou. Falta a validação de vocês para fechar.',
-  'Validada': 'Entregue e validada por vocês. Concluída de ponta a ponta.',
+  'Entregue': 'O time concluiu e está disponível para vocês testarem. Fica em até 99% até a validação de vocês.',
+  'Validada': 'Entregue e validada por vocês. Concluída de ponta a ponta, e só aqui a entrega chega a 100%.',
   'Bloqueada': 'Parada, esperando algo para seguir: uma informação, um acesso ou uma decisão.',
 };
 
@@ -466,6 +466,8 @@ function ModalDaEntrega({ e, onFechar }: { e: Entrega; onFechar: () => void }) {
                   {e.tarefas.total
                     ? `${e.tarefas.feitas} de ${e.tarefas.total} ${e.tarefas.total === 1 ? 'tarefa concluída' : 'tarefas concluídas'}`
                     : 'Sem tarefas ainda'}
+                  {/* Com tudo feito e 99% na barra, a nota diz o que falta. */}
+                  {e.status === 'Entregue' && '. Chega a 100% com a validação de vocês.'}
                 </span>
               </dd>
             </div>

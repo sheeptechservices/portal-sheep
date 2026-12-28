@@ -115,10 +115,17 @@ export function statusDeduzido(tarefasTodas: Record<string, any>[], etapas: Etap
 }
 
 /** Percentual de uma entrega: fração das tarefas dela que foram concluídas.
- *  Entrega sem tarefa não tem como medir e vale 0. */
-export function progressoDaEntrega(tarefasTodas: Record<string, any>[], etapas: EtapasDeTarefa): number {
+ *  Entrega sem tarefa não tem como medir e vale 0.
+ *
+ *  100% é só da entrega validada pelo cliente, combinado com a 3SA em
+ *  11/12/2026: "Entregue" quer dizer disponível para teste, e com todas as
+ *  tarefas feitas ela para em 99% até o aceite. Sem o teto, a entrega que
+ *  ainda pode voltar com um chamado já lia como encerrada. A entregue sem
+ *  tarefa também fica em 99%: 0% diria que nada foi feito. */
+export function progressoDaEntrega(tarefasTodas: Record<string, any>[], etapas: EtapasDeTarefa, status: string): number {
+  if (status === 'Validada') return 100;
   const tarefas = tarefasTodas.filter(t => !etapas.desconsideradas.has(String(t.status)));
-  if (!tarefas.length) return 0;
+  if (!tarefas.length) return status === 'Entregue' ? 99 : 0;
   const feitas = tarefas.filter(t => etapas.conclusivas.has(String(t.status))).length;
-  return Math.round((feitas / tarefas.length) * 100);
+  return Math.min(99, Math.round((feitas / tarefas.length) * 100));
 }

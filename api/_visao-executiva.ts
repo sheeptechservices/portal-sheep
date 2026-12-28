@@ -147,7 +147,8 @@ export async function visaoExecutiva(db: Client, projetoId: string): Promise<{
     const validas = daEntrega.filter(t => !etapas.desconsideradas.has(String(t.status)));
     const abertas = validas.filter(t => !etapas.conclusivas.has(String(t.status)));
     const feitas = validas.length - abertas.length;
-    const progresso = status === 'Entregue' || status === 'Validada' ? 100 : progressoDaEntrega(daEntrega, etapas);
+    // A mesma conta do painel de dentro: 100% só com a validação do cliente.
+    const progresso = progressoDaEntrega(daEntrega, etapas, status);
 
     return {
       id,
