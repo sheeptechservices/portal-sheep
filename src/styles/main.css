@@ -479,9 +479,12 @@ textarea.form-input {
 }
 .motivo-bloqueio-texto { font-size: 13px; line-height: 1.5; color: var(--black); }
 /* O motivo enviado, no desenho de um comentário da conversa, numa moldura
-   própria: é uma fala só, presa à etiqueta, e não um item de uma lista. */
-.motivo-bloqueio-fala {
-  padding: 10px 12px;
+   própria: é uma fala só, presa à etiqueta, e não um item de uma lista. Com
+   as duas classes porque o `.ativ-comentario` vem depois neste arquivo, e o
+   `padding: 2px 0` dele vencia, colando o avatar na borda. */
+.ativ-comentario.motivo-bloqueio-fala {
+  gap: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--cristal-borda, var(--gray3));
   border-radius: var(--radius-md);
   background: var(--white);
