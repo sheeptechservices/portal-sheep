@@ -19,6 +19,7 @@ import {
 } from '../components/icons';
 import { PreviaArquivo } from '../components/PreviaArquivo';
 import { semAcento } from '../lib/texto';
+import FilterDropdown from '../components/FilterDropdown';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { DicaTopo, useDicaRica } from '../components/DicaRica';
 import { ThOrdem, type OrdemDaTabela } from '../components/ThOrdem';
@@ -117,6 +118,13 @@ const STATUS_DO_CARTAO: Record<string, string[]> = {
   'Bloqueada': ['Bloqueada'],
 };
 
+/** O filtro de status, na ordem do fluxo e com os nomes da tabela. As chaves
+ *  são as dos cartões, que recortam do mesmo jeito. */
+const FILTRO_DE_STATUS: [string, string][] = [
+  ['Planejada', 'Planejamento'], ['Em andamento', 'Fazendo'], ['Bloqueada', 'Bloqueada'],
+  ['Entregue', 'Entregue'], ['Validada', 'Validada'],
+];
+
 /** As colunas que ordenam. `num` é a ordem da casa, a de partida. */
 type Coluna = 'num' | 'titulo' | 'descricao' | 'focal' | 'prioridade' | 'progresso' | 'status' | 'com' | 'prazo';
 const ORDEM_PADRAO: OrdemDaTabela<Coluna> = { col: 'num', dir: 'asc' };
@@ -180,6 +188,8 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
    *  clique acende, outro apaga, dá para somar vários, e Entregas desfaz. */
   const [recorte, setRecorte] = useState<string[]>([]);
   const recortar = (st: string) => setRecorte(r => (r.includes(st) ? r.filter(x => x !== st) : [...r, st]));
+  /** Com quem está, no filtro ao lado da busca. Vazio é todos. */
+  const [lados, setLados] = useState<string[]>([]);
   /** A entrega aberta no modal, pelo id: a leitura de fundo troca os dados e o
    *  modal mostra a versão nova da mesma entrega. */
   const [abertaId, setAbertaId] = useState<number | null>(null);
@@ -241,7 +251,19 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   // O número da linha é a posição na ordem da casa, e acompanha a entrega
   // quando outra coluna manda: "3" continua sendo a terceira prioridade.
   const posicao = new Map(doGrupo.map((e, i) => [e.id, i + 1]));
-  const base = recorte.length ? doGrupo.filter(e => recorte.some(st => STATUS_DO_CARTAO[st].includes(e.status))) : doGrupo;
+  // O filtro de status é o mesmo recorte dos cartões: marcar num lugar acende
+  // o outro. O de com quem está soma por cima, e a validada, que não espera
+  // ninguém, sai quando ele está ligado.
+  const base = doGrupo
+    .filter(e => !recorte.length || recorte.some(st => STATUS_DO_CARTAO[st].includes(e.status)))
+    .filter(e => !lados.length || (e.pendencia?.com ?? []).some(l => lados.includes(l)));
+  const filtrando = recorte.length > 0 || lados.length > 0;
+  // As opções dos dois filtros, com quantas entregas cada uma tem no grupo.
+  const opcoesDeStatus = FILTRO_DE_STATUS.map(([st, rotulo]) => ({ value: st, label: `${rotulo} (${doStatus(st)})` }));
+  const opcoesDeLado = ORDEM_DO_LADO
+    .map(l => ({ l, n: doGrupo.filter(e => e.pendencia?.com.includes(l)).length }))
+    .filter(({ l, n }) => n > 0 || lados.includes(l))
+    .map(({ l, n }) => ({ value: l, label: `${LADO[l].rotulo} (${n})` }));
   // A chave de cada coluna. Nulo é o que não existe (sem prazo, sem
   // prioridade, sem descrição) e vai para o fim nos dois sentidos.
   const chave: Record<Coluna, (e: Entrega) => string | number | null> = {
@@ -349,9 +371,16 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
               </button>
             )}
           </label>
-          {q && (
+          {/* Os filtros da casa, de várias escolhas, ao lado da busca. */}
+          <div className="ve-filtros">
+            <FilterDropdown label="Status" values={recorte} options={opcoesDeStatus} onChange={setRecorte} />
+            {comPendencia && (
+              <FilterDropdown label="Com quem está" values={lados} options={opcoesDeLado} onChange={setLados} />
+            )}
+          </div>
+          {(q || filtrando) && (
             <span className="ve-busca-conta surge">
-              {ordenadas.length} de {base.length} {base.length === 1 ? 'entrega' : 'entregas'}
+              {ordenadas.length} de {doGrupo.length} {doGrupo.length === 1 ? 'entrega' : 'entregas'}
             </span>
           )}
         </div>
@@ -400,7 +429,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
               {!ordenadas.length && (
                 <tr className="ve-sem-resultado">
                   <td colSpan={7 + (comFocal ? 1 : 0) + (comPendencia ? 1 : 0)}>
-                    {q ? <>Nenhuma entrega encontrada para "{busca.trim()}".</> : 'Nenhuma entrega com esse status aqui.'}
+                    {q ? <>Nenhuma entrega encontrada para "{busca.trim()}".</> : 'Nenhuma entrega com esses filtros aqui.'}
                   </td>
                 </tr>
               )}

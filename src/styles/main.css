@@ -26752,7 +26752,9 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 
 .ve-painel { flex: none; }
 /* A barra da busca, sobre a tabela, com o fio do cabeçalho embaixo. */
-.ve-barra { border-bottom: 1px solid var(--sup-painel-borda); min-height: 0; }
+.ve-barra { border-bottom: 1px solid var(--sup-painel-borda); min-height: 0; flex-wrap: wrap; }
+/* Os filtros de status e de com quem está, colados à busca. */
+.ve-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ve-busca-conta { font-size: 12px; color: var(--gray2); font-variant-numeric: tabular-nums; }
 .ve-sem-resultado td { padding: 28px 12px; text-align: center; color: var(--gray); }
 /* A linha abre o modal: cursor de clique e, pelo teclado, o realce do hover. */
