@@ -9,7 +9,9 @@
 //  O servidor decide tudo (`api/_visao-executiva.ts`): estado e percentual
 //  saem da mesma regra do painel de dentro. Esta tela só agrupa e desenha.
 // ─────────────────────────────────────────────────────────────────────────────
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import {
+  createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode,
+} from 'react';
 import { createPortal } from 'react-dom';
 import {
   IconBuilding, IconCalendario, IconChart, IconClip, IconClipboard, IconDoc, IconDownload, IconEye, IconImage,
@@ -62,12 +64,17 @@ interface Pendencia {
   }[];
 }
 
-/** Cada lado, como o cliente lê. "Vocês" porque quem abre a tela é o cliente. */
-const LADO: Record<Lado, { rotulo: string; dica: string; Icone: typeof IconUser }> = {
-  cliente: { rotulo: 'Com vocês', dica: 'Aguardando vocês', Icone: IconUser },
-  terceiros: { rotulo: 'Com terceiros', dica: 'Aguardando parceiro ou fornecedor', Icone: IconBuilding },
-  time: { rotulo: 'Com o time', dica: 'Com o time da Sheep', Icone: IconOvelha },
-};
+/** Cada lado, pelo nome: o do cliente, que vem com a visão, e o da Sheep.
+ *  Sem o "com" na frente: o título da coluna já pergunta com quem está. */
+type RotulosDosLados = Record<Lado, { rotulo: string; dica: string; Icone: typeof IconUser }>;
+const rotulosDosLados = (cliente: string): RotulosDosLados => ({
+  cliente: { rotulo: cliente, dica: `Aguardando ${cliente}`, Icone: IconUser },
+  terceiros: { rotulo: 'Terceiros', dica: 'Aguardando parceiro ou fornecedor', Icone: IconBuilding },
+  time: { rotulo: 'Sheep', dica: 'Com a Sheep', Icone: IconOvelha },
+});
+/** Os rótulos com o nome do cliente desta visão, para as peças de baixo. */
+const LadosDaVisao = createContext<RotulosDosLados>(rotulosDosLados('Cliente'));
+const useLados = () => useContext(LadosDaVisao);
 /** O lado na ordem de quem cobra primeiro, para ordenar a coluna. */
 const ORDEM_DO_LADO: Lado[] = ['cliente', 'terceiros', 'time'];
 
@@ -138,6 +145,9 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   const [agrupamento, setAgrupamento] = useState<Agrupamento | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [atualizado, setAtualizado] = useState<string | null>(null);
+  /** O nome do cliente, para os chips de com quem está. */
+  const [cliente, setCliente] = useState<string | null>(null);
+  const LADO = useMemo(() => rotulosDosLados(cliente || 'Cliente'), [cliente]);
   /** As empresas (ou áreas, frentes) marcadas nas abas. Vazio é "Todas". O
    *  clique escolhe uma só; Ctrl+clique soma várias. Fica lembrado por
    *  projeto, neste navegador. */
@@ -157,6 +167,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
       setEntregas(d.entregas ?? []);
       setAgrupamento(d.agrupamento ?? null);
       setAtualizado(d.atualizado_em ?? null);
+      setCliente(d.projeto?.cliente || d.projeto?.nome || null);
       setErro(null);
     } catch {
       setErro('A conexão falhou. Tente recarregar a página.');
@@ -280,6 +291,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     : e.detalhe;
 
   return (
+    <LadosDaVisao.Provider value={LADO}>
     <div className="ve">
       {/* As abas dividem a largura entre si, sem ícone: o mesmo desenho em
           todas não dizia nada. O número ao lado é quantas entregas há ali. */}
@@ -403,6 +415,7 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
 
       {aberta && <ModalDaEntrega e={aberta} token={token} onFechar={() => setAbertaId(null)} />}
     </div>
+    </LadosDaVisao.Provider>
   );
 }
 
@@ -461,6 +474,7 @@ function Progresso({ e }: { e: Entrega }) {
  *  que o time escreveu ao travar, ou o pedido de validação. Combinado com a
  *  3SA em 11/12/2026, para a cobrança saber a quem ir. */
 function ComQuem({ e }: { e: Entrega }) {
+  const LADO = useLados();
   const p = e.pendencia;
   const { gatilho, dica } = useDicaRica<HTMLSpanElement>(() => p && (
     <>
@@ -491,6 +505,7 @@ function MotivosDaPendencia({ p, onVer, onBaixar }: {
   onVer?: (lista: AnexoDoMotivo[], indice: number) => void;
   onBaixar?: (a: AnexoDoMotivo) => void;
 }) {
+  const LADO = useLados();
   return (
     <ul className="ve-motivos">
       {p.motivos.length ? p.motivos.map((m, i) => {
@@ -565,6 +580,7 @@ function AvisoDoMotivo({ m, onVer, onBaixar }: {
   onVer: (lista: AnexoDoMotivo[], indice: number) => void;
   onBaixar: (a: AnexoDoMotivo) => void;
 }) {
+  const LADO = useLados();
   const { Icone } = LADO[m.de];
   const anexos = m.anexos ?? [];
   return (
@@ -614,6 +630,7 @@ function AvisoDoMotivo({ m, onVer, onBaixar }: {
  * prazo. Só de ler: o cliente acompanha, e quem muda é o time.
  */
 function ModalDaEntrega({ e, token, onFechar }: { e: Entrega; token: string; onFechar: () => void }) {
+  const LADO = useLados();
   const { saindo, fechar } = useSaidaSuave(onFechar);
   const fundo = useFecharNoFundo(fechar);
   /** O anexo de motivo aberto na prévia, com os irmãos do mesmo motivo. */
@@ -725,8 +742,8 @@ function ModalDaEntrega({ e, token, onFechar }: { e: Entrega; token: string; onF
                   onBaixar={a => void baixarAnexo(a)} />
               )) : (
                 <div className="ve-aviso ve-aviso-time">
-                  <p className="ve-aviso-cabeca"><IconOvelha size={14} /> Com o time da Sheep</p>
-                  <p className="ve-aviso-texto">O time está trabalhando nela.</p>
+                  <p className="ve-aviso-cabeca"><IconOvelha size={14} /> {LADO.time.dica}</p>
+                  <p className="ve-aviso-texto">O time da Sheep está trabalhando nela.</p>
                 </div>
               )}
             </section>
