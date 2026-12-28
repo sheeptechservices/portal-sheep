@@ -23,6 +23,7 @@ import { SeletorPessoas } from '../components/SeletorPessoas';
 import { DatePicker } from '../components/DatePicker';
 import { BotaoTelaCheia } from '../components/BotaoTelaCheia';
 import { useTelaCheia } from '../lib/useTelaCheia';
+import { useRevelar } from '../lib/useRevelar';
 import { lojaFixadas, useTarefasFixadas } from '../lib/tarefasFixadas';
 import { copiarLinkDaTarefa } from '../lib/linkDaTarefa';
 import { markdownDaTarefa, passosEmOrdem, type ComentarioExport } from '../lib/exportarTarefas';
@@ -1162,17 +1163,29 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   /** As etiquetas que a tarefa já tinha quando o painel abriu. Regra é sobre
    *  pôr a etiqueta, não sobre carregá-la: reabrir uma tarefa que já é "pm: bug"
    *  não cobra explicação de novo. */
-  const jaTinha = useRef<string[]>(rascunho.etiquetas);
-  useEffect(() => { jaTinha.current = rascunho.etiquetas; }, [rascunho.id]);
+  //
+  // Estado, e não ref: depois que a gravação leva o comentário, as etiquetas
+  // dela passam a ser "já tinha" e o campo precisa sumir no mesmo render. Com
+  // ref, a tela seguia cobrando a explicação de uma etiqueta que o servidor já
+  // dava por posta, e o campo vazio travava toda gravação seguinte.
+  const [jaTinha, setJaTinha] = useState<string[]>(rascunho.etiquetas);
+  useEffect(() => { setJaTinha(rascunho.etiquetas); }, [rascunho.id]);
 
   /** As que acabaram de entrar e pedem comentário. A que bloqueia pede sempre,
    *  como o servidor: o motivo é o que o cliente lê na visão executiva. */
   const pedemComentario = rascunho.etiquetas.filter(nome => {
     const e = etiquetas.find(x => x.nome === nome);
-    return !jaTinha.current.includes(nome) && (!!e?.exige_comentario || !!e?.bloqueia);
+    return !jaTinha.includes(nome) && (!!e?.exige_comentario || !!e?.bloqueia);
   });
-  /** Entre elas, alguma trava a entrega: o texto vai aparecer para o cliente. */
-  const comentarioVaiAoCliente = pedemComentario.some(nome => !!etiquetas.find(e => e.nome === nome)?.bloqueia);
+  /** O motivo está sendo escrito. A gravação da pausa espera: ela levaria a
+   *  frase pela metade, e o servidor guarda só o comentário da gravação que pôs
+   *  a etiqueta. Sair do campo grava. */
+  const [escrevendoMotivo, setEscrevendoMotivo] = useState(false);
+  /** As etiquetas do campo enquanto ele recolhe: sem isto o rótulo ficaria
+   *  vazio na saída. */
+  const ultimasQuePedem = useRef(pedemComentario);
+  if (pedemComentario.length) ultimasQuePedem.current = pedemComentario;
+  const campoDoMotivo = useRevelar(pedemComentario.length > 0 && !somenteLeitura);
   /** A descrição em modo de escrita. Fora dele, o texto aparece formatado - é o
    *  que faz a marcação valer a pena para quem lê. */
   const [editandoDesc, setEditandoDesc] = useState(false);
@@ -1227,17 +1240,21 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
    *  novo em vez de dar por gravado o que não foi. */
   async function gravar() {
     const marca = impresso;
+    // As etiquetas que esta gravação leva: aceita, elas passam a ser as que a
+    // tarefa já tinha, e o servidor não cobra o comentário delas de novo.
+    const levadas = rascunho.etiquetas;
     ultimoGravado.current = marca;
     const ok = await onSalvar();
     if (ok === false && ultimoGravado.current === marca) ultimoGravado.current = '';
+    else setJaTinha(antes => [...new Set([...antes, ...levadas])]);
   }
 
   useEffect(() => {
-    if (!podeGravar || impresso === ultimoGravado.current) return;
+    if (!podeGravar || escrevendoMotivo || impresso === ultimoGravado.current) return;
     const t = window.setTimeout(() => { void gravar(); }, 700);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [impresso, podeGravar]);
+  }, [impresso, podeGravar, escrevendoMotivo]);
 
   /** O estado vivo do rascunho, para a saída de emergência abaixo poder gravar
    *  de fora do render. Guarda os valores, e não a conclusão: se guardasse um
@@ -1640,33 +1657,50 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
             {/* A etiqueta que pede explicação cobra na hora de pôr, e não
                 depois: o campo nasce aqui, colado nela, e o que se escreve vira
                 comentário da tarefa. */}
-            {pedemComentario.length > 0 && !somenteLeitura && (
-              <div className="surge" style={{ marginTop: 8 }}>
-                <label className="form-label" htmlFor="comentario-etiqueta">
-                  {pedemComentario.length > 1
-                    ? `${pedemComentario.join(' e ')} pedem uma explicação *`
-                    : `${pedemComentario[0]} pede uma explicação *`}
-                </label>
-                <textarea id="comentario-etiqueta" className="form-input" rows={2}
-                  value={rascunho.comentario_etiqueta ?? ''}
-                  onChange={e => set('comentario_etiqueta', e.target.value)}
-                  placeholder={comentarioVaiAoCliente
-                    ? 'O que falta para seguir, em uma ou duas linhas. O cliente lê este texto.'
-                    : 'O que aconteceu, em uma ou duas linhas'} />
-                {pedemComentario.length > 0 && !(rascunho.comentario_etiqueta ?? '').trim() ? (
-                  <p className="form-error" style={{ marginTop: 4 }}>
-                    A tarefa só volta a gravar depois desta explicação.
-                  </p>
-                ) : (
-                  <p className="form-hint" style={{ marginTop: 4 }}>
-                    {/* Quem escreve precisa saber que o cliente vai ler. */}
-                    {comentarioVaiAoCliente
-                      ? 'Entra na conversa da tarefa, com o seu nome, e aparece para o cliente na visão executiva como o motivo do bloqueio.'
-                      : 'Entra na conversa da tarefa, com o seu nome.'}
-                  </p>
-                )}
-              </div>
-            )}
+            {/* Abre e recolhe com `.revelar`: o campo some depois que a
+                gravação leva o motivo, e sumir de estalo leria como se o texto
+                tivesse sido apagado. */}
+            {campoDoMotivo.montado && (() => {
+              const quais = ultimasQuePedem.current;
+              const vaiAoCliente = quais.some(nome => !!etiquetas.find(e => e.nome === nome)?.bloqueia);
+              const vazio = !(rascunho.comentario_etiqueta ?? '').trim();
+              return (
+                <div className={`revelar${campoDoMotivo.aberto ? ' aberto' : ''}`}>
+                  <div style={{ overflow: 'hidden' }}>
+                    <div style={{ paddingTop: 8 }}>
+                      <label className="form-label" htmlFor="comentario-etiqueta">
+                        {quais.length > 1
+                          ? `${quais.join(' e ')} pedem uma explicação *`
+                          : `${quais[0]} pede uma explicação *`}
+                      </label>
+                      <textarea id="comentario-etiqueta" className="form-input" rows={2}
+                        value={rascunho.comentario_etiqueta ?? ''}
+                        onChange={e => set('comentario_etiqueta', e.target.value)}
+                        // A pausa não grava enquanto o motivo é escrito; sair
+                        // do campo grava, com a frase inteira.
+                        onFocus={() => setEscrevendoMotivo(true)}
+                        onBlur={() => { setEscrevendoMotivo(false); gravarPendente(); }}
+                        placeholder={vaiAoCliente
+                          ? 'O que falta para seguir, em uma ou duas linhas. O cliente lê este texto.'
+                          : 'O que aconteceu, em uma ou duas linhas'} />
+                      {vazio ? (
+                        <p className="form-error" style={{ marginTop: 4 }}>
+                          A tarefa só volta a gravar depois desta explicação.
+                        </p>
+                      ) : (
+                        <p className="form-hint" style={{ marginTop: 4 }}>
+                          {/* Quem escreve precisa saber que o cliente vai ler,
+                              e quando o texto vai. */}
+                          {vaiAoCliente
+                            ? 'Grava quando você sair do campo. Entra na conversa da tarefa, com o seu nome, e aparece para o cliente na visão executiva como o motivo do bloqueio.'
+                            : 'Grava quando você sair do campo. Entra na conversa da tarefa, com o seu nome.'}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
             {escondidas > 0 && (
               <p style={{ fontSize: 11, color: 'var(--gray2)', margin: '6px 0 0' }}>
                 {escondidas} etiqueta(s) fora da lista: elas pertencem a outros papéis da equipe
