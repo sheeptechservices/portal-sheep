@@ -427,11 +427,24 @@ function atrasada(e: Entrega): boolean {
     && e.prazo < new Date().toISOString().slice(0, 10);
 }
 
+/** O status da entrega, no chip com o marco e a cor da lista de entregas. A
+ *  dica diz o que ele quer dizer, com o mesmo texto do cartão de cima, para o
+ *  cliente não precisar subir até lá para entender a linha. */
 function Status({ e }: { e: Entrega }) {
   const st = STATUS_DA_LINHA[e.status] ?? STATUS_DA_LINHA['Planejada'];
   const Marco = ICONE_ENTREGA[st.marco];
+  const { gatilho, dica } = useDicaRica<HTMLSpanElement>(() => (
+    <>
+      <DicaTopo rotulo="Status" valor={st.rotulo} />
+      <p className="ve-dica-texto">{SIGNIFICADO[st.marco]}</p>
+    </>
+  ), { largura: 280 });
   return (
-    <span className="ve-status" style={{ '--mc': COR_ENTREGA[st.marco] } as CSSProperties}>
+    // Focável, para a dica abrir também pelo teclado; o clique segue para a
+    // linha, que abre a entrega.
+    <span className="ve-status ve-status-dica" tabIndex={0} {...gatilho}
+      style={{ '--mc': COR_ENTREGA[st.marco] } as CSSProperties}>
+      {dica}
       <Marco size={14} /> {st.rotulo}
     </span>
   );

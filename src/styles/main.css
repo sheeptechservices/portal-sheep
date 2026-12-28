@@ -26777,6 +26777,10 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
   padding: 0 24px 16px;
   border-bottom: 1px solid var(--gray3);
 }
+/* O chip de status com a dica: o cursor diz que há o que ler, e o foco do
+   teclado realça sem anel, como no chip de com quem está. */
+.ve-status-dica { cursor: help; }
+.ve-status-dica:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--gray4); }
 .ve-modal-faixa-prazo {
   display: inline-flex; align-items: center; gap: 5px;
   padding: 3px 9px; border-radius: var(--radius-pill);
