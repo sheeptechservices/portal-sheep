@@ -473,8 +473,8 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     title: 'Criar tarefa',
     description: 'Cria uma tarefa num projeto. Sem status, ela nasce na etapa de entrada. A descrição '
       + 'aceita a marcação leve do portal (**negrito**, *itálico*, __sublinhado__, "- item"). Se uma '
-      + 'etiqueta exigir comentário, ou bloquear, informe comentario_etiqueta: o de bloqueio aparece para '
-      + 'o cliente na visão executiva.',
+      + 'etiqueta exigir comentário, ou bloquear, informe comentario_etiqueta: o de bloqueio vira o motivo '
+      + 'preso à etiqueta, que o cliente lê na visão executiva.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -496,7 +496,11 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         etiquetas: { type: 'array', items: { type: 'string' } },
         entrega_id: { type: 'integer', description: 'Entrega do projeto a que a tarefa pertence.' },
         subtarefas: { type: 'array', items: { type: 'string' }, description: 'Passos, na ordem.' },
-        comentario_etiqueta: { type: 'string', description: 'O porquê, quando a etiqueta pede ou bloqueia. O de bloqueio aparece para o cliente na visão executiva.' },
+        comentario_etiqueta: { type: 'string', description: 'O porquê, quando a etiqueta pede ou bloqueia. Na que bloqueia, vira o motivo preso à etiqueta, que o cliente lê na visão executiva, e não entra na conversa.' },
+        motivos_bloqueio: {
+          type: 'object', additionalProperties: { type: 'string' },
+          description: 'O motivo de cada etiqueta de bloqueio, pelo nome dela. Serve para escrever ou reescrever o motivo de uma que a tarefa já carrega. O cliente lê na visão executiva.',
+        },
       },
       required: ['projeto_id', 'titulo'],
     },
@@ -517,6 +521,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         entrega_id: a.entrega_id ?? null,
         subtarefas: listaDe(a.subtarefas).map(titulo => ({ titulo })),
         comentario_etiqueta: a.comentario_etiqueta,
+        motivos_bloqueio: a.motivos_bloqueio,
       };
       const r = await chamar(ctx, 'POST', 'salvar_tarefa', corpo);
       return {
@@ -556,7 +561,11 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
           description: 'Troca a lista inteira de projetos. Sem ela, a de antes fica como está.',
         },
         entrega_id: { type: ['integer', 'null'] },
-        comentario_etiqueta: { type: 'string', description: 'O porquê, quando a etiqueta pede ou bloqueia. O de bloqueio aparece para o cliente na visão executiva.' },
+        comentario_etiqueta: { type: 'string', description: 'O porquê, quando a etiqueta pede ou bloqueia. Na que bloqueia, vira o motivo preso à etiqueta, que o cliente lê na visão executiva, e não entra na conversa.' },
+        motivos_bloqueio: {
+          type: 'object', additionalProperties: { type: 'string' },
+          description: 'O motivo de cada etiqueta de bloqueio, pelo nome dela. Serve para escrever ou reescrever o motivo de uma que a tarefa já carrega. O cliente lê na visão executiva.',
+        },
       },
       required: ['id'],
     },
@@ -599,6 +608,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         prazo: a.prazo !== undefined ? data(a.prazo, 'prazo') : t.prazo,
         etiquetas,
         comentario_etiqueta: a.comentario_etiqueta,
+        motivos_bloqueio: a.motivos_bloqueio,
       };
       const r = await chamar(ctx, 'POST', 'salvar_tarefa', corpo);
       return {
@@ -1612,7 +1622,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     title: 'Listar etiquetas',
     description: 'As etiquetas de tarefa e a regra de cada uma: exige_comentario pede comentario_etiqueta '
       + 'ao pôr; mover_para e atribuir_para agem sozinhas ao pôr; bloqueia marca a entrega como bloqueada '
-      + 'e sempre pede comentario_etiqueta, que o cliente lê na visão executiva como o motivo; pendencia diz '
+      + 'e sempre pede comentario_etiqueta, que vira o motivo preso à etiqueta e o cliente lê na visão executiva; pendencia diz '
       + 'de quem a entrega bloqueada espera (cliente, time ou terceiros). Para bloqueio que espera o '
       + 'cliente, use "dev-pm: aguardando cliente"; para parceiro ou fornecedor, "dev-pm: bloqueio externo".',
     inputSchema: { type: 'object', properties: {} },

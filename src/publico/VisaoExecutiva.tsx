@@ -481,7 +481,11 @@ function MotivosDaPendencia({ p }: { p: Pendencia }) {
       {p.motivos.length ? p.motivos.map((m, i) => (
         <li key={i}>
           <span className="ve-motivo-de">{LADO[m.de].dica}</span>
-          <span className="ve-motivo-texto">{textoDoMotivo(m)}</span>
+          {/* O motivo é escrito no campo rico da ficha, com as marcas leves:
+              quem mostra traduz, senão os ** ficariam à vista. */}
+          {m.tipo === 'bloqueio' && m.texto
+            ? <TextoRico texto={m.texto} className="ve-motivo-texto" />
+            : <span className="ve-motivo-texto">{textoDoMotivo(m)}</span>}
           {m.desde && <span className="ve-motivo-desde">Desde {dia(m.desde)}</span>}
         </li>
       )) : (

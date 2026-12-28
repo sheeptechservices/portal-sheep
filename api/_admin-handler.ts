@@ -6184,6 +6184,30 @@ async function despacharAdminData(
 
     // O passo a passo da tarefa. Leitura: mora aqui, com o resto do que a tela
     // busca ao abrir uma tarefa.
+    // O motivo de cada etiqueta de bloqueio da tarefa, para a ficha mostrar ao
+    // lado da etiqueta. Com o mesmo corte do passo a passo.
+    if (action === 'tarefa_motivos_bloqueio') {
+      const tarefaId = Number(query.get('id') ?? 0);
+      if (!Number.isFinite(tarefaId) || tarefaId <= 0) {
+        return { status: 400, body: { error: 'id ausente.' } };
+      }
+      const barrado = await guardaDaEquipe(db, usuario, tarefaId, 'tarefa');
+      if (barrado) return barrado;
+      const r = await db.execute({
+        sql: 'SELECT etiqueta, texto, autor_nome, criado_em FROM tarefa_motivos_bloqueio WHERE tarefa_id = ?',
+        args: [tarefaId],
+      });
+      return {
+        status: 200,
+        body: {
+          motivos: Object.fromEntries(r.rows.map(m => [String(m.etiqueta), {
+            texto: String(m.texto ?? ''), autor_nome: m.autor_nome != null ? String(m.autor_nome) : null,
+            criado_em: m.criado_em != null ? String(m.criado_em) : null,
+          }])),
+        },
+      };
+    }
+
     if (action === 'tarefa_subtarefas') {
       const tarefaId = Number(query.get('id') ?? 0);
       if (!Number.isFinite(tarefaId) || tarefaId <= 0) {
@@ -8917,24 +8941,54 @@ function faltaEmProjeto(p: any): string | null {
       // que bloqueia pede sempre, marcada ou não: o motivo é o que o cliente lê
       // na visão executiva, e entrega travada sem porquê não diz a quem cobrar.
       const comentarioRegra = String(t.comentario_etiqueta ?? '').trim();
-      const cobram = regras
-        .filter(r => Number(r.exige_comentario) === 1 || Number(r.bloqueia) === 1)
-        .map(r => String(r.nome));
+      // O motivo de cada etiqueta de bloqueio, como a ficha manda: ele mora na
+      // etiqueta, à vista na ficha e na visão executiva, e não na conversa. Quem
+      // manda só o comentário (o conector) vale para todas as que travam.
+      const motivosPedidos: Record<string, string> = t.motivos_bloqueio && typeof t.motivos_bloqueio === 'object'
+        ? Object.fromEntries(Object.entries(t.motivos_bloqueio as Record<string, unknown>)
+          .map(([k, v]) => [String(k), String(v ?? '').trim()]))
+        : {};
+      const motivoDe = (e: string) => motivosPedidos[e] || comentarioRegra;
       const travam = regras.filter(r => Number(r.bloqueia) === 1).map(r => String(r.nome));
+      // A conversa recebe só o comentário das que pedem explicação e não
+      // travam; o motivo do bloqueio tem lugar próprio.
+      const cobram = regras
+        .filter(r => Number(r.exige_comentario) === 1 && Number(r.bloqueia) !== 1)
+        .map(r => String(r.nome));
       // A etiqueta que saiu leva o motivo junto. Só quando a lista veio: a
       // gravação que não manda etiquetas não está tirando nenhuma.
       const tiradas = Array.isArray(t.etiquetas) ? antesEtiquetas.filter(e => !listaEtiquetas.includes(e)) : [];
-      if (cobram.length > 0 && !comentarioRegra) {
+      const faltam = [...(comentarioRegra ? [] : cobram), ...travam.filter(e => !motivoDe(e))];
+      if (faltam.length > 0) {
         return {
           status: 400,
           body: {
-            error: cobram.length > 1
-              ? `As etiquetas ${cobram.join(', ')} pedem um comentário explicando o porquê.`
-              : `A etiqueta "${cobram[0]}" pede um comentário explicando o porquê.`,
-            exige_comentario: cobram,
+            error: faltam.length > 1
+              ? `As etiquetas ${faltam.join(', ')} pedem uma explicação do porquê.`
+              : travam.includes(faltam[0])
+                ? `A etiqueta "${faltam[0]}" pede o motivo do bloqueio.`
+                : `A etiqueta "${faltam[0]}" pede um comentário explicando o porquê.`,
+            exige_comentario: faltam,
           },
         };
       }
+      // O motivo trocado de uma etiqueta de bloqueio que a tarefa já carregava:
+      // só o que mudou, para o "desde" não andar a cada gravação da ficha.
+      const jaTravam = Object.keys(motivosPedidos).filter(e => motivosPedidos[e]
+        && listaEtiquetas.includes(e) && antesEtiquetas.includes(e));
+      const [travaDeVerdade, motivosAntes] = t.id && jaTravam.length
+        ? await Promise.all([
+          db.execute({
+            sql: `SELECT nome FROM tarefa_etiquetas WHERE ativo = 1 AND bloqueia = 1
+                  AND nome IN (${jaTravam.map(() => '?').join(',')})`,
+            args: jaTravam,
+          }),
+          db.execute({ sql: 'SELECT etiqueta, texto FROM tarefa_motivos_bloqueio WHERE tarefa_id = ?', args: [t.id] }),
+        ])
+        : [{ rows: [] }, { rows: [] }];
+      const gravadoAntes = new Map(motivosAntes.rows.map(m => [String(m.etiqueta), String(m.texto ?? '')]));
+      const motivosTrocados = travaDeVerdade.rows.map(r => String(r.nome))
+        .filter(e => gravadoAntes.get(e) !== motivosPedidos[e]);
 
       // Mover e atribuir: a última etiqueta posta vence, porque foi o gesto mais
       // recente de quem estava editando.
@@ -9217,19 +9271,21 @@ function faltaEmProjeto(p: any): string | null {
               `${cobram.map(e => `[${e}]`).join(' ')} ${comentarioRegra}`.trim(), agora] as never[],
           });
         }
-        // O motivo do bloqueio também mora à parte, por tarefa e etiqueta: é de
-        // lá que a visão executiva o lê, sem garimpar a conversa. Pôr de novo a
-        // mesma etiqueta troca o motivo pelo novo.
-        if (comentarioRegra) {
-          for (const e of travam) {
-            escritas.push({
-              sql: `INSERT INTO tarefa_motivos_bloqueio (tarefa_id, etiqueta, texto, autor_id, autor_nome, criado_em)
-                    VALUES (?,?,?,?,?,?)
-                    ON CONFLICT(tarefa_id, etiqueta) DO UPDATE SET texto = excluded.texto,
-                      autor_id = excluded.autor_id, autor_nome = excluded.autor_nome, criado_em = excluded.criado_em`,
-              args: [alvoComentario, e, comentarioRegra, autorId, autorNome, agora] as never[],
-            });
-          }
+        // O motivo do bloqueio mora na etiqueta, por tarefa: é de lá que a
+        // ficha o mostra ao lado da etiqueta e a visão executiva o lê. Não
+        // entra na conversa. Pôr de novo a etiqueta, ou reescrever o motivo,
+        // troca o texto pelo novo.
+        for (const [e, texto] of [
+          ...travam.map(e => [e, motivoDe(e)] as const),
+          ...motivosTrocados.map(e => [e, motivosPedidos[e]] as const),
+        ]) {
+          escritas.push({
+            sql: `INSERT INTO tarefa_motivos_bloqueio (tarefa_id, etiqueta, texto, autor_id, autor_nome, criado_em)
+                  VALUES (?,?,?,?,?,?)
+                  ON CONFLICT(tarefa_id, etiqueta) DO UPDATE SET texto = excluded.texto,
+                    autor_id = excluded.autor_id, autor_nome = excluded.autor_nome, criado_em = excluded.criado_em`,
+            args: [alvoComentario, e, texto, autorId, autorNome, agora] as never[],
+          });
         }
         if (tiradas.length) {
           escritas.push({

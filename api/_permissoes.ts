@@ -267,6 +267,7 @@ export const PERMISSAO_DA_ACAO: Record<string, string | string[]> = {
   toggle_collapsed_tarefa_status: 'configuracoes:etapas',
   tarefa_etiquetas: ['tarefas:ver', 'configuracoes:ver'],
   tarefa_subtarefas: 'tarefas:ver',
+  tarefa_motivos_bloqueio: 'tarefas:ver',
   add_tarefa_subtarefa: 'tarefas:editar',
   atualizar_tarefa_subtarefa: 'tarefas:editar',
   excluir_tarefa_subtarefa: 'tarefas:editar',

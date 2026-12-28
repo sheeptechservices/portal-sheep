@@ -457,7 +457,7 @@ export function atorDoCliente(email: string, projetoId: string): UsuarioAdmin {
 }
 
 /** O que o cliente lê, e o que escreve. O resto do despacho não é dele. */
-const LEITURAS = new Set(['tarefa_atividade', 'tarefa_subtarefas', 'tarefa_comentario_anexo_base64']);
+const LEITURAS = new Set(['tarefa_atividade', 'tarefa_subtarefas', 'tarefa_comentario_anexo_base64', 'tarefa_motivos_bloqueio']);
 const ESCRITAS = new Set([
   'salvar_tarefa', 'excluir_tarefa',
   'add_tarefa_subtarefa', 'atualizar_tarefa_subtarefa', 'excluir_tarefa_subtarefa', 'reordenar_tarefa_subtarefas',

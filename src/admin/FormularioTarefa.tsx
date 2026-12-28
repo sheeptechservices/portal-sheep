@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { useToast } from '../lib/toast';
 import { iniciais } from '../lib/nomes';
 import {
-  IconAlert, IconAlfinete, IconArrastar, IconChamado, IconCheck, IconChevronDown, IconClipboard, IconDrive, IconDuplicar, IconLink,
+  IconAlert, IconAlertOctagon, IconAlfinete, IconArrastar, IconChamado, IconCheck, IconChevronDown, IconClipboard, IconDrive, IconDuplicar, IconLink,
   IconPlus, IconSpinner, IconTrash, IconUser, IconX,
 } from '../components/icons';
 import { SelectSistema } from '../components/SelectSistema';
@@ -31,6 +31,7 @@ import { useDropdownDismiss } from '../lib/useDropdownDismiss';
 import { ancorar } from '../lib/ancorar';
 import { useSaidaSuave } from '../lib/useSaidaSuave';
 import { TextoRico } from '../components/TextoRico';
+import { CampoTexto } from '../components/CampoTexto';
 import { SeletorProjetos } from '../components/SeletorProjetos';
 import { PilulaDeStatus } from '../components/PilulaDeStatus';
 import { mesmaOrdem, moverNaLista } from '../lib/reordenar';
@@ -206,8 +207,13 @@ export interface Rascunho {
   subtarefas?: Subtarefa[];
   /** A explicação que uma etiqueta com regra exige. Vive no rascunho para
    *  viajar junto na gravação; o servidor a transforma em comentário da tarefa
-   *  e não guarda nada aqui. */
+   *  e não guarda nada aqui. A etiqueta que bloqueia não usa esta: ela tem o
+   *  motivo próprio, abaixo. */
   comentario_etiqueta?: string;
+  /** O motivo de cada etiqueta de bloqueio, pelo nome dela, só o que a ficha
+   *  escreveu ou trocou. Mora na etiqueta, e não na conversa: a ficha o mostra
+   *  ao lado dela e a visão executiva o dá ao cliente como o porquê. */
+  motivos_bloqueio?: Record<string, string>;
   projeto_id: string;
   /** Os outros projetos a que a tarefa também pertence, sem o principal. */
   projetos?: string[];
@@ -1171,21 +1177,47 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
   const [jaTinha, setJaTinha] = useState<string[]>(rascunho.etiquetas);
   useEffect(() => { setJaTinha(rascunho.etiquetas); }, [rascunho.id]);
 
-  /** As que acabaram de entrar e pedem comentário. A que bloqueia pede sempre,
-   *  como o servidor: o motivo é o que o cliente lê na visão executiva. */
-  const pedemComentario = rascunho.etiquetas.filter(nome => {
-    const e = etiquetas.find(x => x.nome === nome);
-    return !jaTinha.includes(nome) && (!!e?.exige_comentario || !!e?.bloqueia);
-  });
-  /** O motivo está sendo escrito. A gravação da pausa espera: ela levaria a
-   *  frase pela metade, e o servidor guarda só o comentário da gravação que pôs
-   *  a etiqueta. Sair do campo grava. */
+  const bloqueia = (nome: string) => !!etiquetas.find(e => e.nome === nome)?.bloqueia;
+  /** As que acabaram de entrar e pedem comentário para a conversa. A que
+   *  bloqueia não entra aqui: o porquê dela é o motivo, preso à etiqueta. */
+  const pedemComentario = rascunho.etiquetas.filter(nome => (
+    !jaTinha.includes(nome) && !bloqueia(nome) && !!etiquetas.find(e => e.nome === nome)?.exige_comentario
+  ));
+  /** O comentário ou o motivo está sendo escrito. A gravação da pausa espera:
+   *  ela levaria a frase pela metade. Sair do campo grava. */
   const [escrevendoMotivo, setEscrevendoMotivo] = useState(false);
   /** As etiquetas do campo enquanto ele recolhe: sem isto o rótulo ficaria
    *  vazio na saída. */
   const ultimasQuePedem = useRef(pedemComentario);
   if (pedemComentario.length) ultimasQuePedem.current = pedemComentario;
   const campoDoMotivo = useRevelar(pedemComentario.length > 0 && !somenteLeitura);
+
+  /** As etiquetas de bloqueio da tarefa, cada uma com o motivo dela. O motivo
+   *  mora na etiqueta, e não na conversa: fica à vista aqui, ao lado dela,
+   *  enquanto ela estiver na tarefa, e a visão executiva o dá ao cliente. */
+  const bloqueiosNaTarefa = rascunho.etiquetas.filter(bloqueia);
+  /** O que o servidor já tem, pela etiqueta. Fora do rascunho de propósito: a
+   *  chegada dele não é alteração, e não pode disparar gravação. */
+  const [motivosGravados, setMotivosGravados] = useState<Record<string, { texto: string; autor_nome: string | null; criado_em: string | null }>>({});
+  useEffect(() => {
+    setMotivosGravados({});
+    if (!api || !rascunho.id) return;
+    let vale = true;
+    void api(`?action=tarefa_motivos_bloqueio&id=${rascunho.id}`).then(r => {
+      if (vale && r?.motivos) setMotivosGravados(r.motivos);
+    });
+    return () => { vale = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rascunho.id]);
+  const motivoAtual = (nome: string) => rascunho.motivos_bloqueio?.[nome] ?? motivosGravados[nome]?.texto ?? '';
+  /** O motivo que falta: o da etiqueta que acabou de entrar, e o que alguém
+   *  apagou de uma que já estava. Segura a gravação, como o servidor. */
+  const semMotivo = bloqueiosNaTarefa.filter(nome => !motivoAtual(nome).trim()
+    && (!jaTinha.includes(nome) || rascunho.motivos_bloqueio?.[nome] !== undefined));
+  const blocoDosMotivos = useRevelar(bloqueiosNaTarefa.length > 0);
+  /** As etiquetas do bloco enquanto ele recolhe. */
+  const ultimosBloqueios = useRef(bloqueiosNaTarefa);
+  if (bloqueiosNaTarefa.length) ultimosBloqueios.current = bloqueiosNaTarefa;
   /** A descrição em modo de escrita. Fora dele, o texto aparece formatado - é o
    *  que faz a marcação valer a pena para quem lê. */
   const [editandoDesc, setEditandoDesc] = useState(false);
@@ -1230,7 +1262,8 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
     && !!rascunho.titulo.trim()
     // A etiqueta que pede explicação segura a gravação: o servidor recusaria, e
     // recusar sozinho, sem ninguém ter apertado nada, seria um erro do nada.
-    && !(pedemComentario.length > 0 && !(rascunho.comentario_etiqueta ?? '').trim());
+    && !(pedemComentario.length > 0 && !(rascunho.comentario_etiqueta ?? '').trim())
+    && semMotivo.length === 0;
 
   /** Grava, e só considera gravado o que o servidor aceitou.
    *
@@ -1243,10 +1276,23 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
     // As etiquetas que esta gravação leva: aceita, elas passam a ser as que a
     // tarefa já tinha, e o servidor não cobra o comentário delas de novo.
     const levadas = rascunho.etiquetas;
+    const motivosLevados = rascunho.motivos_bloqueio ?? {};
     ultimoGravado.current = marca;
     const ok = await onSalvar();
     if (ok === false && ultimoGravado.current === marca) ultimoGravado.current = '';
-    else setJaTinha(antes => [...new Set([...antes, ...levadas])]);
+    else {
+      setJaTinha(antes => [...new Set([...antes, ...levadas])]);
+      // O que foi passa a ser o gravado; a etiqueta que saiu levou o motivo
+      // junto no servidor, e aqui também, para voltar pedindo um novo.
+      setMotivosGravados(antes => {
+        const proximo: typeof antes = {};
+        for (const nome of levadas) {
+          if (motivosLevados[nome] !== undefined) proximo[nome] = { texto: motivosLevados[nome], autor_nome: null, criado_em: null };
+          else if (antes[nome]) proximo[nome] = antes[nome];
+        }
+        return proximo;
+      });
+    }
   }
 
   useEffect(() => {
@@ -1308,7 +1354,9 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
         toast('error', 'Alterações não gravadas',
           !rascunho.titulo.trim()
             ? 'A tarefa precisa de um título, e o que você escreveu agora não foi gravado.'
-            : `A etiqueta "${pedemComentario[0]}" pede um comentário explicando o porquê.`);
+            : semMotivo.length
+              ? `A etiqueta "${semMotivo[0]}" pede o motivo do bloqueio.`
+              : `A etiqueta "${pedemComentario[0]}" pede um comentário explicando o porquê.`);
       }
     }
     fechar();
@@ -1660,9 +1708,57 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
             {/* Abre e recolhe com `.revelar`: o campo some depois que a
                 gravação leva o motivo, e sumir de estalo leria como se o texto
                 tivesse sido apagado. */}
+            {/* O motivo de cada etiqueta de bloqueio, preso a ela: nasce quando
+                a etiqueta entra, fica à vista e editável enquanto ela estiver
+                na tarefa, e sai com ela. Não vai para a conversa. */}
+            {blocoDosMotivos.montado && (
+              <div className={`revelar${blocoDosMotivos.aberto ? ' aberto' : ''}`}>
+                <div style={{ overflow: 'hidden' }}>
+                  {ultimosBloqueios.current.map(nome => {
+                    const texto = motivoAtual(nome);
+                    const falta = semMotivo.includes(nome);
+                    const gravado = motivosGravados[nome];
+                    return (
+                      <div key={nome} className="motivo-bloqueio surge">
+                        <span className="motivo-bloqueio-rotulo">
+                          <IconAlertOctagon size={12} /> Motivo do bloqueio: {nome}{!somenteLeitura && ' *'}
+                        </span>
+                        {somenteLeitura ? (
+                          texto
+                            ? <TextoRico texto={texto} className="motivo-bloqueio-texto" />
+                            : <p className="form-hint" style={{ margin: 0 }}>Sem o motivo registrado.</p>
+                        ) : (
+                          // A pausa não grava enquanto o motivo é escrito; sair
+                          // do campo grava, com a frase inteira.
+                          <div onFocus={() => setEscrevendoMotivo(true)}
+                            onBlur={() => { setEscrevendoMotivo(false); gravarPendente(); }}>
+                            <CampoTexto valor={texto} linhas={2} alturaMaxima={180}
+                              ariaLabel={`Motivo do bloqueio: ${nome}`}
+                              placeholder="O que falta para seguir, e de quem. O cliente lê este texto."
+                              onMudar={v => set('motivos_bloqueio', { ...(rascunho.motivos_bloqueio ?? {}), [nome]: v })} />
+                          </div>
+                        )}
+                        {falta ? (
+                          <p className="form-error" style={{ margin: 0 }}>
+                            A tarefa só volta a gravar com o motivo.
+                          </p>
+                        ) : !somenteLeitura && (
+                          <p className="form-hint" style={{ margin: 0 }}>
+                            {gravado?.autor_nome && gravado.criado_em
+                              ? `Escrito por ${gravado.autor_nome} em ${fmtDataCurta(gravado.criado_em.slice(0, 10))}. `
+                              : ''}
+                            Aparece para o cliente na visão executiva. Grava quando você sair do campo.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {campoDoMotivo.montado && (() => {
               const quais = ultimasQuePedem.current;
-              const vaiAoCliente = quais.some(nome => !!etiquetas.find(e => e.nome === nome)?.bloqueia);
               const vazio = !(rascunho.comentario_etiqueta ?? '').trim();
               return (
                 <div className={`revelar${campoDoMotivo.aberto ? ' aberto' : ''}`}>
@@ -1680,20 +1776,14 @@ export function FormularioTarefa({ rascunho, projetos, etapas, etiquetas, etique
                         // do campo grava, com a frase inteira.
                         onFocus={() => setEscrevendoMotivo(true)}
                         onBlur={() => { setEscrevendoMotivo(false); gravarPendente(); }}
-                        placeholder={vaiAoCliente
-                          ? 'O que falta para seguir, em uma ou duas linhas. O cliente lê este texto.'
-                          : 'O que aconteceu, em uma ou duas linhas'} />
+                        placeholder="O que aconteceu, em uma ou duas linhas" />
                       {vazio ? (
                         <p className="form-error" style={{ marginTop: 4 }}>
                           A tarefa só volta a gravar depois desta explicação.
                         </p>
                       ) : (
                         <p className="form-hint" style={{ marginTop: 4 }}>
-                          {/* Quem escreve precisa saber que o cliente vai ler,
-                              e quando o texto vai. */}
-                          {vaiAoCliente
-                            ? 'Grava quando você sair do campo. Entra na conversa da tarefa, com o seu nome, e aparece para o cliente na visão executiva como o motivo do bloqueio.'
-                            : 'Grava quando você sair do campo. Entra na conversa da tarefa, com o seu nome.'}
+                          Grava quando você sair do campo. Entra na conversa da tarefa, com o seu nome.
                         </p>
                       )}
                     </div>

@@ -470,6 +470,15 @@ textarea.form-input {
 
 .form-hint { font-size: 11px; color: var(--gray2); }
 
+/* O motivo de uma etiqueta de bloqueio, preso a ela na ficha da tarefa: o
+   rótulo na cor do bloqueio, o campo, e quem escreveu e quando. */
+.motivo-bloqueio { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; }
+.motivo-bloqueio-rotulo {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; color: var(--red);
+}
+.motivo-bloqueio-texto { font-size: 13px; line-height: 1.5; color: var(--black); }
+
 /* O campo de nomes: a moldura do `.form-input` com os chips dentro e o campo de
    escrever no fim da fila. A moldura e da caixa, e o `input` fica sem a dele. */
 .campo-nomes {
