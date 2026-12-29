@@ -43,6 +43,7 @@ import { emailAdmin } from './_papeis.js';
 import { prazoDoChamado } from './_dias-uteis.js';
 import { quemEstaNoPainel } from './_hub-cliente.js';
 import { anexoDeMotivoDaVisao, visaoExecutiva, visaoLigada } from './_visao-executiva.js';
+import { enderecoDaLogo } from './_logos-de-clientes.js';
 
 // ── Limites ─────────────────────────────────────────────────────────────────
 //  Na memória da instância, como na página pública: o que se protege aqui é o
@@ -393,7 +394,7 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
     // tem a própria rede.
     await garantirAjustes(db).catch(() => {});
     const r = await db.execute({
-      sql: `SELECT p.id, p.nome, c.nome AS cliente_nome
+      sql: `SELECT p.id, p.nome, p.cliente_id, c.nome AS cliente_nome
             FROM projetos p LEFT JOIN clientes c ON c.id = p.cliente_id
             WHERE p.chamados_token = ? AND p.ativo = 1`,
       args: [token],
@@ -434,9 +435,31 @@ export async function atenderChamados(req: VercelRequest, res: VercelResponse) {
         res.setHeader('Cache-Control', 'private, no-store');
         return res.status(200).json(anexo);
       }
-      const v = await visaoExecutiva(db, projetoId);
+      // O gestor do projeto assina o relatório em PDF que sai da visão, como
+      // nos relatórios mensais da casa ("Preparado por"). Só o nome, e só o de
+      // quem tem o papel de gestor: quem executa continua fora da visão.
+      // E a logo salva no cadastro do cliente, para a capa do mesmo relatório.
+      // A tabela nasce na garantia do esquema, que o painel não roda: sem ela,
+      // a capa cai na logo da lista de marcas.
+      const [v, gestor, logo] = await Promise.all([
+        visaoExecutiva(db, projetoId),
+        db.execute({
+          sql: `SELECT u.nome FROM projeto_equipe e JOIN usuarios u ON u.id = e.usuario_id
+                WHERE e.projeto_id = ? AND u.ativo = 1 AND LOWER(e.papel) = 'gestor'
+                ORDER BY u.nome LIMIT 1`,
+          args: [projetoId],
+        }).catch(() => ({ rows: [] as Record<string, unknown>[] })),
+        p.cliente_id != null
+          ? db.execute({ sql: 'SELECT versao FROM cliente_logos WHERE cliente_id = ?', args: [String(p.cliente_id)] })
+            .catch(() => ({ rows: [] as Record<string, unknown>[] }))
+          : Promise.resolve({ rows: [] as Record<string, unknown>[] }),
+      ]);
       return res.status(200).json({
-        projeto: { nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null },
+        projeto: {
+          nome: String(p.nome), cliente: p.cliente_nome != null ? String(p.cliente_nome) : null,
+          gestor: gestor.rows[0]?.nome != null ? String(gestor.rows[0].nome) : null,
+          logo: logo.rows[0]?.versao != null ? enderecoDaLogo(String(p.cliente_id), String(logo.rows[0].versao)) : null,
+        },
         ...v,
       });
     }

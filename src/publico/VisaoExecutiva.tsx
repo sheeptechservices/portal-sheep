@@ -15,11 +15,12 @@ import {
 import { createPortal } from 'react-dom';
 import {
   IconBuilding, IconCalendario, IconChart, IconClip, IconClipboard, IconDoc, IconDownload, IconEye, IconImage,
-  IconOvelha, IconRelogio as IconClock, IconSearch, IconUser, IconX,
+  IconOvelha, IconRelogio as IconClock, IconSearch, IconSpinner, IconUser, IconX,
 } from '../components/icons';
 import { PreviaArquivo } from '../components/PreviaArquivo';
 import { semAcento } from '../lib/texto';
 import FilterDropdown from '../components/FilterDropdown';
+import { exportarRelatorioDaVisao } from '../lib/relatorioDaVisao';
 import { ContaAnimada } from '../components/ContaAnimada';
 import { DicaTopo, useDicaRica } from '../components/DicaRica';
 import { ThOrdem, type OrdemDaTabela } from '../components/ThOrdem';
@@ -155,6 +156,13 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
   const [atualizado, setAtualizado] = useState<string | null>(null);
   /** O nome do cliente, para os chips de com quem está. */
   const [cliente, setCliente] = useState<string | null>(null);
+  const [projetoNome, setProjetoNome] = useState('');
+  /** O gestor do projeto, que assina o PDF como "Preparado por". */
+  const [gestor, setGestor] = useState<string | null>(null);
+  /** A logo salva no cadastro do cliente, para a capa do PDF. */
+  const [logoDoCadastro, setLogoDoCadastro] = useState<string | null>(null);
+  /** O relatório está sendo montado: o botão gira até a impressão abrir. */
+  const [exportando, setExportando] = useState(false);
   const LADO = useMemo(() => rotulosDosLados(cliente || 'Cliente'), [cliente]);
   /** As empresas (ou áreas, frentes) marcadas nas abas. Vazio é "Todas". O
    *  clique escolhe uma só; Ctrl+clique soma várias. Fica lembrado por
@@ -176,6 +184,9 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
       setAgrupamento(d.agrupamento ?? null);
       setAtualizado(d.atualizado_em ?? null);
       setCliente(d.projeto?.cliente || d.projeto?.nome || null);
+      setProjetoNome(d.projeto?.nome ?? '');
+      setGestor(d.projeto?.gestor ?? null);
+      setLogoDoCadastro(d.projeto?.logo ?? null);
       setErro(null);
     } catch {
       setErro('A conexão falhou. Tente recarregar a página.');
@@ -312,6 +323,28 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
     ? [e.grupo || OUTROS, e.detalhe].filter(Boolean).join(' · ')
     : e.detalhe;
 
+  /** O recorte de agora por extenso, para a capa dizer o que o PDF mostra. */
+  async function exportarPdf() {
+    if (exportando) return;
+    setExportando(true);
+    const recorteTexto = [
+      abas.length ? `${agrupamento?.rotulo ?? 'Frente'}: ${marcados.length ? marcados.join(', ') : 'todas'}` : '',
+      recorte.length ? `Status: ${FILTRO_DE_STATUS.filter(([st]) => recorte.includes(st)).map(([, r]) => r).join(', ')}` : '',
+      lados.length ? `Com quem está: ${ORDEM_DO_LADO.filter(l => lados.includes(l)).map(l => LADO[l].rotulo).join(', ')}` : '',
+      q ? `Busca: "${busca.trim()}"` : '',
+    ].filter(Boolean);
+    try {
+      await exportarRelatorioDaVisao({
+        projeto: projetoNome, cliente, gestor, logoDoCadastro, recorte: recorteTexto,
+        agruparPor: abas.length && marcados.length !== 1 ? (agrupamento?.rotulo ?? null) : null,
+        lados: { cliente: LADO.cliente.rotulo, terceiros: LADO.terceiros.rotulo, time: LADO.time.rotulo },
+        entregas: ordenadas,
+      });
+    } finally {
+      setExportando(false);
+    }
+  }
+
   return (
     <LadosDaVisao.Provider value={LADO}>
     <div className="ve">
@@ -378,6 +411,12 @@ export function VisaoExecutiva({ token, onSemAcesso }: { token: string; onSemAce
               <FilterDropdown label="Com quem está" values={lados} options={opcoesDeLado} onChange={setLados} />
             )}
           </div>
+          {/* O relatório em PDF do que está na tela, no modelo da casa. */}
+          <button type="button" className="filter-dropdown-btn ve-exportar" disabled={exportando || !ordenadas.length}
+            onClick={() => void exportarPdf()} title="Exportar o status destas entregas em PDF">
+            {exportando ? <IconSpinner size={13} /> : <IconDownload size={13} />}
+            <span className="filter-dropdown-btn-texto">Exportar PDF</span>
+          </button>
           {(q || filtrando) && (
             <span className="ve-busca-conta surge">
               {ordenadas.length} de {doGrupo.length} {doGrupo.length === 1 ? 'entrega' : 'entregas'}

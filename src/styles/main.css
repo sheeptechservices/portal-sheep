@@ -26755,6 +26755,9 @@ html.tema-revelando::view-transition-new(root) { z-index: 1; animation: tema-rev
 .ve-barra { border-bottom: 1px solid var(--sup-painel-borda); min-height: 0; flex-wrap: wrap; }
 /* Os filtros de status e de com quem está, colados à busca. */
 .ve-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* O botão do PDF no fim da barra, no desenho dos filtros ao lado. */
+.ve-exportar { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.ve-exportar:disabled { opacity: .55; cursor: default; }
 .ve-busca-conta { font-size: 12px; color: var(--gray2); font-variant-numeric: tabular-nums; }
 .ve-sem-resultado td { padding: 28px 12px; text-align: center; color: var(--gray); }
 /* A linha abre o modal: cursor de clique e, pelo teclado, o realce do hover. */
