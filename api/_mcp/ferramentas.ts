@@ -1028,6 +1028,45 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     },
   },
   {
+    name: 'gravacao_da_reuniao',
+    title: 'Gravação da reunião',
+    description: 'O link do vídeo e do áudio de uma reunião gravada pelo Fireflies, para a pessoa abrir e assistir: '
+      + 'pelo id da reunião no portal (reuniao) ou pelo id do Fireflies (fireflies_id). O link é assinado pelo '
+      + 'Fireflies e expira em poucos dias, então peça de novo em vez de guardar. Você não assiste ao vídeo: para '
+      + 'saber o que foi dito, use transcricao_da_reuniao. Vale o corte de listar_reunioes: reunião de projeto, só '
+      + 'para a equipe dele; solta na conta, só para quem anexa reuniões.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        reuniao: { type: 'integer', description: 'Id da reunião no portal (de listar_reunioes).' },
+        fireflies_id: { type: 'string', description: 'Id da reunião no Fireflies (de buscar_no_fireflies), no lugar de reuniao.' },
+      },
+    },
+    annotations: LEITURA,
+    acoes: ['reunioes_lista', 'fireflies_gravacao'],
+    async executar(a, ctx) {
+      let r: any;
+      if (a.reuniao != null && a.reuniao !== '') {
+        const lista = await chamar(ctx, 'GET', 'reunioes_lista', { id: a.reuniao, limite: 1 });
+        r = lista?.reunioes?.[0];
+        if (!r) throw new Error(`Reunião ${a.reuniao} não encontrada, ou fora do que esta pessoa vê.`);
+        if (!r.fireflies_id) throw new Error('Esta reunião não veio do Fireflies e não tem gravação; o resumo dela está em listar_reunioes.');
+      } else if (a.fireflies_id) {
+        r = { id: null, fireflies_id: String(a.fireflies_id), assunto: null, data: null, projeto: null };
+      } else {
+        throw new Error('Diga a reunião: reuniao (id no portal) ou fireflies_id.');
+      }
+      const g = await chamar(ctx, 'GET', 'fireflies_gravacao', { id: r.fireflies_id });
+      return {
+        reuniao: { id: r.id, fireflies_id: r.fireflies_id, assunto: r.assunto ?? null, data: r.data ?? null, projeto: r.projeto ?? null },
+        video: g?.video ?? null,
+        audio: g?.audio ?? null,
+        pagina_no_fireflies: `https://app.fireflies.ai/view/${encodeURIComponent(String(r.fireflies_id))}`,
+        aviso: 'O link do vídeo e do áudio expira em poucos dias. Para abrir depois, peça a gravação de novo.',
+      };
+    },
+  },
+  {
     name: 'listar_projetos',
     title: 'Listar projetos',
     description: 'Os projetos em que a pessoa conectada pode ter tarefas, com os links, a equipe e as entregas de cada um, '
