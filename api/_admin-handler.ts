@@ -7533,6 +7533,7 @@ async function despacharAdminData(
       const id = Number(query.get('id') ?? 0);
       const projetoId = String(query.get('projeto_id') ?? '').trim();
       const oportunidadeId = String(query.get('oportunidade_id') ?? '').trim();
+      const entregaId = Number(query.get('entrega_id') ?? 0);
       const de = String(query.get('de') ?? '').trim();
       const ate = String(query.get('ate') ?? '').trim();
       const texto = String(query.get('texto') ?? '').trim().toLowerCase();
@@ -7542,6 +7543,11 @@ async function despacharAdminData(
       if (Number.isInteger(id) && id > 0) { onde.push('r.id = ?'); args.push(id); }
       if (projetoId) { onde.push('r.projeto_id = ? AND r.oportunidade_id IS NULL'); args.push(projetoId); }
       if (oportunidadeId) { onde.push('r.oportunidade_id = ?'); args.push(oportunidadeId); }
+      // As reuniões em que uma entrega foi tratada, pelo vínculo da ficha.
+      if (Number.isInteger(entregaId) && entregaId > 0) {
+        onde.push(`EXISTS (SELECT 1 FROM reuniao_vinculos v WHERE v.reuniao_id = r.id AND v.tipo = 'entrega' AND v.alvo_id = ?)`);
+        args.push(entregaId);
+      }
       if (/^\d{4}-\d{2}-\d{2}$/.test(de)) { onde.push('substr(r.data, 1, 10) >= ?'); args.push(de); }
       if (/^\d{4}-\d{2}-\d{2}$/.test(ate)) { onde.push('substr(r.data, 1, 10) <= ?'); args.push(ate); }
       if (texto) { onde.push('(LOWER(r.assunto) LIKE ? OR LOWER(r.notas) LIKE ?)'); args.push(`%${texto}%`, `%${texto}%`); }
@@ -7564,6 +7570,13 @@ async function despacharAdminData(
         if (!l.oportunidade_id && await guardaDaEquipe(db, usuario, l.projeto_id)) continue;
         vistas.push(l);
       }
+      // As entregas em que cada reunião foi tratada, com o título, numa ida só.
+      const vinculos = vistas.length ? (await db.execute({
+        sql: `SELECT v.reuniao_id, e.id, e.titulo FROM reuniao_vinculos v JOIN projeto_entregas e ON e.id = v.alvo_id
+              WHERE v.tipo = 'entrega' AND v.reuniao_id IN (${vistas.map(() => '?').join(',')})
+              ORDER BY e.ordem, e.id`,
+        args: vistas.map(l => Number(l.id)),
+      })).rows : [];
       return {
         status: 200,
         body: {
@@ -7575,6 +7588,8 @@ async function despacharAdminData(
             assunto: String(l.assunto ?? ''),
             resumo: String(l.notas ?? ''),
             participantes: (() => { try { return JSON.parse(String(l.participantes ?? '[]')); } catch { return []; } })(),
+            entregas: vinculos.filter(v => Number(v.reuniao_id) === Number(l.id))
+              .map(v => ({ id: Number(v.id), titulo: String(v.titulo) })),
             tem_transcricao: !!l.fireflies_id,
             fireflies_id: l.fireflies_id != null ? String(l.fireflies_id) : null,
             link: l.link != null ? String(l.link) : null,

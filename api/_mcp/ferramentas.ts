@@ -901,14 +901,16 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     name: 'listar_reunioes',
     title: 'Listar reuniões',
     description: 'As reuniões registradas nos projetos e nas oportunidades, da mais recente para a mais antiga: '
-      + 'de quem é, quando, assunto, o resumo (as notas), quem participou e se há transcrição do Fireflies '
-      + '(tem_transcricao). A transcrição inteira vem por transcricao_da_reuniao. Quem é membro vê só as dos '
+      + 'de quem é, quando, assunto, o resumo (as notas), quem participou, as entregas em que foi tratada '
+      + '(entregas) e se há transcrição do Fireflies (tem_transcricao). Filtra por entrega (id de ver_projeto, '
+      + 'secao entregas). A transcrição inteira vem por transcricao_da_reuniao. Quem é membro vê só as dos '
       + 'projetos da equipe dele.',
     inputSchema: {
       type: 'object',
       properties: {
         projeto: { type: 'string', description: 'Id do projeto (de listar_projetos).' },
         oportunidade: { type: 'string', description: 'Id da oportunidade.' },
+        entrega: { type: 'integer', description: 'Só as reuniões em que esta entrega foi tratada (id de ver_projeto).' },
         de: { type: 'string', description: 'A partir de (AAAA-MM-DD).' },
         ate: { type: 'string', description: 'Até (AAAA-MM-DD).' },
         texto: { type: 'string', description: 'Busca no assunto e no resumo.' },
@@ -919,7 +921,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     acoes: ['reunioes_lista'],
     async executar(a, ctx) {
       return chamar(ctx, 'GET', 'reunioes_lista', {
-        projeto_id: a.projeto, oportunidade_id: a.oportunidade,
+        projeto_id: a.projeto, oportunidade_id: a.oportunidade, entrega_id: a.entrega,
         de: a.de ? data(a.de, 'de') : undefined, ate: a.ate ? data(a.ate, 'ate') : undefined,
         texto: a.texto, limite: a.limite,
       });
@@ -1094,7 +1096,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
       + '(rótulo, usuário e endereço; a senha não vem, fica no portal), equipe com papel, a lista curta das '
       + 'entregas, a contagem das tarefas por etapa com as próximas abertas, as últimas reuniões e os '
       + 'arquivos. O detalhe de uma parte vem com secao (entregas, tarefas, reunioes ou arquivos), em '
-      + 'páginas. Use para qualquer pergunta sobre um projeto ("qual o repositório do backend da 3SA", '
+      + 'páginas: cada entrega traz as reuniões em que foi tratada, e cada reunião, as entregas. Use para qualquer pergunta sobre um projeto ("qual o repositório do backend da 3SA", '
       + '"quem está no projeto da Click", "qual o link do sistema da Orteconte").',
     inputSchema: {
       type: 'object',
@@ -1151,6 +1153,13 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
       const entregas: any[] = p.entregas ?? [];
       const reunioes: any[] = p.reunioes ?? [];
       const arquivos: any[] = p.arquivos ?? [];
+      // O vínculo entre reunião e entrega, que a ficha traz pelo lado da
+      // reunião: aqui ele vai para os dois lados, pelo título.
+      const tituloDaEntrega = new Map(entregas.map(e => [Number(e.id), String(e.titulo)]));
+      const entregasDaReuniao = (m: any) => ((m.entregas ?? []) as number[])
+        .filter(id => tituloDaEntrega.has(Number(id))).map(id => ({ id: Number(id), titulo: tituloDaEntrega.get(Number(id)) }));
+      const reunioesDaEntrega = (id: number) => reunioes.filter(m => ((m.entregas ?? []) as number[]).map(Number).includes(id))
+        .map(m => ({ id: Number(m.id), data: m.data, assunto: m.assunto, fireflies_id: m.fireflies_id ?? null }));
       const tarefaCurta = (t: any) => ({
         id: Number(t.id), titulo: t.titulo, etapa: t.status, prazo: t.prazo ?? null, link: linkDaTarefa(t.id),
       });
@@ -1166,6 +1175,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
             responsaveis: (e.responsaveis ?? []).map(nomeDe), pontos_focais: e.pontos_focais ?? [], progresso: e.progresso ?? null,
             tarefas_feitas: e.tarefas_feitas ?? 0, tarefas_total: e.tarefas_total ?? 0,
             links: e.links ?? [], arquivos: (e.arquivos ?? []).map((f: any) => f.nome),
+            reunioes: reunioesDaEntrega(Number(e.id)),
           }))
           : secao === 'tarefas'
             ? abertas.map(t => ({
@@ -1175,6 +1185,7 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
             : secao === 'reunioes'
               ? reunioes.map(m => ({
                 id: Number(m.id), data: m.data, assunto: m.assunto, participantes: m.participantes ?? [],
+                entregas: entregasDaReuniao(m),
                 notas: curto(m.notas, 800), fireflies_id: m.fireflies_id ?? null,
               }))
               : arquivos.map(f => ({ nome: f.nome, etiqueta: f.etiqueta ?? null, tipo: f.tipo ?? null }));
@@ -1232,7 +1243,9 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
         }))(taxaDeRetorno(tarefas)),
         reunioes: {
           total: reunioes.length,
-          ultimas: reunioes.slice(0, 5).map(m => ({ id: Number(m.id), data: m.data, assunto: m.assunto })),
+          ultimas: reunioes.slice(0, 5).map(m => ({
+            id: Number(m.id), data: m.data, assunto: m.assunto, entregas: entregasDaReuniao(m).map(x => x.titulo),
+          })),
         },
         arquivos: { total: arquivos.length, nomes: arquivos.slice(0, 20).map(f => f.nome) },
         detalhe: 'Para o detalhe, chame de novo com secao: entregas, tarefas, reunioes ou arquivos.',
