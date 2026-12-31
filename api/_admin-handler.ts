@@ -62,7 +62,7 @@ import {
   CATALOGO, CHAVES as CHAVES_TODAS, PERMISSAO_DA_ACAO, LIVRE, SO_ADMIN, SO_ADMIN_LEITURA,
   TUDO as TUDO_PERM,
   ensurePermissoesSchema, permissoesDoUsuario, podeAcao, pode,
-  matrizDoPapel, salvarMatrizPapel, negado,
+  matrizDoPapel, salvarMatrizPapel, negado, type Permissoes,
 } from './_permissoes.js';
 import {
   ensureMcpSchema, conferirPedido, emitirCodigo, mcpHabilitado, conexoesDoUsuario, desconectar,
@@ -370,6 +370,31 @@ async function guardaDoCliente(db: Client, projetoId: string, id: unknown, de: s
 /** A recusa do cliente: a mesma para o que não existe e o que não é dele, para
  *  o id de outro projeto não confirmar nada. */
 const FORA_DO_QUADRO = { status: 404, body: { error: 'Tarefa não encontrada.' } };
+
+/**
+ * Quem pode ler uma reunião do Fireflies pelo id dela (resumo, transcrição,
+ * gravação). O mesmo corte da lista de reuniões, para o id não abrir o que a
+ * lista esconde: a reunião anexada a projeto é da equipe dele, a anexada a
+ * oportunidade é de quem vê o funil, e a solta na conta é de quem anexa
+ * reuniões, que é quem já busca na conta inteira para escolher qual anexar.
+ * Fora disso, a mesma recusa do que não existe.
+ */
+async function guardaDaReuniaoFireflies(
+  db: Client, usuario: UsuarioAdmin | null | undefined, permissoes: Permissoes, firefliesId: string,
+) {
+  const ligadas = (await db.execute({
+    sql: 'SELECT projeto_id, oportunidade_id FROM projeto_reunioes WHERE fireflies_id = ?', args: [firefliesId],
+  })).rows;
+  for (const l of ligadas) {
+    if (l.oportunidade_id) {
+      if (pode(permissoes, 'oportunidades:ver')) return null;
+      continue;
+    }
+    if (pode(permissoes, 'projetos:ver') && !(await guardaDaEquipe(db, usuario, l.projeto_id))) return null;
+  }
+  if (!ligadas.length && podeAcao(permissoes, 'fireflies_reunioes')) return null;
+  return { status: 404, body: { error: 'Reunião não encontrada.' } };
+}
 
 /**
  * O cliente mexe só na tarefa que ele criou: título, campos, etapa e passo a
@@ -7564,6 +7589,7 @@ async function despacharAdminData(
     if (action === 'fireflies_transcricao') {
       const id = String(query.get('id') ?? '').trim();
       if (!id) return { status: 400, body: { error: 'id ausente.' } };
+      { const barrado = await guardaDaReuniaoFireflies(db, usuario, permissoes, id); if (barrado) return barrado; }
       const cred = await getIntegrationCredential(db, FIREFLIES_KEY);
       if (!cred?.value) {
         return { status: 400, body: { error: 'Fireflies não conectado. Configure em Configurações › Integrações.' } };
@@ -7584,6 +7610,7 @@ async function despacharAdminData(
     if (action === 'fireflies_gravacao') {
       const id = String(query.get('id') ?? '').trim();
       if (!id) return { status: 400, body: { error: 'id ausente.' } };
+      { const barrado = await guardaDaReuniaoFireflies(db, usuario, permissoes, id); if (barrado) return barrado; }
       const cred = await getIntegrationCredential(db, FIREFLIES_KEY);
       if (!cred?.value) {
         return { status: 400, body: { error: 'Fireflies não conectado.' } };
@@ -7614,6 +7641,7 @@ async function despacharAdminData(
     if (action === 'fireflies_reuniao') {
       const id = String(query.get('id') ?? '').trim();
       if (!id) return { status: 400, body: { error: 'id ausente.' } };
+      { const barrado = await guardaDaReuniaoFireflies(db, usuario, permissoes, id); if (barrado) return barrado; }
       const cred = await getIntegrationCredential(db, FIREFLIES_KEY);
       if (!cred?.value) {
         return { status: 400, body: { error: 'Fireflies não conectado. Configure em Configurações › Integrações.' } };

@@ -902,7 +902,8 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     title: 'Listar reuniões',
     description: 'As reuniões registradas nos projetos e nas oportunidades, da mais recente para a mais antiga: '
       + 'de quem é, quando, assunto, o resumo (as notas), quem participou e se há transcrição do Fireflies '
-      + '(tem_transcricao). A transcrição inteira vem por transcricao_da_reuniao.',
+      + '(tem_transcricao). A transcrição inteira vem por transcricao_da_reuniao. Quem é membro vê só as dos '
+      + 'projetos da equipe dele.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -958,7 +959,8 @@ const FERRAMENTAS: Ferramenta<Ctx>[] = [
     name: 'resumo_do_fireflies',
     title: 'Resumo do Fireflies',
     description: 'O resumo que o Fireflies fez de uma reunião: visão geral, tópicos, palavras-chave e itens de ação, '
-      + 'pelo fireflies_id (de buscar_no_fireflies ou de listar_reunioes).',
+      + 'pelo fireflies_id (de buscar_no_fireflies ou de listar_reunioes). Vale o corte de listar_reunioes: reunião '
+      + 'de projeto, só para a equipe dele; solta na conta, só para quem anexa reuniões.',
     inputSchema: {
       type: 'object',
       properties: { fireflies_id: { type: 'string', description: 'O id da reunião no Fireflies.' } },
